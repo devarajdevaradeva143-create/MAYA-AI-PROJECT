@@ -99,5 +99,5 @@ def test_memory_override_env(temp_db):
 
     # Store should use the temp_db from env
     store = MemoryStore()
-    assert str(store._db_path) == str(temp_db)
+    assert store._db_path == temp_db.resolve()
     store.close()
