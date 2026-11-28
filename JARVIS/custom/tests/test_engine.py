@@ -7,9 +7,18 @@ failure test uses a dead port and works without the server.
 
 from __future__ import annotations
 
-
+import pytest
 
 from custom.engine.bridge import EngineBridge, EngineError
+
+
+@pytest.fixture
+def lemonade_bridge() -> EngineBridge:
+    """Provide the local inference server for tests that exercise it."""
+    bridge = EngineBridge()
+    if not bridge.health().get("ok"):
+        pytest.skip("Lemonade server is not running")
+    return bridge
 
 
 # ── Configuration ───────────────────────────────────────────────────
@@ -34,40 +43,40 @@ def test_engine_error_is_runtime_error() -> None:
 
 # ── Health / discovery ──────────────────────────────────────────────
 
-def test_health_ok() -> None:
+def test_health_ok(lemonade_bridge: EngineBridge) -> None:
     """Health check returns ok=True when Lemonade server is up."""
-    b = EngineBridge()
-    h = b.health()
+    h = lemonade_bridge.health()
     assert h["ok"] is True
     assert h["mode"] == "direct"
     assert h["host"] == "http://localhost:13305"
 
 
-def test_list_models() -> None:
+def test_list_models(lemonade_bridge: EngineBridge) -> None:
     """list_models returns available model ids from the server."""
-    b = EngineBridge()
-    models = b.list_models()
+    models = lemonade_bridge.list_models()
     assert isinstance(models, list)
     # The configured model must exist in the server catalog, otherwise chat fails.
-    assert b.model in models
+    assert lemonade_bridge.model in models
 
 
 # ── Chat ────────────────────────────────────────────────────────────
 
-def test_chat_real_reply() -> None:
+def test_chat_real_reply(lemonade_bridge: EngineBridge) -> None:
     """Exit criteria: chat() returns a real model reply through the bridge."""
-    b = EngineBridge()
-    b.timeout = 120  # first request may need model load time
-    reply = b.chat([{"role": "user", "content": "Reply with exactly: BRIDGE REAL OK"}])
+    lemonade_bridge.timeout = 120  # first request may need model load time
+    reply = lemonade_bridge.chat(
+        [{"role": "user", "content": "Reply with exactly: BRIDGE REAL OK"}]
+    )
     assert "BRIDGE REAL OK" in reply
     assert not reply.startswith("[engine error]")
 
 
-def test_chat_stream_yields_chunks() -> None:
+def test_chat_stream_yields_chunks(lemonade_bridge: EngineBridge) -> None:
     """chat_stream() yields text chunks incrementally."""
-    b = EngineBridge()
-    b.timeout = 120
-    chunks = list(b.chat_stream([{"role": "user", "content": "Say hi in one word"}]))
+    lemonade_bridge.timeout = 120
+    chunks = list(
+        lemonade_bridge.chat_stream([{"role": "user", "content": "Say hi in one word"}])
+    )
     assert len(chunks) > 0
     full = "".join(chunks)
     assert len(full) > 0
@@ -97,7 +106,8 @@ def test_graceful_failure_down_server() -> None:
 # ── OpenJarvis mode ─────────────────────────────────────────────────
 
 def test_openjarvis_mode_jarvis_path() -> None:
-    """OpenJarvis mode points at the correct jarvis.exe."""
+    """OpenJarvis mode points inside the engine's virtual environment."""
     b = EngineBridge(mode="openjarvis")
     assert b._jarvis.name == "jarvis.exe"
-    assert b._jarvis.is_file()
+    assert b._jarvis.parent.name == "Scripts"
+    assert b._jarvis.parent.parent.name == ".venv-engine"

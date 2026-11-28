@@ -46,12 +46,16 @@ def test_model_paths_stay_inside_project():
     assert "MAYA AI" in str(path) or "Model" in str(path)
 
 
-def test_available_reports_tamil_honestly():
+def test_available_reports_only_installed_models(monkeypatch, tmp_path):
+    paths = {lang: tmp_path / lang for lang in ("en", "en-in", "ta")}
+    paths["en"].mkdir()
+    monkeypatch.setattr(voice_stt, "_model_map", lambda: paths)
+
     models = voice_stt.available()
-    assert set(models) == {"en", "en-in", "ta"}
+    assert set(models) == set(paths)
+    assert models == {"en": True, "en-in": False, "ta": False}
     # Official Vosk ships no Tamil model — it must not claim otherwise.
-    assert models["en"] is True
-    assert models["ta"] is False or models["ta"] is True  # present if user adds one
+    assert models["ta"] is False
 
 
 def test_status_shape():
