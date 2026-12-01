@@ -69,3 +69,53 @@ def test_paired_phone_ip_is_none_without_a_registered_ip(monkeypatch) -> None:
     client = module.PhoneRemoteClient()
 
     assert client._get_paired_phone_ip() is None
+
+
+class _FakeResponse:
+    def __init__(self, status_code: int, payload: dict | None = None) -> None:
+        self.status_code = status_code
+        self._payload = payload or {}
+        self.content = b"{}" if payload is not None else b""
+
+    def json(self) -> dict:
+        return self._payload
+
+
+def test_start_session_turns_screen_share_409_into_a_wait_state(monkeypatch) -> None:
+    payload = {
+        "status": "needs_screen_share",
+        "description": "Start screen share on phone first",
+    }
+    monkeypatch.setattr(
+        module.requests,
+        "post",
+        lambda *args, **kwargs: _FakeResponse(409, payload),
+    )
+
+    result = module.PhoneRemoteClient().start_session("10.0.0.5")
+
+    assert result["status"] == "needs_screen_share"
+    assert result["description"] == "Start screen share on phone first"
+
+
+def test_remote_status_is_none_when_an_old_phone_build_rejects_it(monkeypatch) -> None:
+    monkeypatch.setattr(
+        module.requests,
+        "get",
+        lambda *args, **kwargs: _FakeResponse(401),
+    )
+
+    assert module.PhoneRemoteClient().get_remote_status("10.0.0.5") is None
+
+
+def test_remote_status_reads_screen_share_flag(monkeypatch) -> None:
+    payload = {"server": True, "accessibility": True, "screen_share": True}
+    monkeypatch.setattr(
+        module.requests,
+        "get",
+        lambda *args, **kwargs: _FakeResponse(200, payload),
+    )
+
+    status = module.PhoneRemoteClient().get_remote_status("10.0.0.5")
+
+    assert status is not None and status["screen_share"] is True

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections import deque
 from typing import Any
 
@@ -20,6 +21,29 @@ from app.services.monitor_service import MonitorAdapter
 from app.ui.workers import MonitorSnapshotWorker
 
 logger = logging.getLogger("maya.ui.monitor")
+
+
+def _pretty_name(name: Any) -> str:
+    """'INFINIX Infinix X6857B' -> 'Infinix X6857B' (same brand listed twice)."""
+    text = str(name or "").strip()
+    parts = text.split()
+    if len(parts) >= 2 and parts[0].casefold() == parts[1].casefold():
+        return " ".join(parts[1:])
+    return text or "Phone"
+
+
+def _updated_text(updated: Any) -> str:
+    """Human age for the phone stats; stale data must not look live."""
+    if not isinstance(updated, int | float) or isinstance(updated, bool) or updated <= 0:
+        return "No stats yet"
+    age = max(0, int(time.time() - updated))
+    if age < 60:
+        return "Updated just now"
+    if age < 3600:
+        return f"Updated {age // 60} min ago"
+    if age < 86400:
+        return f"Updated {age // 3600} h ago"
+    return f"Updated {age // 86400} d ago"
 
 
 class MonitorCard(QFrame):
@@ -282,11 +306,12 @@ class MonitorPage(QWidget):
             device_id = device.get("device_id", f"unknown_{i}")
             current_devices.add(device_id)
 
-            name = device.get("name", "Phone")
+            name = _pretty_name(device.get("name", "Phone"))
             battery = device.get("battery_percent")
             storage = device.get("storage_used_percent")
             ram = device.get("ram_used_percent")
             uptime_hours = device.get("uptime_hours")
+            updated = device.get("updated") or device.get("last_seen")
 
             if device_id not in self._phone_cards:
                 # Create new card group for this device
@@ -300,6 +325,12 @@ class MonitorPage(QWidget):
                 name_label.setObjectName("cardLabel")
                 name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 device_layout.addWidget(name_label)
+
+                updated_label = QLabel(_updated_text(updated))
+                updated_label.setObjectName("phoneUpdated")
+                updated_label.setStyleSheet("color: #8a8a9a; font-size: 11px;")
+                updated_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                device_layout.addWidget(updated_label)
 
                 # Stats grid for this device
                 stats_grid = QGridLayout()
@@ -326,11 +357,13 @@ class MonitorPage(QWidget):
                     "widget": device_widget,
                     "cards": device_cards,
                     "name_label": name_label,
+                    "updated_label": updated_label,
                 }
             else:
                 # Update existing cards
                 device_info = self._phone_cards[device_id]
                 device_info["name_label"].setText(name)
+                device_info["updated_label"].setText(_updated_text(updated))
                 cards = device_info["cards"]
                 if "Battery" in cards:
                     cards["Battery"].update_values("Battery", f"{battery}%" if battery is not None else "—", "—")

@@ -1,24 +1,16 @@
 package com.devaraj.maya.ui.monitor
 
-import android.app.ActivityManager
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
-import android.os.Environment
-import android.os.StatFs
-import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.devaraj.maya.data.remote.ApiClient
 import com.devaraj.maya.data.remote.ConnectionRepository
 import com.devaraj.maya.data.remote.ConnectionState
-import com.devaraj.maya.data.remote.DeviceStatusRequest
 import com.devaraj.maya.data.remote.EventsMessage
 import com.devaraj.maya.data.remote.EventsSocket
-import com.devaraj.maya.data.remote.PhoneStatsDto
 import com.devaraj.maya.data.remote.PcStatusDto
+import com.devaraj.maya.service.PhoneStatsReporter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -141,17 +133,14 @@ class MonitorViewModel(
     }
 
     private fun refreshPhone() {
-        val battery = readBatteryPercent()
-        val storage = readStoragePercent()
-        val ram = readRamPercent()
-        val uptimeHours = SystemClock.elapsedRealtime() / 3_600_000
+        val stats = PhoneStatsReporter.snapshot(appContext)
         _state.update {
             it.copy(
                 phone = PhoneStats(
-                    batteryPercent = battery,
-                    storageUsedPercent = storage,
-                    ramUsedPercent = ram,
-                    uptimeHours = uptimeHours,
+                    batteryPercent = stats.batteryPercent,
+                    storageUsedPercent = stats.storageUsedPercent,
+                    ramUsedPercent = stats.ramUsedPercent,
+                    uptimeHours = stats.uptimeHours?.toLong(),
                 ),
             )
         }
@@ -161,50 +150,14 @@ class MonitorViewModel(
         val conn = connectionRepository.state.value ?: return
         if (conn !is ConnectionState.Connected) return
         try {
-            val battery = readBatteryPercent()
-            val storage = readStoragePercent()
-            val ram = readRamPercent()
-            val uptimeHours = SystemClock.elapsedRealtime() / 3_600_000
-            apiClient.api(conn.device.host, conn.device.port).deviceStatus(
-                DeviceStatusRequest(
-                    deviceId = conn.device.id,
-                    stats = PhoneStatsDto(
-                        batteryPercent = battery,
-                        storageUsedPercent = storage,
-                        ramUsedPercent = ram,
-                        uptimeHours = uptimeHours.toInt(),
-                    ),
-                )
+            PhoneStatsReporter.send(
+                apiClient.api(conn.device.host, conn.device.port),
+                conn.device.id,
+                appContext,
             )
         } catch (e: Exception) {
             // Best effort: laptop may not be running or might be offline
         }
-    }
-
-    private fun readBatteryPercent(): Int? {
-        val intent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
-        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        if (level < 0 || scale <= 0) return null
-        return (level * 100 / scale).coerceIn(0, 100)
-    }
-
-    private fun readStoragePercent(): Int? {
-        return try {
-            val stat = StatFs(Environment.getDataDirectory().path)
-            val total = stat.blockCountLong * stat.blockSizeLong
-            val avail = stat.availableBlocksLong * stat.blockSizeLong
-            if (total <= 0) null else (((total - avail) * 100) / total).toInt().coerceIn(0, 100)
-        } catch (_: Exception) { null }
-    }
-
-    private fun readRamPercent(): Int? {
-        return try {
-            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val info = ActivityManager.MemoryInfo()
-            am.getMemoryInfo(info)
-            if (info.totalMem <= 0) null else (((info.totalMem - info.availMem) * 100) / info.totalMem).toInt().coerceIn(0, 100)
-        } catch (_: Exception) { null }
     }
 
     override fun onCleared() {

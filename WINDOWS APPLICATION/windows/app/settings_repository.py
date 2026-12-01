@@ -221,6 +221,7 @@ _SCHEMA: dict[str, Callable[[Any], Any]] = {
     "ui.start_minimized": _as_bool,
     "ui.confirm_destructive": _as_bool,
     "phone_remote.enabled": _as_bool,
+    "phone_remote.host": _as_text(64),
     "bluetooth_remote.enabled": _as_bool,
     "server.wan.enabled": _as_bool,
     "server.wan.host": _as_text(120),

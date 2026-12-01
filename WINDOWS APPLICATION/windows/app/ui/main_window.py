@@ -274,6 +274,11 @@ class MayaMainWindow(QMainWindow):
             self.hide()
             return
         event.accept()
+        # Quit is explicit now that quitOnLastWindowClosed is off (the lock
+        # dialog must not terminate the process before the main window exists).
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def changeEvent(self, event) -> None:  # noqa: N802 - Qt signature
         if (

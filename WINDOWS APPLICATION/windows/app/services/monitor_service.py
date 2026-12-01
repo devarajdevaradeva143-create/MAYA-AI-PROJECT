@@ -34,7 +34,7 @@ def _freshness(device: dict[str, Any]) -> float:
     """Sort key: how recently this record was updated (0 when unknown)."""
     for field in ("updated", "last_seen", "paired_at"):
         value = device.get(field)
-        if isinstance(value, int | float) and not isinstance(value, bool):
+        if isinstance(value, int | float) and not isinstance(value, bool) and value > 0:
             return float(value)
     return 0.0
 

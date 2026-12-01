@@ -71,6 +71,9 @@ def test_valid_pin_returns_token_and_stores_only_hash(tmp_path) -> None:
 
     response = harness.client.post(
         "/api/v1/pair/claim",
+        # The phone pairs through the address it can actually reach; the
+        # response must echo that host instead of the startup-cached one.
+        headers={"Host": "192.168.1.50:8420"},
         json={
             "device_id": DEVICE_ID,
             "device_name": "Devaraj Phone",

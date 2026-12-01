@@ -644,10 +644,14 @@ source = { editable = "../../JARVIS" }
 dependencies = [
     { name = "click" },
     { name = "cryptography" },
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "psutil" },
+    { name = "pydantic" },
     { name = "pypdf" },
+    { name = "python-multipart" },
     { name = "pyyaml" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -656,20 +660,24 @@ requires-dist = [
     { name = "click" },
     { name = "cmudict", marker = "extra == 'kuyil'", specifier = ">=1.0" },
     { name = "cryptography", specifier = ">=42" },
+    { name = "fastapi", specifier = ">=0.110" },
     { name = "faster-whisper", marker = "extra == 'voice'", specifier = ">=1.2.1" },
     { name = "httpx" },
     { name = "model2vec", marker = "extra == 'semantic'", specifier = ">=0.10" },
     { name = "onnxruntime", marker = "extra == 'kuyil'", specifier = ">=1.17" },
     { name = "piper-tts", marker = "extra == 'voice'", specifier = ">=1.8.0" },
     { name = "psutil" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "pypdf" },
     { name = "pytest", marker = "extra == 'dev'" },
+    { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "pyyaml" },
     { name = "safetensors", marker = "extra == 'kuyil'", specifier = ">=0.4" },
     { name = "scipy", marker = "extra == 'kuyil'", specifier = ">=1.11" },
     { name = "soundfile", marker = "extra == 'kuyil'", specifier = ">=0.12" },
     { name = "torch", marker = "extra == 'kuyil'", specifier = ">=2.1" },
     { name = "uraikal", marker = "extra == 'kuyil'", specifier = ">=0.1,<0.2" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["dev", "semantic", "voice", "kuyil"]
 

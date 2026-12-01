@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import posixpath
 import threading
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -30,6 +32,18 @@ from app.services.server_service import shared_server_service
 from app.settings_repository import SettingsRepository
 
 logger = logging.getLogger("maya.ui.phone_remote")
+
+# The phone file API only exposes these SAF folders (see isPathAllowed() in
+# PhoneRemoteHttpServer.kt). "/" is never listable, so start somewhere useful.
+DEFAULT_PHONE_PATH = "/storage/emulated/0/Download"
+PHONE_FILE_ROOTS = (
+    "/storage/emulated/0/Download",
+    "/storage/emulated/0/Documents",
+    "/storage/emulated/0/Pictures",
+    "/storage/emulated/0/Movies",
+    "/storage/emulated/0/Music",
+)
+RETRY_INTERVAL_MS = 2500
 
 
 def _describe_remote_error(exc: Exception, host: str | None) -> str:
@@ -84,8 +98,9 @@ def _describe_remote_error(exc: Exception, host: str | None) -> str:
 
     if is_conn:
         return (
-            f"No answer from {target} - open the Maya app on the phone and enable "
-            "Accessibility + Phone Remote."
+            f"No answer from {target} - set the phone's current IP above, then check "
+            "the Maya app has Accessibility + Phone Remote enabled and both devices "
+            "are on the same Wi-Fi."
         )
     if is_timeout:
         return f"Phone timed out at {target} - check both devices are on the same Wi-Fi."
@@ -97,6 +112,19 @@ class PhoneRemotePage(QWidget):
 
     status_changed = Signal(str, str)  # text, state
     server_started = Signal()  # background start finished, queued to the GUI thread
+    # Worker threads must not touch widgets: every UI transition below is emitted
+    # as a signal so Qt delivers it on the GUI thread.
+    confirm_requested = Signal(int)
+    session_started = Signal()
+    start_failed = Signal(str)
+    confirm_status = Signal(str)
+    # Frames and file listings arrive on network threads; paint them on the GUI thread.
+    frame_received = Signal(bytes)
+    client_error = Signal(str)
+    files_loaded = Signal(list)
+    screen_share_needed = Signal(str)
+    session_ended = Signal(str)
+    reload_files = Signal(str)
 
     def __init__(
         self,
@@ -116,6 +144,15 @@ class PhoneRemotePage(QWidget):
         # between a tap (click) and a drag (swipe).
         self._press_pos: tuple[float, float] | None = None
         self._drag_pos: tuple[float, float] | None = None
+        self._polling = False
+        # True while the address box still holds an auto-detected IP, so a phone
+        # that reconnects on a new IP is picked up without the user retyping it.
+        self._host_auto = True
+        # Auto-retry while the phone's screen share is still off.
+        self._retry_timer: QTimer | None = None
+        self._retry_busy = False
+        self._waiting_for_screen_share = False
+        self._last_frame: QImage | None = None
 
         self._build_ui()
         self._connect_signals()
@@ -143,6 +180,16 @@ class PhoneRemotePage(QWidget):
         )
         session_layout.addWidget(self._session_status, 1)
 
+        self._host_input = QLineEdit()
+        self._host_input.setPlaceholderText("Phone IP (e.g. 192.168.1.42)")
+        self._host_input.setFixedWidth(190)
+        self._host_input.setFixedHeight(36)
+        self._host_input.setToolTip(
+            "The phone's LAN address on port 8421. It is remembered after a successful "
+            "session; update it if the phone's IP changes (DHCP / hotspot)."
+        )
+        session_layout.addWidget(self._host_input)
+
         self._start_server_btn = QPushButton("Start Server")
         self._start_server_btn.setObjectName("secondaryButton")
         self._start_server_btn.setFixedHeight(36)
@@ -164,6 +211,33 @@ class PhoneRemotePage(QWidget):
         session_layout.addWidget(self._stop_btn)
 
         layout.addWidget(session_frame)
+
+        # --- "Phone needs screen share" hint (hidden by default) ---
+        self._hint_frame = QFrame()
+        self._hint_frame.setObjectName("card")
+        self._hint_frame.setVisible(False)
+        hint_layout = QHBoxLayout(self._hint_frame)
+        hint_layout.setContentsMargins(16, 12, 16, 12)
+        hint_layout.setSpacing(12)
+
+        self._hint_label = QLabel()
+        self._hint_label.setWordWrap(True)
+        self._hint_label.setObjectName("cardSubtitle")
+        hint_layout.addWidget(self._hint_label, 1)
+
+        self._hint_retry_btn = QPushButton("Check again")
+        self._hint_retry_btn.setObjectName("secondaryButton")
+        self._hint_retry_btn.setFixedHeight(32)
+        self._hint_retry_btn.clicked.connect(self._retry_start_now)
+        hint_layout.addWidget(self._hint_retry_btn)
+
+        self._hint_cancel_btn = QPushButton("Cancel")
+        self._hint_cancel_btn.setObjectName("secondaryButton")
+        self._hint_cancel_btn.setFixedHeight(32)
+        self._hint_cancel_btn.clicked.connect(self._cancel_retry)
+        hint_layout.addWidget(self._hint_cancel_btn)
+
+        layout.addWidget(self._hint_frame)
 
         # --- Confirm Dialog (hidden by default) ---
         self._confirm_frame = QFrame()
@@ -334,6 +408,17 @@ class PhoneRemotePage(QWidget):
 
     def _connect_signals(self) -> None:
         self.server_started.connect(self._check_phone_connection)
+        self.confirm_requested.connect(self._show_confirm_dialog)
+        self.session_started.connect(self._on_session_started)
+        self.start_failed.connect(self._on_start_failed)
+        self.confirm_status.connect(self._on_confirm_status)
+        self.frame_received.connect(self._on_frame_received)
+        self.client_error.connect(self._on_client_error)
+        self.files_loaded.connect(self._populate_file_tree)
+        self.screen_share_needed.connect(self._show_screen_share_hint)
+        self.session_ended.connect(self._on_session_ended)
+        self.reload_files.connect(self._load_file_tree)
+        self._host_input.textEdited.connect(self._on_host_edited)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt signature
         # The phone server may have been started (or stopped) while this page
@@ -346,34 +431,147 @@ class PhoneRemotePage(QWidget):
         self._session_status.setToolTip(text)
 
     def _check_phone_connection(self) -> None:
-        """Check if a phone is paired and get its IP."""
+        """Resolve the phone address and enable Start Session when we have one.
+
+        Controlling the phone does not depend on this laptop's phone server: the
+        server only supplies the paired device's last IP, and the saved address
+        covers the case where the server is not running.
+        """
+        if not bool(self._repository.get("phone_remote.enabled", True)):
+            self._set_status_text("Phone control is disabled in Settings → Phone Remote")
+            self._start_btn.setEnabled(False)
+            return
+
         service = shared_server_service()
-        if not service.running:
-            self._set_status_text("Phone server not running")
-            self._start_server_btn.setEnabled(True)
-            self._start_server_btn.setVisible(True)
+        device = None
+        if service.running:
+            try:
+                devices = service.app.state.tokens.list_active()
+            except Exception:  # noqa: BLE001 - token file may be mid-write
+                devices = []
+            device = max(devices, key=lambda d: getattr(d, "last_seen", 0) or 0) if devices else None
+
+        detected = ((getattr(device, "last_ip", "") or "").strip() if device else "")
+        saved = (self._repository.get("phone_remote.host", "") or "").strip()
+
+        # A typed address is authoritative: a phone's DHCP/hotspot IP changes and
+        # the cached last_ip then keeps pointing at a dead address. While the box
+        # still holds an auto-filled value, follow the freshly detected IP.
+        typed = self._host_input.text().strip()
+        resolved = (detected or saved) if self._host_auto else (typed or saved or detected)
+        if resolved and resolved != typed:
+            self._host_input.setText(resolved)
+            typed = resolved
+
+        self._phone_host = typed or None
+        if not self._phone_host:
+            self._start_server_btn.setVisible(not service.running)
+            self._start_server_btn.setEnabled(not service.running)
+            if service.running:
+                self._set_status_text(
+                    "No phone paired. Pair once, or type the phone's IP above."
+                )
+            else:
+                self._set_status_text(
+                    "Type the phone's IP above (or start the phone server to detect it)."
+                )
             self._start_btn.setEnabled(False)
             return
 
         self._start_server_btn.setVisible(False)
-        tokens = service.app.state.tokens
-        devices = tokens.list_active()
-        if not devices:
-            self._set_status_text("No phone paired")
-            self._start_btn.setEnabled(False)
+        if self._waiting_for_screen_share:
+            # Keep the "waiting for screen share" text instead of replacing it.
             return
-
-        device = max(devices, key=lambda d: getattr(d, "last_seen", 0) or 0)
-        host = (getattr(device, "last_ip", "") or "").strip()
-        self._phone_host = host or None
-        if not host:
-            self._set_status_text(
-                f"{device.name}: phone IP unknown. Connect phone to laptop once."
-            )
-            self._start_btn.setEnabled(False)
-            return
-        self._set_status_text(f"Ready: {device.name} ({host})")
+        label = device.name if device else "phone"
+        self._set_status_text(f"Ready: {label} ({self._phone_host})")
         self._start_btn.setEnabled(True)
+
+    # --- Screen-share wait / retry -------------------------------------
+    def _show_screen_share_hint(self, message: str = "") -> None:
+        """Phone is reachable but its screen share is off: wait and auto-retry."""
+        detail = f"\n{message}" if message else ""
+        self._hint_label.setText(
+            "Phone is connected, but screen sharing is off on the phone."
+            f"{detail}\n"
+            "On the phone: Maya → Settings → Phone remote → Start screen share "
+            "(accept the Android prompt), then leave the app open. "
+            "This window will connect automatically."
+        )
+        self._hint_frame.setVisible(True)
+        self._waiting_for_screen_share = True
+        self._start_btn.setEnabled(False)
+        self._set_status_text("Waiting for the phone to start screen share…")
+        self.status_changed.emit("Waiting for phone screen share…", "warn")
+        self._start_retry_timer()
+
+    def _start_retry_timer(self) -> None:
+        if self._retry_timer is None:
+            self._retry_timer = QTimer(self)
+            self._retry_timer.timeout.connect(self._retry_start)
+        self._retry_timer.start(RETRY_INTERVAL_MS)
+
+    def _retry_start_now(self) -> None:
+        self._set_status_text("Checking the phone…")
+        self._retry_start()
+
+    def _retry_start(self) -> None:
+        """One non-blocking retry attempt, run off the GUI thread."""
+        if self._retry_busy or not self._phone_host:
+            return
+        host = self._phone_host
+        self._retry_busy = True
+
+        def _worker() -> None:
+            try:
+                client = self._client or get_phone_remote_client(
+                    on_frame=self.frame_received.emit,
+                    on_error=self.client_error.emit,
+                    on_session_end=self.session_ended.emit,
+                )
+                self._client = client
+                # New phone builds answer this without creating a pending prompt;
+                # older builds return 401 and we fall through to start_session.
+                status = client.get_remote_status(host)
+                if status is not None and not status.get("screen_share", False):
+                    return
+                # Reuse an already-pending consent request instead of creating
+                # a new one every retry (which would spam the phone with prompts).
+                pending_id = (status or {}).get("pendingRequest") if isinstance(status, dict) else None
+                if pending_id:
+                    self._confirm_token = pending_id
+                    self.confirm_requested.emit(60)
+                    return
+                result = client.start_session(host)
+                state = result.get("status")
+                if state == "pending":
+                    self._confirm_token = result.get("request_id")
+                    self.confirm_requested.emit(int(result.get("expires_in", 60)))
+                elif state == "started":
+                    self.session_started.emit()
+                elif state != "needs_screen_share":
+                    raise RuntimeError(result.get("description") or "Unknown response")
+            except Exception as e:  # noqa: BLE001 - the timer will try again
+                logger.debug("Phone screen-share retry failed: %s", e)
+            finally:
+                self._retry_busy = False
+
+        threading.Thread(target=_worker, name="maya-phone-retry", daemon=True).start()
+
+    def _stop_retry(self) -> None:
+        if self._retry_timer is not None:
+            self._retry_timer.stop()
+        self._retry_busy = False
+        self._waiting_for_screen_share = False
+        self._hint_frame.setVisible(False)
+
+    def _cancel_retry(self) -> None:
+        self._stop_retry()
+        self._start_btn.setEnabled(True)
+        self._set_status_text("Cancelled. Start the phone's screen share, then click Start Session.")
+        self.status_changed.emit("Phone screen share not started", "neutral")
+
+    def _on_host_edited(self, _text: str) -> None:
+        self._host_auto = False
 
     def _on_start_server(self) -> None:
         """Start the shared phone server, then refresh the session banner."""
@@ -397,10 +595,22 @@ class PhoneRemotePage(QWidget):
 
     def _on_start_session(self) -> None:
         """Start a remote session on the phone."""
-        if not self._phone_host:
+        self._stop_retry()
+        host = self._host_input.text().strip()
+        if not host:
             self._check_phone_connection()
-            if not self._phone_host:
-                return
+            host = self._phone_host or ""
+        if not host:
+            self.status_changed.emit("Enter the phone's IP address first", "warn")
+            self._check_phone_connection()
+            return
+        if host != self._phone_host or host != (self._repository.get("phone_remote.host", "") or ""):
+            self._phone_host = host
+            self._host_input.setText(host)
+            try:
+                self._repository.update({"phone_remote.host": host})
+            except Exception as exc:  # noqa: BLE001 - a bad address must not block the UI
+                logger.warning("Could not save phone address: %s", exc)
 
         self._start_btn.setEnabled(False)
         self.status_changed.emit("Starting session…", "warn")
@@ -408,27 +618,38 @@ class PhoneRemotePage(QWidget):
         def _worker():
             try:
                 self._client = get_phone_remote_client(
-                    on_frame=self._on_frame_received,
-                    on_error=self._on_client_error,
+                    on_frame=self.frame_received.emit,
+                    on_error=self.client_error.emit,
+                    on_session_end=self.session_ended.emit,
                 )
                 result = self._client.start_session(self._phone_host)
-                if result.get("status") == "pending":
+                state = result.get("status")
+                if state == "pending":
                     self._confirm_token = result.get("request_id")
-                    self._show_confirm_dialog(int(result.get("expires_in", 60)))
-                elif result.get("status") == "started":
-                    self._on_session_started()
+                    self.confirm_requested.emit(int(result.get("expires_in", 60)))
+                elif state == "started":
+                    self.session_started.emit()
+                elif state == "needs_screen_share":
+                    self.screen_share_needed.emit(str(result.get("description") or ""))
                 else:
                     raise RuntimeError(result.get("description") or result.get("detail") or "Unknown response")
             except Exception as e:  # noqa: BLE001 - report, never crash the UI
                 friendly = _describe_remote_error(e, self._phone_host)
                 logger.error("Start session failed: %s", friendly)
-                self.status_changed.emit(friendly, "error")
-                self._start_btn.setEnabled(True)
+                self.start_failed.emit(friendly)
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _on_start_failed(self, message: str) -> None:
+        self._stop_retry()
+        self._set_status_text(message)
+        self.status_changed.emit(message, "error")
+        self._start_btn.setEnabled(True)
+
     def _show_confirm_dialog(self, expires_in: int = 60) -> None:
         """Show the confirmation dialog with countdown."""
+        self._stop_retry()
+        self._set_status_text("Waiting for phone approval…")
         self._confirm_frame.setVisible(True)
         self._confirm_label.setText("Waiting for phone approval...\nPhone-la 'Allow remote control' accept pannunga.")
         self._confirm_remaining = max(1, int(expires_in))
@@ -447,19 +668,35 @@ class PhoneRemotePage(QWidget):
             self._on_deny_session()
             return
         self._confirm_timer_label.setText(f"Expires in {self._confirm_remaining}s")
-        # Poll phone for approval
-        if self._confirm_token and self._phone_host and self._client:
-            try:
-                status = self._client.get_request_status(self._phone_host, self._confirm_token)
-                st = status.get("status")
-                if st == "started":
-                    self._on_session_started()
-                elif st in {"denied", "expired", "not_found", "consumed"}:
-                    self.status_changed.emit(f"Session {st}", "warn")
-                    self._hide_confirm_dialog()
-                    self._start_btn.setEnabled(True)
-            except Exception as e:
-                logger.debug("poll request status failed: %s", e)
+        # Poll the phone off the GUI thread: an unreachable phone blocks for the
+        # request timeout and would otherwise freeze the window every second.
+        if self._confirm_token and self._phone_host and self._client and not self._polling:
+            token, host, client = self._confirm_token, self._phone_host, self._client
+            self._polling = True
+
+            def _worker():
+                try:
+                    status = client.get_request_status(host, token).get("status")
+                except Exception as e:  # noqa: BLE001 - keep polling
+                    logger.debug("poll request status failed: %s", e)
+                    status = None
+                finally:
+                    self._polling = False
+                if status:
+                    self.confirm_status.emit(str(status))
+
+            threading.Thread(target=_worker, name="maya-confirm-poll", daemon=True).start()
+
+    def _on_confirm_status(self, status: str) -> None:
+        if status == "started":
+            self._on_session_started()
+        elif status in {"denied", "expired", "not_found", "consumed"}:
+            self.status_changed.emit(f"Session {status}", "warn")
+            self._hide_confirm_dialog()
+            self._set_status_text(
+                f"Session {status} — click Start Session to try again."
+            )
+            self._start_btn.setEnabled(True)
 
     def _on_allow_session(self) -> None:
         # Approval must happen on the phone; laptop only polls.
@@ -468,6 +705,7 @@ class PhoneRemotePage(QWidget):
     def _on_deny_session(self) -> None:
         """User denied or timer expired."""
         self._hide_confirm_dialog()
+        self._set_status_text("Session request expired — click Start Session to retry.")
         self.status_changed.emit("Session denied", "warn")
         self._start_btn.setEnabled(True)
 
@@ -482,46 +720,73 @@ class PhoneRemotePage(QWidget):
 
     def _on_session_started(self) -> None:
         """Session is active, update UI."""
+        self._stop_retry()
         self._hide_confirm_dialog()
         self._start_btn.setVisible(False)
         self._stop_btn.setVisible(True)
         self._file_up_btn.setEnabled(True)
         self._file_refresh_btn.setEnabled(True)
         self._file_upload_btn.setEnabled(True)
-        self._session_status.setText("Session active — Phone screen streaming")
+        self._set_status_text("Session active — phone screen streaming")
         self.status_changed.emit("Session active", "ok")
-        self._load_file_tree("/")
+        self._load_file_tree(DEFAULT_PHONE_PATH)
 
     def _on_stop_session(self) -> None:
         """Stop the remote session."""
+        self._stop_retry()
         self._client = self._client or get_phone_remote_client()
         self._client.stop_session()
+        self._reset_session_ui("Session stopped")
+        self.status_changed.emit("Session stopped", "neutral")
+
+    def _on_session_ended(self, message: str) -> None:
+        """The phone dropped the session (app closed / screen share stopped)."""
+        logger.info("Phone remote session ended by the phone: %s", message)
+        self._stop_retry()
+        self._reset_session_ui(
+            "Phone ended the session — start screen share on the phone, then click Start Session."
+        )
+        self.status_changed.emit("Phone ended the session", "warn")
+
+    def _reset_session_ui(self, status_text: str) -> None:
         self._start_btn.setVisible(True)
+        self._start_btn.setEnabled(True)
         self._stop_btn.setVisible(False)
         self._file_up_btn.setEnabled(False)
         self._file_refresh_btn.setEnabled(False)
         self._file_upload_btn.setEnabled(False)
-        self._session_status.setText("Session stopped")
+        self._set_status_text(status_text)
+        self._last_frame = None
         self._screen_label.setPixmap(QPixmap())
         self._screen_label.setText("No active session")
         self._file_tree.clear()
-        self.status_changed.emit("Session stopped", "neutral")
 
     def _on_frame_received(self, frame_bytes: bytes) -> None:
         """Received a JPEG frame from phone."""
         try:
             image = QImage.fromData(frame_bytes)
             if not image.isNull():
-                pixmap = QPixmap.fromImage(image)
-                # Scale to fit label while maintaining aspect ratio
-                scaled = pixmap.scaled(
-                    self._screen_label.size(),
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation
-                )
-                self._screen_label.setPixmap(scaled)
+                self._last_frame = image
+                self._paint_frame()
         except Exception as e:
             logger.warning("Failed to decode frame: %s", e)
+
+    def _paint_frame(self) -> None:
+        if self._last_frame is None:
+            return
+        pixmap = QPixmap.fromImage(self._last_frame)
+        scaled = pixmap.scaled(
+            self._screen_label.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self._screen_label.setPixmap(scaled)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        super().resizeEvent(event)
+        # Keep the phone preview sharp when the window (or splitter) changes size.
+        if self._last_frame is not None:
+            self._paint_frame()
 
     def _on_client_error(self, error: str) -> None:
         """Client reported an error."""
@@ -529,7 +794,10 @@ class PhoneRemotePage(QWidget):
         lower = text.lower()
         if "retries exceeded" in lower or "newconnectionerror" in lower or "refused" in lower:
             text = "No answer from the phone - open the Maya app on the phone and enable Accessibility + Phone Remote."
+        elif "screen share" in lower:
+            text = "Phone screen share stopped - start it again in the Maya app (Settings → Phone remote)."
         logger.error("Phone remote client error: %s", text)
+        self._set_status_text(text)
         self.status_changed.emit(f"Error: {text}", "error")
 
     # --- Screen Input Handlers ---
@@ -572,12 +840,12 @@ class PhoneRemotePage(QWidget):
         dy = end[1] - start[1]
         if (dx * dx + dy * dy) ** 0.5 < 0.02:
             # Tap: click at the release point.
-            self._client.send_input(
+            self._client.send_ws_input(
                 [{"type": "click", "x": end[0], "y": end[1], "button": "left"}]
             )
         else:
             # Drag: swipe from press point to release point.
-            self._client.send_input(
+            self._client.send_ws_input(
                 [
                     {
                         "type": "swipe",
@@ -593,18 +861,18 @@ class PhoneRemotePage(QWidget):
         if not self._client or not self._client.is_active:
             return
         delta = event.angleDelta().y()
-        self._client.send_input([{"type": "scroll", "dy": -1 if delta > 0 else 1}])
+        self._client.send_ws_input([{"type": "scroll", "dy": -1 if delta > 0 else 1}])
 
     def _send_key(self, key: str) -> None:
         if not self._client or not self._client.is_active:
             return
-        self._client.send_input([{"type": "key", "key": key}])
+        self._client.send_ws_input([{"type": "key", "key": key}])
 
     def _on_type_text(self) -> None:
         from PySide6.QtWidgets import QInputDialog
         text, ok = QInputDialog.getText(self, "Type Text", "Enter text to send:")
         if ok and text and self._client and self._client.is_active:
-            self._client.send_input([{"type": "text", "text": text}])
+            self._client.send_ws_input([{"type": "text", "text": text}])
 
     # --- File Browser ---
     def _load_file_tree(self, path: str) -> None:
@@ -619,8 +887,7 @@ class PhoneRemotePage(QWidget):
         def _worker():
             try:
                 result = self._client.list_files(path)
-                entries = result.get("entries", [])
-                self._populate_file_tree(entries)
+                self.files_loaded.emit(result.get("entries", []))
             except Exception as e:
                 friendly = _describe_remote_error(e, self._phone_host)
                 logger.error("Failed to load files: %s", friendly)
@@ -630,6 +897,12 @@ class PhoneRemotePage(QWidget):
 
     def _populate_file_tree(self, entries: list[dict]) -> None:
         self._file_tree.clear()
+        if not entries:
+            placeholder = QTreeWidgetItem()
+            placeholder.setText(0, "📂 Empty folder (or not shared by the phone)")
+            placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
+            self._file_tree.addTopLevelItem(placeholder)
+            return
         for entry in entries:
             item = QTreeWidgetItem()
             name = entry.get("name", "?")
@@ -653,10 +926,11 @@ class PhoneRemotePage(QWidget):
     def _on_file_up(self) -> None:
         if not self._current_remote_path:
             return
-        parent = str(Path(self._current_remote_path).parent)
-        if parent == ".":
-            parent = "/"
-        self._load_file_tree(parent)
+        current = self._current_remote_path.rstrip("/") or "/"
+        # Phone paths are POSIX paths; Path() would turn them into Windows paths.
+        if current in PHONE_FILE_ROOTS:
+            return
+        self._load_file_tree(posixpath.dirname(current) or "/")
 
     def _on_file_refresh(self) -> None:
         if self._current_remote_path:
@@ -673,7 +947,8 @@ class PhoneRemotePage(QWidget):
             try:
                 result = self._client.upload_file(file_path, self._current_remote_path)
                 self.status_changed.emit(f"Uploaded: {result.get('size', 0)} bytes", "ok")
-                self._load_file_tree(self._current_remote_path)
+                # Re-list on the GUI thread; widgets are not thread-safe.
+                self.reload_files.emit(self._current_remote_path)
             except Exception as e:
                 friendly = _describe_remote_error(e, self._phone_host)
                 logger.error("Upload failed: %s", friendly)

@@ -222,6 +222,10 @@ class ServerService:
         self._started = threading.Event()
         self._zeroconf = None
         self._nsd_info = None
+        self._nsd_ip: str | None = None
+        self._nsd_lock = threading.RLock()
+        self._nsd_stop = threading.Event()
+        self._nsd_thread: threading.Thread | None = None
 
     # -- lifecycle ----------------------------------------------------
 
@@ -276,6 +280,7 @@ class ServerService:
                             "ram_used_percent": d.phone_ram_used_percent,
                             "uptime_hours": d.phone_uptime_hours,
                             "updated": d.phone_stats_updated,
+                            "last_seen": d.last_seen,
                         })
                 return phone_stats
             except Exception:  # noqa: BLE001
@@ -284,6 +289,7 @@ class ServerService:
         set_phone_stats_provider(_phone_stats_provider)
 
     def stop(self, timeout: float = 5.0) -> None:
+        self._nsd_stop.set()
         self._unregister_nsd()
         try:
             self.services.wake.stop()
@@ -337,6 +343,7 @@ class ServerService:
                     await asyncio.get_event_loop().run_in_executor(
                         None, self._register_nsd, (self.bound_port or self.port)
                     )
+                    self._start_nsd_monitor()
                 except Exception:  # noqa: BLE001
                     logger.warning("NSD registration scheduling failed", exc_info=True)
             self._started.set()
@@ -366,41 +373,79 @@ class ServerService:
         return None
 
     def _register_nsd(self, port: int) -> None:
-        try:
-            from zeroconf import ServiceInfo, Zeroconf
-        except Exception:  # noqa: BLE001 - optional dependency
-            logger.info("zeroconf not installed; skipping NSD advertise")
-            return
-        try:
-            ip = self.services.host or lan_ip()
-            if not ip:
-                logger.info("No LAN IP; skipping NSD advertise")
+        with self._nsd_lock:
+            self._unregister_nsd_locked()
+            try:
+                from zeroconf import ServiceInfo, Zeroconf
+            except Exception:  # noqa: BLE001 - optional dependency
+                logger.info("zeroconf not installed; skipping NSD advertise")
                 return
-            name_host = (self.services.laptop_name or socket.gethostname() or "Maya-Laptop").replace(" ", "-")
-            service_name = f"{name_host}._maya._tcp.local."
-            info = ServiceInfo(
-                "_maya._tcp.local.",
-                service_name,
-                port=int(port),
-                parsed_addresses=[ip],
-                server=f"{socket.gethostname()}.local.",
-                properties={"version": "1"},
-            )
-            zc = Zeroconf()
-            zc.register_service(info, allow_name_change=True)
-            self._zeroconf = zc
-            self._nsd_info = info
-            logger.info("NSD advertising %s on port %s", service_name, port)
-        except Exception as exc:  # noqa: BLE001 - advertise is best effort
-            logger.warning("NSD advertise failed: %r", exc, exc_info=True)
-            self._zeroconf = None
-            self._nsd_info = None
+            try:
+                # Always re-read the LAN IP: services.host is captured at
+                # startup and goes stale when the network changes.
+                ip = lan_ip() or self.services.host
+                if not ip:
+                    logger.info("No LAN IP; skipping NSD advertise")
+                    return
+                name_host = (self.services.laptop_name or socket.gethostname() or "Maya-Laptop").replace(" ", "-")
+                service_name = f"{name_host}._maya._tcp.local."
+                info = ServiceInfo(
+                    "_maya._tcp.local.",
+                    service_name,
+                    port=int(port),
+                    parsed_addresses=[ip],
+                    server=f"{socket.gethostname()}.local.",
+                    properties={"version": "1"},
+                )
+                zc = Zeroconf()
+                zc.register_service(info, allow_name_change=True)
+                self._zeroconf = zc
+                self._nsd_info = info
+                self._nsd_ip = ip
+                self.services.host = ip
+                logger.info("NSD advertising %s on %s:%s", service_name, ip, port)
+            except Exception as exc:  # noqa: BLE001 - advertise is best effort
+                logger.warning("NSD advertise failed: %r", exc, exc_info=True)
+                self._zeroconf = None
+                self._nsd_info = None
+                self._nsd_ip = None
+
+    def _start_nsd_monitor(self) -> None:
+        if self._nsd_thread is not None and self._nsd_thread.is_alive():
+            return
+        self._nsd_stop.clear()
+        self._nsd_thread = threading.Thread(
+            target=self._watch_nsd, name="maya-nsd", daemon=True
+        )
+        self._nsd_thread.start()
+
+    def _watch_nsd(self) -> None:
+        """Re-advertise when Wi-Fi / tethering changes the LAN address."""
+        while not self._nsd_stop.wait(15.0):
+            try:
+                current = lan_ip()
+                with self._nsd_lock:
+                    advertised = self._nsd_ip
+                if current and current != advertised:
+                    logger.info(
+                        "LAN IP changed (%s -> %s); re-advertising NSD",
+                        advertised,
+                        current,
+                    )
+                    self._register_nsd(self.bound_port or self.port)
+            except Exception:  # noqa: BLE001 - monitor must never crash
+                logger.debug("NSD refresh failed", exc_info=True)
 
     def _unregister_nsd(self) -> None:
+        with self._nsd_lock:
+            self._unregister_nsd_locked()
+
+    def _unregister_nsd_locked(self) -> None:
         zc = self._zeroconf
         info = self._nsd_info
         self._zeroconf = None
         self._nsd_info = None
+        self._nsd_ip = None
         if zc is None:
             return
         try:
@@ -466,6 +511,7 @@ def register_token_store_phone_stats() -> None:
                             "ram_used_percent": d.phone_ram_used_percent,
                             "uptime_hours": d.phone_uptime_hours,
                             "updated": d.phone_stats_updated,
+                            "last_seen": d.last_seen,
                         }
                     )
             return phone_stats

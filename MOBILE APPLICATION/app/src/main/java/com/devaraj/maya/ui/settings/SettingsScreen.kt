@@ -263,6 +263,14 @@ fun SettingsScreen(
                 Text(stringResource(R.string.screen_share_start))
             }
         }
+        state.screenShareError?.let { message ->
+            Text(
+                text = "Screen share failed: $message",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
 

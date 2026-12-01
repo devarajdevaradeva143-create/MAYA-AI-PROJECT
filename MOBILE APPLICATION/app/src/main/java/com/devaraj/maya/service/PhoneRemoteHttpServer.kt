@@ -14,6 +14,7 @@ import com.devaraj.maya.data.remote.FileUploadDto
 import com.devaraj.maya.data.remote.InputEventDto
 import com.devaraj.maya.data.remote.InputRequest
 import com.devaraj.maya.data.remote.InputResponse
+import com.devaraj.maya.data.remote.PhoneRemoteStatusDto
 import com.devaraj.maya.data.remote.RemoteConfirmRequest
 import com.devaraj.maya.data.remote.RemoteRequestStatusResponse
 import com.devaraj.maya.data.remote.RemoteSessionDto
@@ -331,6 +332,7 @@ class PhoneRemoteHttpServer private constructor(
                     else -> null
                 }
                 val isPublic = (method == "POST" && path == "/phone/remote/start") ||
+                    (method == "GET" && path == "/phone/remote/status") ||
                     (method == "GET" && path.startsWith("/phone/remote/request/")) ||
                     (method == "POST" && path == "/phone/remote/confirm") ||
                     (method == "POST" && path == "/phone/remote/files/upload") // upload handler validates session after multipart parse
@@ -341,6 +343,7 @@ class PhoneRemoteHttpServer private constructor(
                 }
                 when {
                     method == "POST" && path == "/phone/remote/start" -> handleStart(output, clientIp)
+                    method == "GET" && path == "/phone/remote/status" -> handleRemoteStatus(output)
                     method == "GET" && path.startsWith("/phone/remote/request/") -> {
                         val id = path.removePrefix("/phone/remote/request/").substringBefore('?')
                         handleRequestStatus(output, id, clientIp, s.localAddress.hostAddress ?: "127.0.0.1")
@@ -457,6 +460,22 @@ class PhoneRemoteHttpServer private constructor(
         else -> "Unknown"
     }
 
+    /**
+     * Public readiness probe for the laptop. It only exposes booleans, so a
+     * laptop on the same Wi-Fi can tell the user *why* Start Session is not
+     * possible without creating a consent request on every retry.
+     */
+    private fun handleRemoteStatus(output: java.io.OutputStream) {
+        val capture = ScreenCaptureService.getInstance()
+        sendJson(output, 200, PhoneRemoteStatusDto(
+            server = true,
+            accessibility = MayaAccessibilityService.isEnabled(context),
+            screenShare = capture?.isCapturingValue == true,
+            activeSessions = getActiveSessionCount(),
+            pendingRequest = _pendingRequest.value?.id,
+        ))
+    }
+
     private fun handleStart(output: java.io.OutputStream, clientIp: String) {
         if (!MayaAccessibilityService.isEnabled(context)) {
             sendJson(output, 403, RemoteStartResponse(status = "error", description = "Accessibility service not enabled"))
@@ -548,7 +567,10 @@ class PhoneRemoteHttpServer private constructor(
     private fun stopSession(token: String) {
         val session = sessions.remove(token) ?: return
         session.webSocketJob?.cancel()
-        if (getActiveSessionCount() == 0) {
+        // Keep the foreground service while the phone is still sharing its screen:
+        // stopping it lets Android tear down the MediaProjection with it.
+        val stillCapturing = ScreenCaptureService.getInstance()?.isCapturingValue == true
+        if (getActiveSessionCount() == 0 && !stillCapturing) {
             PhoneRemoteForegroundService.stop(context)
         }
     }
@@ -806,21 +828,24 @@ class PhoneRemoteHttpServer private constructor(
         }
         if (!upgradeWebSocket(socket, headers["sec-websocket-key"] ?: "")) return
 
+        val writeLock = Any()
         val capture = ScreenCaptureService.getInstance()
         if (capture == null || !capture.isCapturingValue) {
-            sendWebSocketText(socket.getOutputStream(), """{"type":"error","message":"Screen share not active"}""")
+            sendWebSocketText(socket.getOutputStream(), """{"type":"error","message":"Screen share not active"}""", writeLock)
             try { socket.close() } catch (_: Exception) {}
             return
         }
 
+        // One writer at a time: a pong from the reader coroutine must never land
+        // in the middle of a JPEG frame written by the collector coroutine.
         val wsJob = serverScope.launch {
             try {
                 val out = socket.getOutputStream()
                 val metrics = context.resources.displayMetrics
-                sendWebSocketText(out, """{"type":"screen_info","width":${metrics.widthPixels},"height":${metrics.heightPixels},"density":${metrics.densityDpi}}""")
+                sendWebSocketText(out, """{"type":"screen_info","width":${metrics.widthPixels},"height":${metrics.heightPixels},"density":${metrics.densityDpi}}""", writeLock)
                 capture.frames.collect { frame ->
                     if (!isRunning.get()) return@collect
-                    sendWebSocketBinary(out, frame)
+                    sendWebSocketBinary(out, frame, writeLock)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "WebSocket error", e)
@@ -838,7 +863,7 @@ class PhoneRemoteHttpServer private constructor(
                     val frame = readWebSocketFrame(wsIn) ?: break
                     when (frame.opcode) {
                         0x8 -> break
-                        0x9 -> sendWebSocketFrame(socket.getOutputStream(), 0xA, frame.payload)
+                        0x9 -> sendWebSocketFrame(socket.getOutputStream(), 0xA, frame.payload, writeLock)
                         0x1 -> handleWsText(frame.payload.toString(StandardCharsets.UTF_8), session, clientIp)
                     }
                 }
@@ -920,41 +945,45 @@ class PhoneRemoteHttpServer private constructor(
         return android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP)
     }
 
-    private fun sendWebSocketBinary(output: java.io.OutputStream, data: ByteArray) {
-        sendWebSocketFrame(output, 0x2, data)
+    private fun sendWebSocketBinary(output: java.io.OutputStream, data: ByteArray, lock: Any) {
+        sendWebSocketFrame(output, 0x2, data, lock)
     }
 
-    private fun sendWebSocketText(output: java.io.OutputStream, text: String) {
-        sendWebSocketFrame(output, 0x1, text.toByteArray(StandardCharsets.UTF_8))
+    private fun sendWebSocketText(output: java.io.OutputStream, text: String, lock: Any) {
+        sendWebSocketFrame(output, 0x1, text.toByteArray(StandardCharsets.UTF_8), lock)
     }
 
-    private fun sendWebSocketFrame(output: java.io.OutputStream, opcode: Int, data: ByteArray) {
-        val fin = 0x80
-        val masked = 0x00 // Server doesn't mask
-        val firstByte = fin or opcode
+    private fun sendWebSocketFrame(output: java.io.OutputStream, opcode: Int, data: ByteArray, lock: Any) {
+        synchronized(lock) {
+            val fin = 0x80
+            val masked = 0x00 // Server doesn't mask
+            val firstByte = fin or opcode
 
-        val length = data.size
-        val header = ByteArrayOutputStream()
-        header.write(firstByte)
+            // Long keeps the 8-byte extended length correct; Int.shr wraps at 32 bits
+            // (a 94 KB JPEG used to be announced as ~400 TB and the client closed).
+            val length = data.size.toLong()
+            val header = ByteArrayOutputStream()
+            header.write(firstByte)
 
-        if (length < 126) {
-            header.write(masked or length)
-        } else if (length < 65536) {
-            header.write(masked or 126)
-            header.write(length shr 8)
-            header.write(length and 0xFF)
-        } else {
-            header.write(masked or 127)
-            for (i in 7 downTo 0) {
-                header.write(length shr (i * 8) and 0xFF)
+            if (length < 126) {
+                header.write(masked or length.toInt())
+            } else if (length < 65536) {
+                header.write(masked or 126)
+                header.write((length shr 8).toInt() and 0xFF)
+                header.write(length.toInt() and 0xFF)
+            } else {
+                header.write(masked or 127)
+                for (i in 7 downTo 0) {
+                    header.write(((length shr (i * 8)) and 0xFF).toInt())
+                }
             }
-        }
 
-        output.write(header.toByteArray())
-        if (data.isNotEmpty()) {
-            output.write(data)
+            output.write(header.toByteArray())
+            if (data.isNotEmpty()) {
+                output.write(data)
+            }
+            output.flush()
         }
-        output.flush()
     }
 
     private fun listFilesSaf(path: String): List<FileEntryDto> {

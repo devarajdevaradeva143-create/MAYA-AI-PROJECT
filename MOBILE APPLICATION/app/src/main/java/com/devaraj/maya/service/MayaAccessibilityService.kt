@@ -13,11 +13,14 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import com.devaraj.maya.MayaApp
 import com.devaraj.maya.R
+import com.devaraj.maya.data.remote.ConnectionState
 import com.devaraj.maya.data.remote.InputEventDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -59,6 +62,7 @@ class MayaAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         startPhoneRemoteIfEnabled()
+        startPhoneStatsHeartbeat()
     }
 
     /** Phone remote may have been enabled before this service was bound. */
@@ -73,6 +77,32 @@ class MayaAccessibilityService : AccessibilityService() {
                 this@MayaAccessibilityService,
                 ScreenCaptureService.getInstance(),
             )
+        }
+    }
+
+    /**
+     * Keeps the laptop's "Paired Phones" card live.
+     *
+     * The Monitor screen only reports while it is visible, so the card used to
+     * freeze at old values. This loop runs for as long as the accessibility
+     * service is bound (even when the app is in the background).
+     */
+    private fun startPhoneStatsHeartbeat() {
+        val app = applicationContext as? MayaApp ?: return
+        handlerScope.launch {
+            while (isActive) {
+                val conn = app.container.connectionRepository.state.value
+                if (conn is ConnectionState.Connected) {
+                    runCatching {
+                        PhoneStatsReporter.send(
+                            app.container.apiClient.api(conn.device.host, conn.device.port),
+                            conn.device.id,
+                            this@MayaAccessibilityService,
+                        )
+                    }
+                }
+                delay(PhoneStatsReporter.INTERVAL_MS)
+            }
         }
     }
 

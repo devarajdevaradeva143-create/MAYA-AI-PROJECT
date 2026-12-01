@@ -213,7 +213,7 @@
 
     <!-- Screen sharing (MediaProjection) -->
     <string name="screen_share_title">Screen sharing (laptop view)</string>
-    <string name="screen_share_body">Android will ask for permission to capture the screen. Frames stay on your LAN.</string>
+    <string name="screen_share_body">Android will ask for permission. Choose \"Share entire screen\" so the laptop can see the whole phone. Frames stay on your LAN.</string>
     <string name="screen_share_start">Share screen with laptop</string>
     <string name="screen_share_stop">Stop sharing</string>
     <string name="screen_share_on">Sharing</string>

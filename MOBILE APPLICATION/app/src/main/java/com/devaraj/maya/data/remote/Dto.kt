@@ -286,6 +286,16 @@ data class RemoteStatusDto(
     @SerialName("expires_in") val expiresIn: Int = 0,
 )
 
+/** Readiness of the phone-side server, used by the laptop before starting. */
+@Serializable
+data class PhoneRemoteStatusDto(
+    val server: Boolean = true,
+    val accessibility: Boolean = false,
+    @SerialName("screen_share") val screenShare: Boolean = false,
+    @SerialName("active_sessions") val activeSessions: Int = 0,
+    @SerialName("pending_request") val pendingRequest: String? = null,
+)
+
 @Serializable
 data class InputEventDto(
     val type: String,

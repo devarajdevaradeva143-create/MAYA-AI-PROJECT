@@ -23,7 +23,10 @@ router = APIRouter(prefix="/pair", tags=["pair"])
 
 def _pair_response(request: Request, issued) -> PairResponse:
     services = request.app.state.services
-    host = services.host or request.url.hostname or ""
+    # services.host is captured when the server starts. After switching
+    # between Wi-Fi, hotspot and USB tethering it can point at an address the
+    # phone cannot reach, so prefer the host the client actually used.
+    host = request.url.hostname or services.host or ""
     return PairResponse(
         token=issued.token,
         expires_at=issued.expires_at,

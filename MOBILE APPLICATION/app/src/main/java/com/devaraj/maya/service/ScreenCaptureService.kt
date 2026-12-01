@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -66,9 +67,13 @@ class ScreenCaptureService private constructor(
             val displayMetrics = context.resources.displayMetrics
             val w = width.coerceAtMost(MAX_DIMENSION)
             val h = height.coerceAtMost(MAX_DIMENSION)
-            instance = ScreenCaptureService(context, mediaProjection, w, h, dpi)
-            instance?.startCapture()
-            return instance
+            val service = ScreenCaptureService(context, mediaProjection, w, h, dpi)
+            instance = service
+            if (!service.startCapture()) {
+                instance = null
+                return null
+            }
+            return service
         }
 
         fun getInstance(): ScreenCaptureService? = instance
@@ -86,6 +91,9 @@ class ScreenCaptureService private constructor(
     private val imageReader = ImageReader.newInstance(width, height, 0x1, 3) // RGBA_8888 = 1
     private var virtualDisplay: VirtualDisplay? = null
     private val isCapturing = AtomicBoolean(false)
+    // Android 14+ allows one projection per app; an old one must be stopped
+    // before a new consent result can be used.
+    private val projectionClosed = AtomicBoolean(false)
     val isCapturingValue: Boolean get() = isCapturing.get()
     private val frameCount = AtomicInteger(0)
     private var lastFrameTime = 0L
@@ -106,13 +114,17 @@ class ScreenCaptureService private constructor(
     // and the system ends the session through this callback when the user stops it.
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
-            Log.d(TAG, "MediaProjection stopped by the system")
+            Log.w(TAG, "MediaProjection stopped by the system")
             stop()
+            // Drop the dead instance so /phone/remote/status reports the truth.
+            if (instance === this@ScreenCaptureService) {
+                instance = null
+            }
         }
     }
 
-    private fun startCapture() {
-        if (isCapturing.getAndSet(true)) return
+    private fun startCapture(): Boolean {
+        if (isCapturing.getAndSet(true)) return true
         _state.value = CaptureState.STARTING
 
         runCatching { mediaProjection.registerCallback(projectionCallback, handler) }
@@ -122,28 +134,46 @@ class ScreenCaptureService private constructor(
             handler.post { onImageAvailable(reader) }
         }, handler)
 
-        virtualDisplay = mediaProjection.createVirtualDisplay(
-            "MayaScreenCapture",
-            width,
-            height,
-            dpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
-                or DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-                or DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE,
-            imageReader.surface,
-            null,
-            handler,
-        )
+        // VIRTUAL_DISPLAY_FLAG_SECURE is deliberately not set: it needs the
+        // system-only CAPTURE_SECURE_VIDEO_OUTPUT permission and makes
+        // createVirtualDisplay() throw SecurityException for normal apps.
+        virtualDisplay = try {
+            mediaProjection.createVirtualDisplay(
+                "MayaScreenCapture",
+                width,
+                height,
+                dpi,
+                // AUTO_MIRROR only: PUBLIC/SECURE need system permissions and make
+                // the system end the projection right after it starts.
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader.surface,
+                object : VirtualDisplay.Callback() {
+                    override fun onStopped() {
+                        Log.w(TAG, "VirtualDisplay onStopped by system")
+                    }
+                },
+                handler,
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "createVirtualDisplay failed", e)
+            isCapturing.set(false)
+            cleanup()
+            _state.value = CaptureState.IDLE
+            return false
+        }
 
         if (virtualDisplay == null) {
             Log.e(TAG, "Failed to create VirtualDisplay")
-            stop()
-            return
+            isCapturing.set(false)
+            cleanup()
+            _state.value = CaptureState.IDLE
+            return false
         }
 
         _state.value = CaptureState.RUNNING
         _running.value = true
-        Log.d(TAG, "Screen capture started: ${width}x${height}@${dpi}dpi")
+        Log.w(TAG, "Screen capture started: ${width}x${height}@${dpi}dpi")
+        return true
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -188,7 +218,28 @@ class ScreenCaptureService private constructor(
         }
 
         val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        bitmap.copyPixelsFromBuffer(buffer)
+        // A virtual display may pad each row (rowStride > width * 4). Copying the
+        // buffer straight into the bitmap then smears every row diagonally, so
+        // repack rows when padding is present.
+        if (rowStride == w * pixelStride) {
+            buffer.position(0)
+            bitmap.copyPixelsFromBuffer(buffer)
+        } else {
+            val rowBytes = w * pixelStride
+            val row = ByteArray(rowBytes)
+            val pixels = IntArray(w * h)
+            for (y in 0 until h) {
+                buffer.position(y * rowStride)
+                val available = minOf(rowBytes, buffer.remaining())
+                buffer.get(row, 0, available)
+                if (available < rowBytes) {
+                    row.fill(0, available, rowBytes)
+                }
+                ByteBuffer.wrap(row).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+                    .get(pixels, y * w, w)
+            }
+            bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        }
 
         val outputStream = ByteArrayOutputStream()
         val success = bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, outputStream)
@@ -198,10 +249,24 @@ class ScreenCaptureService private constructor(
     }
 
     fun stop() {
+        Log.d(TAG, "stop() called")
         _running.value = false
-        if (!isCapturing.getAndSet(false)) return
-        _state.value = CaptureState.STOPPING
+        val wasCapturing = isCapturing.getAndSet(false)
+        if (wasCapturing) {
+            _state.value = CaptureState.STOPPING
+        }
+        cleanup()
+        _state.value = CaptureState.IDLE
+        if (wasCapturing) {
+            Log.d(TAG, "Screen capture stopped. Frames captured: ${frameCount.get()}")
+        }
+    }
 
+    /**
+     * Releases every projection resource exactly once. Safe to call from both
+     * the failure paths in [startCapture] and [stop], and safe to call twice.
+     */
+    private fun cleanup() {
         runCatching { mediaProjection.unregisterCallback(projectionCallback) }
             .onFailure { Log.w(TAG, "Could not unregister MediaProjection callback", it) }
 
@@ -219,9 +284,14 @@ class ScreenCaptureService private constructor(
             Log.w(TAG, "Error closing ImageReader", e)
         }
 
+        // Android 14+ rejects a second projection while the previous one is
+        // alive, so end it explicitly before the user can start a new one.
+        if (projectionClosed.compareAndSet(false, true)) {
+            runCatching { mediaProjection.stop() }
+                .onFailure { Log.w(TAG, "Error stopping MediaProjection", it) }
+        }
+
         handlerThread.quitSafely()
-        _state.value = CaptureState.IDLE
-        Log.d(TAG, "Screen capture stopped. Frames captured: ${frameCount.get()}")
     }
 
     fun getFrameCount(): Int = frameCount.get()

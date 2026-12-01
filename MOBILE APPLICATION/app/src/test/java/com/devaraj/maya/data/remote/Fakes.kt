@@ -38,6 +38,9 @@ class FakeDeviceDao : DeviceDao {
     override fun observeAll(): Flow<List<DeviceEntity>> =
         devices.map { map -> map.values.sortedByDescending { it.lastSeen } }
 
+    override suspend fun getAll(): List<DeviceEntity> =
+        devices.value.values.sortedByDescending { it.lastSeen }
+
     override suspend fun findById(id: String): DeviceEntity? = devices.value[id]
 
     override suspend fun mostRecent(): DeviceEntity? =

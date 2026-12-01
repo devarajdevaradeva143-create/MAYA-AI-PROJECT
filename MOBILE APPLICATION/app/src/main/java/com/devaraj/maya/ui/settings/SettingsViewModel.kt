@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -51,6 +53,7 @@ data class SettingsUiState(
     val voskProgress: Int? = null,
     val voskMessage: String? = null,
     val screenSharing: Boolean = false,
+    val screenShareError: String? = null,
 )
 
 class SettingsViewModel(
@@ -61,6 +64,10 @@ class SettingsViewModel(
     private val modelManager: OnDeviceModelManager,
     private val voskModelStore: VoskModelStore,
 ) : ViewModel() {
+
+    private companion object {
+        private const val TAG = "SettingsViewModel"
+    }
 
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -204,20 +211,76 @@ class SettingsViewModel(
      */
     fun startScreenShare(resultCode: Int, data: Intent) {
         viewModelScope.launch {
-            val manager = app.getSystemService(MediaProjectionManager::class.java) ?: return@launch
+            Log.w(TAG, "startScreenShare resultCode=$resultCode")
+            _state.update { it.copy(screenShareError = null) }
+            val manager = app.getSystemService(MediaProjectionManager::class.java)
+            if (manager == null) {
+                failScreenShare("MediaProjection is not available on this device")
+                return@launch
+            }
             // Android 14+ requires a mediaProjection-type foreground service to be
-            // running before getMediaProjection().
+            // running before getMediaProjection(). Start it and wait for it to bind.
             PhoneRemoteForegroundService.start(app)
-            delay(500)
-            val projection = runCatching { manager.getMediaProjection(resultCode, data) }.getOrNull() ?: return@launch
+            val foregroundReady = withTimeoutOrNull(3000) {
+                PhoneRemoteForegroundService.running.first { it }
+            } != null
+            if (!foregroundReady) {
+                failScreenShare("Remote service did not start. Open the Maya app and try again.")
+                return@launch
+            }
+            // One attempt only: the consent token is single-use, so retrying with a
+            // stale resultCode/data throws SecurityException instead of succeeding.
+            val projection = try {
+                manager.getMediaProjection(resultCode, data)
+            } catch (e: Exception) {
+                Log.e(TAG, "getMediaProjection rejected", e)
+                failScreenShare(e.message ?: e.javaClass.simpleName)
+                return@launch
+            } ?: run {
+                failScreenShare("Android returned no screen capture session")
+                return@launch
+            }
+            Log.w(TAG, "mediaProjection obtained")
+            // Re-promote the FGS after getMediaProjection: on this device the
+            // system stops it when getMediaProjection() is called, so createVirtualDisplay
+            // would otherwise run with no qualifying FGS. Do not stop/restart the
+            // service here: tearing the FGS down also revokes the projection
+            // ("Cannot create VirtualDisplay with non-current MediaProjection").
+            PhoneRemoteForegroundService.start(app)
+            val foregroundReady2 = withTimeoutOrNull(3000) {
+                PhoneRemoteForegroundService.running.first { it }
+            } != null
+            Log.w(TAG, "foreground re-promoted=$foregroundReady2")
+            if (!foregroundReady2) {
+                failScreenShare("Remote service did not start. Open the Maya app and try again.")
+                return@launch
+            }
             val metrics = app.resources.displayMetrics
-            ScreenCaptureService.start(
-                app, projection, metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
-            )
+            val capture = try {
+                ScreenCaptureService.start(
+                    app, projection, metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "ScreenCaptureService.start threw", e)
+                failScreenShare(e.message ?: e.javaClass.simpleName)
+                return@launch
+            }
+            Log.w(TAG, "capture instance=${capture != null} capturing=${capture?.isCapturingValue}")
+            if (capture == null) {
+                failScreenShare("Screen capture could not start on this device")
+            }
         }
     }
 
-    fun stopScreenShare() { ScreenCaptureService.stop() }
+    private fun failScreenShare(message: String) {
+        _state.update { it.copy(screenShareError = message) }
+    }
+
+    fun stopScreenShare() {
+        ScreenCaptureService.stop()
+        // No capture left to keep the mediaProjection foreground service alive.
+        PhoneRemoteForegroundService.stop(app)
+    }
 
     fun exportData(uri: Uri) {
         viewModelScope.launch {

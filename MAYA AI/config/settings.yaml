@@ -233,16 +233,16 @@ server:
   wan:
     enabled: false
     host: ""             # advertised in /health, e.g. a Tailscale IP; falls back to relay_url
-    relay_url: ""        # custom relay host:port (self-hosted path)
-    cert_path: ""
-    key_path: ""
+    relay_url: "wss://your-relay:8443" # custom relay host:port (self-hosted path)
+    cert_path: "MAYA AI/security/certs/wan_cert.pem"
+    key_path: "MAYA AI/security/certs/wan_key.pem"
     mode: lan            # lan | wan
 
 # internet P2P — direct WebRTC, manual signaling, no cloud data
 # STUN = address helper only. TURN is used ONLY when the owner configures it.
-  auto_start: false
+  auto_start: true
 p2p:
-  enabled: false              # Settings → Internet P2P → on
+  enabled: true               # Settings → Internet P2P → on
   manual_signaling: true      # offer/answer QR or copy/paste; no signaling server
   relay_only_if_configured: true
   stun:
@@ -259,7 +259,7 @@ p2p:
   auto_start: true
 ui:
   auto_start: true
-  theme: system          # dark | light | system
+  theme: dark            # dark | light | system
   window_width: 1180
   window_height: 760
   minimize_to_tray: false
@@ -270,3 +270,4 @@ bluetooth_remote:
   enabled: true
 phone_remote:
   enabled: true
+  host: 10.216.51.177

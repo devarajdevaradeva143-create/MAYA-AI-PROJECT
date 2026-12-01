@@ -109,7 +109,10 @@ class PairingRepository(
         fallbackHost: String,
         fallbackPort: Int,
     ): Device {
-        val host = response.host.ifBlank { fallbackHost }
+        // Prefer the address that just worked for this claim. The laptop
+        // reports its cached host, which goes stale when Wi-Fi/tethering
+        // changes after the server started.
+        val host = fallbackHost.ifBlank { response.host }
         val port = if (response.port > 0) response.port else fallbackPort
         tokenStore.save(deviceId, response.token)
 

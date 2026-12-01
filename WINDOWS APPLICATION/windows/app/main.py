@@ -127,6 +127,10 @@ def run_gui(argv: Sequence[str] | None = None, start_hidden: bool = False, tray_
     app.setApplicationName(APP_TITLE)
     app.setApplicationDisplayName(APP_TITLE)
     app.setOrganizationName("MayaAI")
+    # The lock dialog is the only window while the PIN is checked. With the Qt
+    # default, closing it triggers "last window closed" and quits the app before
+    # the main window appears. Tray/close handling decides when Maya exits.
+    app.setQuitOnLastWindowClosed(False)
 
     instance = SingleInstance()
     if not instance.try_acquire():

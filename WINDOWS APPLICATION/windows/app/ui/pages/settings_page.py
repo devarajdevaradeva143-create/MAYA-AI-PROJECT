@@ -986,8 +986,9 @@ class SettingsPage(QScrollArea):
             running = False
             svc = None
         if running and svc is not None:
+            current_ip = lan_ip() or svc.host
             self._server_status.setText(
-                f"Status: Running on {svc.host}:{svc.bound_port or svc.port}"
+                f"Status: Running on {current_ip}:{svc.bound_port or svc.port}"
             )
             self._server_start_btn.setEnabled(False)
             self._server_stop_btn.setEnabled(True)
