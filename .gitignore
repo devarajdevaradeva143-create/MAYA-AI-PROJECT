@@ -37,6 +37,8 @@ MAYA AI/voice/**/*.onnx.json
 # Build artifacts
 WINDOWS APPLICATION/windows/build/
 WINDOWS APPLICATION/windows/dist/
+WINDOWS APPLICATION/windows/build_*/
+WINDOWS APPLICATION/windows/dist_*/
 MOBILE APP/app/build/
 MOBILE APP/.gradle/
 MOBILE APP/.idea/
@@ -52,8 +54,9 @@ JARVIS/.venv/
 JARVIS/.venv-engine/
 JARVIS/wheels/
 
-# Root-level scratch logs
+# Root-level scratch logs / screenshots
 logs*.txt
+/maya_*.png
 
 # Runtime settings backups (personal)
 MAYA AI/config/backups/
