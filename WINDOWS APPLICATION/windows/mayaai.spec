@@ -19,6 +19,9 @@ onnx_datas, onnx_binaries, onnx_hidden = collect_all("onnxruntime")
 faster_whisper_datas, faster_whisper_binaries, faster_whisper_hidden = collect_all("faster_whisper")
 piper_datas, piper_binaries, piper_hidden = collect_all("piper")
 soundfile_datas, soundfile_binaries, soundfile_hidden = collect_all("soundfile")
+# SciPy 1.18 loads `_cyutility` and the vendored `array_api_compat` package
+# from native/dynamic imports that PyInstaller's stock hook misses.
+scipy_datas, scipy_binaries, scipy_hidden = collect_all("scipy")
 
 a = Analysis(
     ['app\\main.py'],
@@ -26,11 +29,12 @@ a = Analysis(
     binaries=(
         vosk_binaries + cmudict_binaries + uraikal_binaries + onnx_binaries
         + faster_whisper_binaries + piper_binaries + soundfile_binaries
+        + scipy_binaries
     ),
     datas=[
         (INTEL_ROOT, "MAYA INTELLIGENCE"),
     ] + vosk_datas + cmudict_datas + uraikal_datas + onnx_datas \
-      + faster_whisper_datas + piper_datas + soundfile_datas,
+      + faster_whisper_datas + piper_datas + soundfile_datas + scipy_datas,
     hiddenimports=[
         'win32com', 'win32com.client', 'pythoncom', 'pywintypes',
         'custom', 'custom.intelligence_bridge',
@@ -43,12 +47,12 @@ a = Analysis(
         'vosk',
         'cmudict', 'uraikal', 'uraikal.numbers',
         'torch', 'onnxruntime', 'safetensors', 'safetensors.torch',
-        'scipy', 'soundfile',
+        'scipy', 'scipy._cyutility', 'soundfile',
         'aiortc', 'aiortc.codecs', 'aiortc.contrib', 'av', 'asyncio', 'websockets',
         'custom.tools.p2p',
         'faster_whisper', 'piper', 'soundfile',
     ] + vosk_hidden + cmudict_hidden + uraikal_hidden + onnx_hidden \
-      + faster_whisper_hidden + piper_hidden + soundfile_hidden,
+      + faster_whisper_hidden + piper_hidden + soundfile_hidden + scipy_hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

@@ -282,8 +282,13 @@ class VoiceAdapter:
         if choice == "kuyil" or (choice == "auto" and _voice_lang_key(lang) == "ta"):
             if self._kuyil_wav(text, target):
                 return target
-            if choice == "kuyil":
-                raise RuntimeError(self._last_tts_error or "Kuyil TTS is not installed")
+            # A broken optional Kuyil install must not leave the user without
+            # speech: fall through to Piper, then the Windows SAPI voice.
+            logger.warning(
+                "Kuyil TTS failed (%s); falling back to Piper/SAPI",
+                self._last_tts_error or "unknown error",
+            )
+            choice = "auto"
 
         if choice in {"auto", "piper"}:
             if self._piper_wav(text, lang, target):
