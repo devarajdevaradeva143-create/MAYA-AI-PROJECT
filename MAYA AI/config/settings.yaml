@@ -156,7 +156,7 @@ security:
 # voice — ellame offline (Piper / Windows SAPI / Vosk)
 voice:
   tts:
-    engine: piper           # auto | kuyil | piper | sapi
+    engine: kuyil           # auto | kuyil | piper | sapi
                             #   auto  -> Tamil: kuyil (fallback piper), English: piper (fallback sapi)
                             #   kuyil -> tiny offline voice, best for Tanglish (Tamil + English words)
                             #   piper -> natural Tamil/English, but mis-reads English words in Tamil text
