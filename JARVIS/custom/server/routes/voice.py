@@ -13,7 +13,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from custom.server.auth import DeviceDep
+from custom.server.auth import ChatDep, MonitorDep
 from custom.server.errors import ApiError
 from custom.server.models import VoiceTtsRequest
 
@@ -49,7 +49,7 @@ def _remove(path: Path) -> None:
 @router.post("/stt")
 def speech_to_text(
     request: Request,
-    device: DeviceDep,
+    device: ChatDep,
     audio: Annotated[UploadFile, File()],
     lang: Annotated[str, Form()] = "en",
     duration_ms: Annotated[str | None, Form()] = None,
@@ -92,7 +92,7 @@ def speech_to_text(
 def text_to_speech(
     body: VoiceTtsRequest,
     request: Request,
-    device: DeviceDep,
+    device: ChatDep,
 ):
     state = request.app.state
     try:
@@ -122,7 +122,7 @@ def text_to_speech(
 @router.get("/status")
 def voice_status(
     request: Request,
-    device: DeviceDep,
+    device: MonitorDep,
 ) -> dict:
     del device
     try:

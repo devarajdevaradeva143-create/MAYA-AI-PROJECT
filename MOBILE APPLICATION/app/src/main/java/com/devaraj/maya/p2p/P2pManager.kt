@@ -39,7 +39,10 @@ import java.util.LinkedHashSet
 class P2pManager(
     context: Context,
     private val stunServers: List<String>,
-    private val turn: P2pTurn? = null
+    private val turn: P2pTurn? = null,
+    private val deviceId: String = "",
+    private val deviceName: String = "",
+    private val pinnedPeerPublicKey: String = "",
 ) {
     private val appContext: Context = context.applicationContext
 
@@ -55,17 +58,49 @@ class P2pManager(
     private val frameBuffers = LinkedHashMap<String, ByteArray>()
     private val pending = Collections.synchronizedSet(LinkedHashSet<CompletableDeferred<*>>())
 
+    /** Raw tunnel-channel frames. Assigned by [TunnelBridge]; never JSON. */
+    @Volatile
+    var onBinary: ((String, ByteArray) -> Unit)? = null
+
     private var factory: PeerConnectionFactory? = null
     private var peer: PeerConnection? = null
     private var observer: PcObserver? = null
     private var activeSid: String? = null
+    private var activeOfferHash: String = ""
 
-    private val fingerprint: String = run {
-        val bytes = ByteArray(16)
-        SecureRandom().nextBytes(bytes)
-        buildString {
-            bytes.forEach { b -> append((b.toInt() and 0xff).toString(16).padStart(2, '0')) }
-        }
+    /** In-memory pin; starts from persisted settings and is set after first verify. */
+    @Volatile
+    private var expectedPeerKey: String = pinnedPeerPublicKey
+
+    /** True when this device created the offer; drives tunnel stream-id parity. */
+    @Volatile
+    var isOfferer: Boolean = false
+        private set
+
+    @Volatile
+    var peerDeviceId: String = ""
+        private set
+
+    @Volatile
+    var peerDeviceName: String = ""
+        private set
+
+    @Volatile
+    var peerFingerprint: String = ""
+        private set
+
+    /** Peer public key from the latest verified signal; used to persist the pin. */
+    @Volatile
+    var peerPublicKey: String = ""
+        private set
+
+    @Volatile
+    var shortAuthString: String = ""
+        private set
+
+    /** Persistent Keystore-backed P-256 identity. */
+    private val identity: P2pIdentity by lazy {
+        P2pIdentity.loadOrCreate(appContext, deviceId, deviceName)
     }
 
     suspend fun createOffer(): String = withContext(Dispatchers.Default) {
@@ -81,13 +116,27 @@ class P2pManager(
         val localSdp = waitForIce(connection)
         val sid = randomSid()
         activeSid = sid
-        P2pSignal.encodeOffer(localSdp, fingerprint, sid, System.currentTimeMillis() / 1000L + SIGNAL_TTL_SECONDS)
+        isOfferer = true
+        val text = P2pSignal.encodeOffer(
+            identity,
+            localSdp,
+            sid,
+            System.currentTimeMillis() / 1000L + SIGNAL_TTL_SECONDS,
+        )
+        // Remember the canonical offer so the answer can be bound to it.
+        activeOfferHash = P2pCanonical.offerHash(
+            P2pSignal.decodeOffer(text, consume = false).canonical,
+        )
+        text
     }
 
     suspend fun acceptOffer(offerText: String): String = withContext(Dispatchers.Default) {
         // Decode before touching the current session so bad payloads are non-destructive.
-        val offer = P2pSignal.decodeOffer(offerText)
-        val connection = newPeerConnection()
+        val offer = P2pSignal.decodeOffer(
+            offerText,
+            expectedPeerPublicKey = expectedPeerKey.ifBlank { null },
+        )
+        val connection = newPeerConnection(createChannels = false)
 
         val remoteCb = newSdpCallback()
         connection.setRemoteDescription(remoteCb, SessionDescription(SessionDescription.Type.OFFER, offer.sdp))
@@ -104,11 +153,23 @@ class P2pManager(
 
         val localSdp = waitForIce(connection)
         activeSid = offer.sid
-        P2pSignal.encodeAnswer(localSdp, fingerprint, offer.sid, System.currentTimeMillis() / 1000L + SIGNAL_TTL_SECONDS)
+        isOfferer = false
+        rememberPeer(offer)
+        P2pSignal.encodeAnswer(
+            identity,
+            localSdp,
+            offer.sid,
+            System.currentTimeMillis() / 1000L + SIGNAL_TTL_SECONDS,
+            P2pCanonical.offerHash(offer.canonical),
+        )
     }
 
     suspend fun acceptAnswer(answerText: String) = withContext(Dispatchers.Default) {
-        val answer = P2pSignal.decodeAnswer(answerText)
+        val answer = P2pSignal.decodeAnswer(
+            answerText,
+            expectedPeerPublicKey = expectedPeerKey.ifBlank { null },
+            expectedOfferHash = activeOfferHash.ifBlank { null },
+        )
         val connection = peer ?: throw IllegalStateException("No offer was created")
         val expectedSid = activeSid
         if (expectedSid != null && answer.sid != expectedSid) {
@@ -119,7 +180,18 @@ class P2pManager(
         connection.setRemoteDescription(remoteCb, SessionDescription(SessionDescription.Type.ANSWER, answer.sdp))
         remoteCb.result.await()
         addRemoteCandidates(connection, answer.sdp)
-        updateState(P2pState.CONNECTED)
+        rememberPeer(answer)
+        // CONNECTED is reported by the peer-connection observer once ICE/DTLS
+        // actually completes; accepting the answer text alone is not enough.
+    }
+
+    private fun rememberPeer(signal: P2pSignalPayload) {
+        peerDeviceId = signal.deviceId
+        peerDeviceName = signal.deviceName
+        peerFingerprint = signal.fingerprint
+        peerPublicKey = signal.publicKeyB64
+        if (expectedPeerKey.isBlank()) expectedPeerKey = signal.publicKeyB64
+        shortAuthString = P2pSignal.shortAuthString(identity.publicKeyB64, signal.publicKeyB64)
     }
 
     fun send(channel: String, payload: String) {
@@ -148,6 +220,26 @@ class P2pManager(
         if (!sent) throw IllegalStateException("Failed to send on channel $channel")
     }
 
+    /** Send one pre-framed tunnel frame. Only the tunnel channel takes raw bytes. */
+    fun sendRaw(channel: String, data: ByteArray) {
+        require(channel == TUNNEL_CHANNEL) { "Raw frames are tunnel-only" }
+        val target = synchronized(channelLock) { channels[channel] }
+            ?: throw IllegalStateException("Channel $channel is not available")
+        if (target.state() != DataChannel.State.OPEN) {
+            throw IllegalStateException("Channel $channel is not open")
+        }
+        if (data.isEmpty() || data.size > MAX_TUNNEL_FRAME_BYTES) {
+            throw IllegalArgumentException("Tunnel frame size is invalid")
+        }
+        val sent = target.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+        if (!sent) throw IllegalStateException("Failed to send on channel $channel")
+    }
+
+    fun bufferedAmount(channel: String): Long {
+        val target = synchronized(channelLock) { channels[channel] } ?: return 0L
+        return runCatching { target.bufferedAmount() }.getOrDefault(0L)
+    }
+
     fun close() {
         pending.toList().forEach { it.cancel(CancellationException("P2P session closed")) }
         pending.clear()
@@ -156,7 +248,7 @@ class P2pManager(
         updateState(P2pState.CLOSED)
     }
 
-    private fun newPeerConnection(): PeerConnection {
+    private fun newPeerConnection(createChannels: Boolean = true): PeerConnection {
         releasePeer()
         ensureInitialized(appContext)
 
@@ -167,18 +259,26 @@ class P2pManager(
 
         val pcObserver = PcObserver()
         observer = pcObserver
+        val config = PeerConnection.RTCConfiguration(iceServers()).apply {
+            // aiortc is Unified Plan; keep both peers on the same SDP dialect.
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+        }
         val connection = newFactory.createPeerConnection(
-            PeerConnection.RTCConfiguration(iceServers()),
+            config,
             MediaConstraints(),
             pcObserver
         ) ?: throw IllegalStateException("Unable to create PeerConnection")
         peer = connection
 
-        synchronized(channelLock) {
-            CHANNELS.forEach { name ->
-                val dataChannel = connection.createDataChannel(name, DataChannel.Init())
-                bindChannel(dataChannel, name)
-                channels[name] = dataChannel
+        if (createChannels) {
+            // Only the offerer creates channels; the answerer binds them in onDataChannel.
+            // Creating both sides duplicates every label.
+            synchronized(channelLock) {
+                CHANNELS.forEach { name ->
+                    val dataChannel = connection.createDataChannel(name, DataChannel.Init())
+                    bindChannel(dataChannel, name)
+                    channels[name] = dataChannel
+                }
             }
         }
         updateState(P2pState.CONNECTING)
@@ -305,6 +405,7 @@ class P2pManager(
             }
         }
 
+        /** DTLS-inclusive state; this is the authoritative "connected" signal. */
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
 
         override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState) {
@@ -364,6 +465,11 @@ class P2pManager(
 
     /** Reassemble the Python core's 4-byte big-endian length-prefixed JSON frames. */
     private fun handleFrame(label: String, bytes: ByteArray) {
+        if (label == TUNNEL_CHANNEL) {
+            // Tunnel frames carry raw TCP bytes, not JSON. Never buffer them here.
+            onBinary?.invoke(label, bytes)
+            return
+        }
         synchronized(frameLock) {
             val previous = frameBuffers[label] ?: ByteArray(0)
             frameBuffers[label] = previous + bytes
@@ -404,8 +510,10 @@ class P2pManager(
     }
 
     companion object {
-        private val CHANNELS = arrayOf("control", "chat", "files", "screen")
+        private const val TUNNEL_CHANNEL = "tunnel"
+        private val CHANNELS = arrayOf("control", "chat", "files", "screen", TUNNEL_CHANNEL)
         private const val MAX_FRAME_BYTES = 16 * 1024 * 1024
+        private const val MAX_TUNNEL_FRAME_BYTES = 9 + 64 * 1024
         private const val ICE_WAIT_MS = 12_000L
 
         @Volatile private var webRtcInitialized = false

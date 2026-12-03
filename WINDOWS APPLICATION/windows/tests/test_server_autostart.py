@@ -36,7 +36,9 @@ def page(qtbot, tmp_path: Path):
     return widget
 
 
-def test_page_reports_running_server(page: SettingsPage) -> None:
+def test_page_reports_running_server(page: SettingsPage, monkeypatch) -> None:
+    # Keep the status deterministic regardless of the test machine's LAN address.
+    monkeypatch.setattr("app.ui.pages.settings_page.lan_ip", lambda: None)
     page._server = _FakeServer(running=True)
     page._refresh_server_state()
     assert "Running on 127.0.0.1:8421" in page._server_status.text()

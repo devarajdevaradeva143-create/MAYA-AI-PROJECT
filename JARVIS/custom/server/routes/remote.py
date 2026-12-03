@@ -18,7 +18,7 @@ from fastapi import APIRouter, Query, Request, Response
 from starlette.responses import StreamingResponse
 
 from custom.server import policy
-from custom.server.auth import DeviceDep
+from custom.server.auth import FilesDep, InputDep, ScreenDep
 from custom.server.errors import ApiError
 from custom.server.models import (
     FileEntry,
@@ -69,7 +69,7 @@ def _hit(request: Request, key: str, device_id: str, limit: int) -> None:
 def remote_start(
     body: RemoteStartRequest,
     request: Request,
-    device: DeviceDep,
+    device: ScreenDep,
 ) -> RemoteStartResponse:
     state = request.app.state
     services = state.services
@@ -113,7 +113,7 @@ def remote_start(
 def remote_stop(
     body: RemoteStopRequest,
     request: Request,
-    device: DeviceDep,
+    device: ScreenDep,
 ) -> RemoteStopResponse:
     state = request.app.state
     stopped = state.remote.stop(body.session_token, device.device_id)
@@ -132,7 +132,7 @@ def remote_stop(
 )
 def remote_status(
     request: Request,
-    device: DeviceDep,
+    device: ScreenDep,
     session_token: str = Query(min_length=8, max_length=128),
 ) -> RemoteStatusResponse:
     remaining = request.app.state.remote.status(session_token, device.device_id)
@@ -142,7 +142,7 @@ def remote_status(
 @router.get("/screen")
 def pc_screen(
     request: Request,
-    device: DeviceDep,
+    device: ScreenDep,
     session_token: str = Query(min_length=8, max_length=128),
     max_width: int = Query(default=1280, ge=320, le=1920),
     quality: int = Query(default=60, ge=30, le=85),
@@ -176,7 +176,7 @@ def pc_screen(
 def pc_input(
     body: RemoteInputRequest,
     request: Request,
-    device: DeviceDep,
+    device: InputDep,
 ) -> RemoteInputResponse:
     _require_session(request, body.session_token, device.device_id)
     _hit(request, "input", device.device_id, INPUT_RATE_LIMIT)
@@ -198,7 +198,7 @@ def pc_input(
 )
 def file_roots(
     request: Request,
-    device: DeviceDep,
+    device: FilesDep,
     session_token: str = Query(min_length=8, max_length=128),
 ) -> FileRootsResponse:
     _require_session(request, session_token, device.device_id)
@@ -218,7 +218,7 @@ def file_roots(
 )
 def file_list(
     request: Request,
-    device: DeviceDep,
+    device: FilesDep,
     session_token: str = Query(min_length=8, max_length=128),
     path: str = Query(min_length=1, max_length=1024),
 ) -> FileListResponse:
@@ -257,7 +257,7 @@ def file_list(
 @router.get("/files/download")
 def file_download(
     request: Request,
-    device: DeviceDep,
+    device: FilesDep,
     session_token: str = Query(min_length=8, max_length=128),
     path: str = Query(min_length=1, max_length=1024),
 ) -> StreamingResponse:
@@ -306,7 +306,7 @@ def file_download(
 )
 async def file_upload(
     request: Request,
-    device: DeviceDep,
+    device: FilesDep,
     session_token: str = Query(min_length=8, max_length=128),
     path: str = Query(min_length=1, max_length=1024),
 ) -> FileUploadResponse:

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Request, WebSocket
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
-from custom.server.auth import DeviceDep, authenticate_websocket
+from custom.server.auth import ChatDep, authenticate_websocket
 from custom.server.errors import ApiError
 from custom.server.models import ChatRequest, ChatResponse
 from custom.server.ws import (
@@ -31,7 +31,7 @@ PING_INTERVAL_S = 25.0
 def chat(
     body: ChatRequest,
     request: Request,
-    device: DeviceDep,
+    device: ChatDep,
 ) -> ChatResponse:
     state = request.app.state
     state.limiter.hit(f"chat:{device.device_id}", CHAT_RATE_LIMIT, 60)
@@ -59,6 +59,9 @@ async def chat_socket(websocket: WebSocket) -> None:
         device = authenticate_websocket(websocket)
     except ApiError:
         await websocket.close(code=4401)
+        return
+    if "chat" not in device.scopes:
+        await websocket.close(code=4403)
         return
 
     await websocket.accept()

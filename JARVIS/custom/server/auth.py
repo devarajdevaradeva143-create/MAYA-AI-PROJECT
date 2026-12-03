@@ -15,9 +15,9 @@ import secrets
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Callable
 
 from fastapi import Depends, Request, WebSocket
 
@@ -26,6 +26,24 @@ from custom.server.errors import ApiError
 TOKEN_PREFIX = "maya_"
 TOKEN_BYTES = 32
 LAST_SEEN_THROTTLE_S = 60
+
+# Per-device permissions. ``admin`` is intentionally not granted by default.
+SCOPES = ("chat", "monitor", "screen", "input", "files", "admin")
+DEFAULT_SCOPES = ("chat", "monitor", "screen", "input", "files")
+
+
+def normalize_scopes(raw: Any) -> list[str]:
+    """Keep only known scopes, preserve order, and never duplicate."""
+    if not isinstance(raw, (list, tuple, set)):
+        raw = DEFAULT_SCOPES
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in raw:
+        name = str(item).strip().lower()
+        if name in SCOPES and name not in seen:
+            seen.add(name)
+            result.append(name)
+    return result
 
 
 def new_token() -> str:
@@ -60,6 +78,7 @@ class DeviceRecord:
     app_version: str = ""
     last_ip: str = ""
     revoked: bool = False
+    scopes: list[str] = field(default_factory=lambda: list(DEFAULT_SCOPES))
     # Phone stats (additive, optional)
     phone_battery_percent: int | None = None
     phone_storage_used_percent: int | None = None
@@ -82,6 +101,7 @@ class DeviceRecord:
             app_version=str(data.get("app_version", "")),
             last_ip=str(data.get("last_ip", "")),
             revoked=bool(data.get("revoked", False)),
+            scopes=normalize_scopes(data.get("scopes", DEFAULT_SCOPES)),
             phone_battery_percent=data.get("phone_battery_percent"),
             phone_storage_used_percent=data.get("phone_storage_used_percent"),
             phone_ram_used_percent=data.get("phone_ram_used_percent"),
@@ -101,6 +121,13 @@ class TokenStore:
         self._lock = threading.RLock()
         self._devices: dict[str, DeviceRecord] = {}
         self._loaded = False
+        self._revoke_listeners: list[Callable[[str], None]] = []
+
+    def add_revoke_listener(self, listener: Callable[[str], None]) -> None:
+        """Register a callback run after a device is revoked."""
+        with self._lock:
+            if listener not in self._revoke_listeners:
+                self._revoke_listeners.append(listener)
 
     def _load(self) -> None:
         if self._loaded:
@@ -142,6 +169,7 @@ class TokenStore:
         token_hash: str,
         expires_at: int,
         app_version: str = "",
+        scopes: list[str] | None = None,
         now: float | None = None,
     ) -> DeviceRecord:
         with self._lock:
@@ -158,6 +186,9 @@ class TokenStore:
                 app_version=app_version,
                 last_ip=existing.last_ip if existing else "",
                 revoked=False,
+                scopes=normalize_scopes(
+                    scopes if scopes is not None else (existing.scopes if existing else DEFAULT_SCOPES)
+                ),
             )
             self._devices[device_id] = record
             self._save()
@@ -194,10 +225,18 @@ class TokenStore:
             record = self._devices.get(device_id)
             if record is None:
                 raise ApiError(2004, "Device not found")
-            if not record.revoked:
+            changed = not record.revoked
+            if changed:
                 record.revoked = True
                 self._save()
-            return True
+            listeners = list(self._revoke_listeners)
+        # Callbacks run outside the lock so they can tear down sessions.
+        for listener in listeners:
+            try:
+                listener(device_id)
+            except Exception:  # noqa: BLE001 - a listener must never break revocation
+                continue
+        return True
 
     def touch(
         self,
@@ -220,6 +259,17 @@ class TokenStore:
                 # laptop can reach the phone's remote server (port 8421).
                 record.last_ip = str(ip)
             self._save()
+
+    def set_scopes(self, device_id: str, scopes: list[str]) -> DeviceRecord:
+        """Replace a device's permissions (owner/admin action)."""
+        with self._lock:
+            self._load()
+            record = self._devices.get(device_id)
+            if record is None:
+                raise ApiError(2004, "Device not found")
+            record.scopes = normalize_scopes(scopes)
+            self._save()
+            return record
 
     def update_token(
         self,
@@ -330,6 +380,25 @@ def require_device(request: Request) -> DeviceRecord:
 
 
 DeviceDep = Annotated[DeviceRecord, Depends(require_device)]
+
+
+def require_scope(scope: str) -> Callable[..., DeviceRecord]:
+    """Dependency factory: the authenticated device must hold ``scope``."""
+
+    def _check(device: DeviceDep) -> DeviceRecord:
+        if scope not in device.scopes:
+            raise ApiError(4003, f"Device is missing the '{scope}' permission", 403)
+        return device
+
+    return _check
+
+
+ChatDep = Annotated[DeviceRecord, Depends(require_scope("chat"))]
+MonitorDep = Annotated[DeviceRecord, Depends(require_scope("monitor"))]
+ScreenDep = Annotated[DeviceRecord, Depends(require_scope("screen"))]
+InputDep = Annotated[DeviceRecord, Depends(require_scope("input"))]
+FilesDep = Annotated[DeviceRecord, Depends(require_scope("files"))]
+AdminDep = Annotated[DeviceRecord, Depends(require_scope("admin"))]
 
 
 def authenticate_websocket(websocket: WebSocket) -> DeviceRecord:

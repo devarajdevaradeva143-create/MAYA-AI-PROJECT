@@ -239,7 +239,20 @@ class ServerService:
                 pairing=self._pairing,
                 confirm_store=self._confirm_store,
             )
+            self._app.state.tokens.add_revoke_listener(self._on_device_revoked)
         return self._app
+
+    @staticmethod
+    def _on_device_revoked(device_id: str) -> None:
+        """Tear down a live P2P session when its phone is revoked."""
+        try:
+            from app.services.p2p_service import peek_p2p_service
+
+            service = peek_p2p_service()
+            if service is not None:
+                service.revoke(device_id)
+        except Exception:  # noqa: BLE001 - revocation must never fail
+            pass
 
     @property
     def pairing(self):

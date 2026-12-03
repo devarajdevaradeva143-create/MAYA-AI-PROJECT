@@ -14,10 +14,13 @@ import com.devaraj.maya.data.remote.PairingRepository
 import com.devaraj.maya.data.remote.QrPayload
 import com.devaraj.maya.data.secure.DeviceIdentity
 import com.devaraj.maya.domain.model.Device
+import com.devaraj.maya.p2p.P2pHelper
 import com.devaraj.maya.p2p.P2pManager
 import com.devaraj.maya.p2p.P2pState
 import com.devaraj.maya.p2p.P2pTurn
+import com.devaraj.maya.p2p.TunnelBridge
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 enum class PairingStep { FIND, PIN, CLAIMING, SUCCESS }
@@ -43,6 +47,10 @@ data class PairingUiState(
     val p2pState: P2pState = P2pState.NEW,
     val p2pPayload: String = "",
     val p2pError: String? = null,
+    val p2pSas: String = "",
+    val p2pPeerFingerprint: String = "",
+    val p2pHelperUrl: String = "",
+    val p2pHelperRoom: String = "",
     val p2pTurnHost: String = "",
     val p2pTurnUsername: String = "",
     val p2pTurnCredential: String = "",
@@ -71,12 +79,17 @@ class PairingViewModel(
     private val json = Json { ignoreUnknownKeys = true }
     private var discoveryJob: Job? = null
     private var p2pManager: P2pManager? = null
+    private var p2pTunnel: TunnelBridge? = null
     private var p2pStateJob: Job? = null
     private var p2pMessagesJob: Job? = null
     private var p2pActionJob: Job? = null
+    private var localDeviceId: String = ""
+    private var localDeviceName: String = ""
 
     init {
         viewModelScope.launch {
+            localDeviceId = runCatching { deviceIdentity.deviceId() }.getOrDefault("")
+            localDeviceName = deviceIdentity.deviceName()
             val settings = settingsStore.settings.first()
             val preferredHost = if (settings.connectionMode == "usb") {
                 "127.0.0.1"
@@ -259,7 +272,14 @@ class PairingViewModel(
 
     fun createP2pOffer() {
         launchP2pAction { manager ->
-            _state.update { it.copy(p2pPayload = manager.createOffer()) }
+            val text = manager.createOffer()
+            _state.update {
+                it.copy(
+                    p2pPayload = text,
+                    p2pSas = manager.shortAuthString,
+                    p2pPeerFingerprint = manager.peerFingerprint,
+                )
+            }
         }
     }
 
@@ -270,7 +290,14 @@ class PairingViewModel(
             return
         }
         launchP2pAction { manager ->
-            _state.update { it.copy(p2pPayload = manager.acceptOffer(offer)) }
+            val answer = manager.acceptOffer(offer)
+            _state.update {
+                it.copy(
+                    p2pPayload = answer,
+                    p2pSas = manager.shortAuthString,
+                    p2pPeerFingerprint = manager.peerFingerprint,
+                )
+            }
         }
     }
 
@@ -282,7 +309,13 @@ class PairingViewModel(
         }
         launchP2pAction { manager ->
             manager.acceptAnswer(answer)
-            _state.update { it.copy(p2pPayload = "") }
+            _state.update {
+                it.copy(
+                    p2pPayload = "",
+                    p2pSas = manager.shortAuthString,
+                    p2pPeerFingerprint = manager.peerFingerprint,
+                )
+            }
         }
     }
 
@@ -294,6 +327,66 @@ class PairingViewModel(
                 p2pPayload = "",
                 p2pError = closeError,
             )
+        }
+    }
+
+    fun onP2pHelperUrlChange(value: String) {
+        _state.update { it.copy(p2pHelperUrl = value.trim(), p2pError = null) }
+    }
+
+    fun onP2pHelperRoomChange(value: String) {
+        _state.update { it.copy(p2pHelperRoom = value.trim(), p2pError = null) }
+    }
+
+    fun newP2pHelperRoom() {
+        _state.update { it.copy(p2pHelperRoom = P2pHelper.randomRoom(), p2pError = null) }
+    }
+
+    fun createOfferViaHelper() {
+        val current = _state.value
+        if (current.p2pHelperUrl.isBlank() || current.p2pHelperRoom.length < 8) {
+            _state.update { it.copy(p2pError = "Enter a helper URL and a room id (8+ chars)") }
+            return
+        }
+        launchP2pAction { manager ->
+            val offer = manager.createOffer()
+            val answer = P2pHelper.offer(
+                current.p2pHelperUrl,
+                current.p2pHelperRoom,
+                offer,
+                timeoutMillis = 120_000L,
+            )
+            manager.acceptAnswer(answer)
+            _state.update {
+                it.copy(
+                    p2pPayload = "",
+                    p2pSas = manager.shortAuthString,
+                    p2pPeerFingerprint = manager.peerFingerprint,
+                )
+            }
+        }
+    }
+
+    fun acceptOfferViaHelper() {
+        val current = _state.value
+        if (current.p2pHelperUrl.isBlank() || current.p2pHelperRoom.length < 8) {
+            _state.update { it.copy(p2pError = "Enter a helper URL and a room id (8+ chars)") }
+            return
+        }
+        launchP2pAction { manager ->
+            P2pHelper.answer(
+                current.p2pHelperUrl,
+                current.p2pHelperRoom,
+                makeAnswer = { offer -> manager.acceptOffer(offer) },
+                timeoutMillis = 120_000L,
+            )
+            _state.update {
+                it.copy(
+                    p2pPayload = "",
+                    p2pSas = manager.shortAuthString,
+                    p2pPeerFingerprint = manager.peerFingerprint,
+                )
+            }
         }
     }
 
@@ -310,12 +403,23 @@ class PairingViewModel(
     }
 
     private fun launchP2pAction(action: suspend (P2pManager) -> Unit) {
-        val manager = ensureP2pManager() ?: return
         p2pActionJob?.cancel()
         p2pActionJob = viewModelScope.launch {
+            val manager = ensureP2pManager() ?: return@launch
             _state.update { it.copy(p2pError = null, p2pPayload = "") }
             try {
                 action(manager)
+                // First successful signed exchange pins the peer for later sessions.
+                if (manager.peerPublicKey.isNotBlank()) {
+                    try {
+                        settingsStore.setP2pPeerPin(
+                            manager.peerPublicKey,
+                            manager.peerFingerprint,
+                        )
+                    } catch (_: Exception) {
+                        // A storage failure must not invalidate a live session.
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -326,9 +430,21 @@ class PairingViewModel(
         }
     }
 
-    private fun ensureP2pManager(): P2pManager? {
+    private suspend fun ensureP2pManager(): P2pManager? {
         p2pManager?.let { return it }
+        if (localDeviceId.isBlank()) {
+            localDeviceId = runCatching { deviceIdentity.deviceId() }.getOrDefault("")
+        }
+        if (localDeviceName.isBlank()) {
+            localDeviceName = deviceIdentity.deviceName()
+        }
+        // Tunnel frames arrive as raw bytes; the bridge owns the loopback socket side.
         val current = _state.value
+        val pinnedPeerKey = try {
+            settingsStore.settings.first().p2pPeerPublicKey
+        } catch (_: Exception) {
+            ""
+        }
         // No relay is configured unless the user supplies all TURN fields.
         val turn = if (current.p2pTurnConfigured) {
             P2pTurn(
@@ -341,12 +457,22 @@ class PairingViewModel(
         }
 
         val manager = try {
-            P2pManager(context = context.applicationContext, stunServers = STUN_SERVERS, turn = turn)
+            P2pManager(
+                context = context.applicationContext,
+                stunServers = STUN_SERVERS,
+                turn = turn,
+                deviceId = localDeviceId,
+                deviceName = localDeviceName,
+                pinnedPeerPublicKey = pinnedPeerKey,
+            )
         } catch (error: Exception) {
             _state.update { it.copy(p2pError = error.message ?: "P2P is unavailable") }
             return null
         }
         p2pManager = manager
+        val bridge = TunnelBridge(send = manager::sendRaw, buffered = manager::bufferedAmount)
+        p2pTunnel = bridge
+        manager.onBinary = { _, data -> bridge.onBinary(data) }
 
         p2pStateJob = viewModelScope.launch {
             manager.state
@@ -379,8 +505,55 @@ class PairingViewModel(
         return manager
     }
 
+    /** Start the loopback bridge (127.0.0.1:18420) for the live session. */
+    fun startP2pTunnel() {
+        p2pActionJob?.cancel()
+        p2pActionJob = viewModelScope.launch {
+            val manager = ensureP2pManager() ?: return@launch
+            val bridge = p2pTunnel ?: return@launch
+            try {
+                // Phone listens on 18420 -> laptop API; parity follows the signaling role.
+                bridge.setOfferer(manager.isOfferer)
+                withContext(Dispatchers.IO) { bridge.start() }
+                _state.update { it.copy(p2pError = null) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { it.copy(p2pError = error.message ?: "Tunnel failed to start") }
+            }
+        }
+    }
+
+    fun stopP2pTunnel() {
+        p2pTunnel?.let { bridge -> runCatching { bridge.stop() } }
+    }
+
+    /** Explicit unpair/repair: forget the pinned laptop key and close the session. */
+    fun forgetP2pPeer() {
+        viewModelScope.launch {
+            try {
+                settingsStore.clearP2pPeerPin()
+            } catch (_: Exception) {
+                // The local session still closes; the next exchange re-pins.
+            }
+            val closeError = disposeP2p()
+            _state.update {
+                it.copy(
+                    p2pState = P2pState.CLOSED,
+                    p2pPayload = "",
+                    p2pSas = "",
+                    p2pPeerFingerprint = "",
+                    p2pError = closeError ?: "Pinned peer key cleared",
+                )
+            }
+        }
+    }
+
     /** Returns a close error message, if any. Never throws while tearing down. */
     private fun disposeP2p(): String? {
+        p2pTunnel?.let { bridge -> runCatching { bridge.stop() } }
+        p2pTunnel = null
+        p2pManager?.onBinary = null
         p2pActionJob?.cancel()
         p2pStateJob?.cancel()
         p2pMessagesJob?.cancel()

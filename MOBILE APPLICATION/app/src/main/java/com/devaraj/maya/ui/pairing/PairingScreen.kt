@@ -128,9 +128,17 @@ fun PairingScreen(
                     onPasteP2pOffer = viewModel::acceptP2pOffer,
                     onPasteP2pAnswer = viewModel::acceptP2pAnswer,
                     onCloseP2p = viewModel::closeP2p,
+                    onForgetPeer = viewModel::forgetP2pPeer,
+                    onStartTunnel = viewModel::startP2pTunnel,
+                    onStopTunnel = viewModel::stopP2pTunnel,
                     onP2pTurnHostChange = viewModel::onP2pTurnHostChange,
                     onP2pTurnUsernameChange = viewModel::onP2pTurnUsernameChange,
                     onP2pTurnCredentialChange = viewModel::onP2pTurnCredentialChange,
+                    onHelperUrlChange = viewModel::onP2pHelperUrlChange,
+                    onHelperRoomChange = viewModel::onP2pHelperRoomChange,
+                    onNewHelperRoom = viewModel::newP2pHelperRoom,
+                    onHelperOffer = viewModel::createOfferViaHelper,
+                    onHelperAnswer = viewModel::acceptOfferViaHelper,
                     onScan = {
                         scanLauncher.launch(
                             ScanOptions().apply {
@@ -188,9 +196,17 @@ private fun FindLaptopSection(
     onPasteP2pOffer: (String) -> Unit,
     onPasteP2pAnswer: (String) -> Unit,
     onCloseP2p: () -> Unit,
+    onForgetPeer: () -> Unit,
+    onStartTunnel: () -> Unit,
+    onStopTunnel: () -> Unit,
     onP2pTurnHostChange: (String) -> Unit,
     onP2pTurnUsernameChange: (String) -> Unit,
     onP2pTurnCredentialChange: (String) -> Unit,
+    onHelperUrlChange: (String) -> Unit,
+    onHelperRoomChange: (String) -> Unit,
+    onNewHelperRoom: () -> Unit,
+    onHelperOffer: () -> Unit,
+    onHelperAnswer: () -> Unit,
     onScan: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -305,9 +321,17 @@ private fun FindLaptopSection(
             onPasteOffer = onPasteP2pOffer,
             onPasteAnswer = onPasteP2pAnswer,
             onDisconnect = onCloseP2p,
+            onForgetPeer = onForgetPeer,
+            onStartTunnel = onStartTunnel,
+            onStopTunnel = onStopTunnel,
             onTurnHostChange = onP2pTurnHostChange,
             onTurnUsernameChange = onP2pTurnUsernameChange,
             onTurnCredentialChange = onP2pTurnCredentialChange,
+            onHelperUrlChange = onHelperUrlChange,
+            onHelperRoomChange = onHelperRoomChange,
+            onNewHelperRoom = onNewHelperRoom,
+            onHelperOffer = onHelperOffer,
+            onHelperAnswer = onHelperAnswer,
         )
     }
 }
@@ -320,9 +344,17 @@ private fun P2pSection(
     onPasteOffer: (String) -> Unit,
     onPasteAnswer: (String) -> Unit,
     onDisconnect: () -> Unit,
+    onForgetPeer: () -> Unit,
+    onStartTunnel: () -> Unit,
+    onStopTunnel: () -> Unit,
     onTurnHostChange: (String) -> Unit,
     onTurnUsernameChange: (String) -> Unit,
     onTurnCredentialChange: (String) -> Unit,
+    onHelperUrlChange: (String) -> Unit,
+    onHelperRoomChange: (String) -> Unit,
+    onNewHelperRoom: () -> Unit,
+    onHelperOffer: () -> Unit,
+    onHelperAnswer: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
     val pastedText: () -> String = {
@@ -362,6 +394,20 @@ private fun P2pSection(
                 }
             }
         }
+        if (state.p2pSas.isNotBlank()) {
+            Text(
+                text = "SAS: ${state.p2pSas}  (compare with the laptop)",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (state.p2pPeerFingerprint.isNotBlank()) {
+                Text(
+                    text = "Peer fingerprint: ${state.p2pPeerFingerprint}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -396,6 +442,34 @@ private fun P2pSection(
             }
         }
 
+        if (state.p2pState == P2pState.CONNECTED) {
+            Text(
+                text = "Tunnel: this phone listens on 127.0.0.1:18420 and forwards to the laptop API (8420). " +
+                    "The laptop listens on 127.0.0.1:18421 and forwards to this phone's server (8421).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                OutlinedButton(onClick = onStartTunnel, modifier = Modifier.weight(1f)) {
+                    Text(text = "Start tunnel")
+                }
+                OutlinedButton(onClick = onStopTunnel, modifier = Modifier.weight(1f)) {
+                    Text(text = "Stop tunnel")
+                }
+            }
+        }
+
+        TextButton(
+            onClick = onForgetPeer,
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            Text(text = "Forget pinned peer key")
+        }
+
         OutlinedTextField(
             value = state.p2pPayload,
             onValueChange = {},
@@ -405,6 +479,41 @@ private fun P2pSection(
             maxLines = 4,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
+
+        Text(
+            text = "Optional WSS helper (offer/answer only)",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        OutlinedTextField(
+            value = state.p2pHelperUrl,
+            onValueChange = onHelperUrlChange,
+            label = { Text(text = "Helper URL") },
+            placeholder = { Text(text = "wss://helper.example.com") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        )
+        OutlinedTextField(
+            value = state.p2pHelperRoom,
+            onValueChange = onHelperRoomChange,
+            label = { Text(text = "Room id") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            OutlinedButton(onClick = onNewHelperRoom, modifier = Modifier.weight(1f)) {
+                Text(text = "New room")
+            }
+            Button(onClick = onHelperOffer, modifier = Modifier.weight(1f)) {
+                Text(text = "Offer")
+            }
+            OutlinedButton(onClick = onHelperAnswer, modifier = Modifier.weight(1f)) {
+                Text(text = "Answer")
+            }
+        }
 
         state.p2pError?.let { message ->
             ErrorCard(message = "P2P error", detail = message)

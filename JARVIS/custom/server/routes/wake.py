@@ -6,7 +6,7 @@ import time
 
 from fastapi import APIRouter, Request
 
-from custom.server.auth import DeviceDep
+from custom.server.auth import InputDep, MonitorDep
 from custom.server.models import (
     WakeListenRequest,
     WakeListenResponse,
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/wake", tags=["wake"])
 @router.get("/status", response_model=WakeStatusResponse)
 def wake_status(
     request: Request,
-    device: DeviceDep,
+    device: MonitorDep,
 ) -> WakeStatusResponse:
     del device
     data = request.app.state.services.wake.status()
@@ -35,7 +35,7 @@ def wake_status(
 def wake_listen(
     body: WakeListenRequest,
     request: Request,
-    device: DeviceDep,
+    device: InputDep,
 ) -> WakeListenResponse:
     state = request.app.state
     state.limiter.hit(f"wake:{device.device_id}", 5, 60)
@@ -49,7 +49,7 @@ def wake_listen(
 @router.post("/stop", response_model=WakeStopResponse)
 def wake_stop(
     request: Request,
-    device: DeviceDep,
+    device: InputDep,
 ) -> WakeStopResponse:
     del device
     request.app.state.services.wake.stop()

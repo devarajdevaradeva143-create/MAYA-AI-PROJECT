@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
-from custom.server.auth import DeviceDep
+from custom.server.auth import InputDep, MonitorDep
 from custom.server.errors import ApiError
 
 router = APIRouter(prefix="/hybrid", tags=["hybrid"])
@@ -50,13 +50,13 @@ def _snapshot(request: Request) -> dict[str, Any]:
 
 
 @router.get("/status")
-def hybrid_status(request: Request, device: DeviceDep) -> dict[str, Any]:
+def hybrid_status(request: Request, device: MonitorDep) -> dict[str, Any]:
     request.app.state.limiter.hit(f"hybrid:{device.device_id}", HYBRID_RATE_LIMIT, 60)
     return _snapshot(request)
 
 
 @router.post("/takeover")
-def hybrid_takeover(request: Request, device: DeviceDep) -> dict[str, Any]:
+def hybrid_takeover(request: Request, device: InputDep) -> dict[str, Any]:
     request.app.state.limiter.hit(f"hybrid:{device.device_id}", HYBRID_RATE_LIMIT, 60)
     adapter = _adapter(request)
     try:
@@ -67,7 +67,7 @@ def hybrid_takeover(request: Request, device: DeviceDep) -> dict[str, Any]:
 
 
 @router.post("/release")
-def hybrid_release(request: Request, device: DeviceDep) -> dict[str, Any]:
+def hybrid_release(request: Request, device: InputDep) -> dict[str, Any]:
     request.app.state.limiter.hit(f"hybrid:{device.device_id}", HYBRID_RATE_LIMIT, 60)
     adapter = _adapter(request)
     try:

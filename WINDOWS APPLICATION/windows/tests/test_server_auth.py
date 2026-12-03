@@ -90,6 +90,7 @@ def test_valid_pin_returns_token_and_stores_only_hash(tmp_path) -> None:
     assert body["laptop_name"] == "Test-Laptop"
     assert body["host"] == "192.168.1.50"
     assert body["port"] == 8420
+    assert body["scopes"] == ["chat", "monitor", "screen", "input", "files"]
     # Token TTL (30 days), not the 120 s PIN expiry.
     assert body["expires_at"] > pin_expires_at
 
@@ -204,6 +205,7 @@ def test_device_list_marks_current(tmp_path) -> None:
     assert response.status_code == 200
     devices = response.json()["devices"]
     assert len(devices) == 2
+    assert devices[0]["scopes"] == ["chat", "monitor", "screen", "input", "files"]
     current = [device for device in devices if device["current"]]
     assert len(current) == 1
     assert current[0]["device_id"] == DEVICE_ID
@@ -213,6 +215,7 @@ def test_revoke_invalidates_the_token(tmp_path) -> None:
     harness = make_harness(tmp_path)
     token = pair_device(harness)
     other = pair_device(harness, device_id=OTHER_DEVICE_ID, name="Old Phone")
+    harness.app.state.tokens.set_scopes(DEVICE_ID, ["admin", "chat"])
 
     response = harness.client.delete(
         f"/api/v1/pair/devices/{OTHER_DEVICE_ID}",
@@ -224,6 +227,80 @@ def test_revoke_invalidates_the_token(tmp_path) -> None:
     revoked = harness.client.get("/api/v1/pair/devices", headers=auth(other))
     assert revoked.status_code == 401
     assert error_code(revoked) == 1007
+
+
+def test_revoke_requires_admin_for_other_devices(tmp_path) -> None:
+    harness = make_harness(tmp_path)
+    token = pair_device(harness)
+    other = pair_device(harness, device_id=OTHER_DEVICE_ID, name="Old Phone")
+
+    response = harness.client.delete(
+        f"/api/v1/pair/devices/{OTHER_DEVICE_ID}",
+        headers=auth(token),
+    )
+
+    assert response.status_code == 403
+    assert error_code(response) == 4003
+    # The other device is untouched.
+    assert harness.client.get("/api/v1/pair/devices", headers=auth(other)).status_code == 200
+
+
+def test_revoke_self_is_allowed_without_admin(tmp_path) -> None:
+    harness = make_harness(tmp_path)
+    token = pair_device(harness)
+
+    response = harness.client.delete(
+        f"/api/v1/pair/devices/{DEVICE_ID}",
+        headers=auth(token),
+    )
+
+    assert response.status_code == 200
+    assert harness.client.get("/api/v1/pair/devices", headers=auth(token)).status_code == 401
+
+
+def test_missing_chat_scope_is_forbidden(tmp_path) -> None:
+    harness = make_harness(tmp_path)
+    token = pair_device(harness)
+    harness.app.state.tokens.set_scopes(DEVICE_ID, ["monitor"])
+
+    response = harness.client.post(
+        "/api/v1/chat",
+        json={
+            "conversation_id": "c1",
+            "persona": "maya",
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+        headers=auth(token),
+    )
+
+    assert response.status_code == 403
+    assert error_code(response) == 4003
+
+
+def test_missing_screen_scope_blocks_remote_start(tmp_path) -> None:
+    harness = make_harness(tmp_path)
+    token = pair_device(harness)
+    harness.app.state.tokens.set_scopes(DEVICE_ID, ["chat", "monitor"])
+
+    response = harness.client.post(
+        "/api/v1/pc/remote/start",
+        json={},
+        headers=auth(token),
+    )
+
+    assert response.status_code == 403
+    assert error_code(response) == 4003
+
+
+def test_revoke_clears_active_remote_session(tmp_path) -> None:
+    harness = make_harness(tmp_path)
+    token = pair_device(harness)
+    session_token, _ = harness.app.state.remote.create(DEVICE_ID)
+    assert harness.app.state.remote.status(session_token, DEVICE_ID) is not None
+
+    harness.app.state.tokens.revoke(DEVICE_ID)
+
+    assert harness.app.state.remote.status(session_token, DEVICE_ID) is None
 
 
 def test_device_limit_is_enforced(tmp_path) -> None:

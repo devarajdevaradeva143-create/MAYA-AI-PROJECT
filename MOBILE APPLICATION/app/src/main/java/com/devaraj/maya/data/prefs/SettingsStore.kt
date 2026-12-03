@@ -52,6 +52,9 @@ data class MayaSettings(
     val ttsSpeed: Float = 1.0f,
     /** Speech input language: "auto", "en" or "ta". */
     val sttLanguage: String = "auto",
+    /** Pinned P2P peer key, set after the first successful signed exchange. */
+    val p2pPeerPublicKey: String = "",
+    val p2pPeerFingerprint: String = "",
 ) {
     companion object {
         const val DEFAULT_PORT = 8420
@@ -88,6 +91,8 @@ class SettingsStore(private val context: Context) {
         val TTS_ENGINE = stringPreferencesKey("tts_engine")
         val TTS_SPEED = floatPreferencesKey("tts_speed")
         val STT_LANGUAGE = stringPreferencesKey("stt_language")
+        val P2P_PEER_KEY = stringPreferencesKey("p2p_peer_public_key")
+        val P2P_PEER_FP = stringPreferencesKey("p2p_peer_fingerprint")
     }
 
     val settings: Flow<MayaSettings> = context.mayaDataStore.data
@@ -111,6 +116,8 @@ class SettingsStore(private val context: Context) {
                 ttsEngine = prefs[Keys.TTS_ENGINE] ?: "system",
                 ttsSpeed = prefs[Keys.TTS_SPEED] ?: 1.0f,
                 sttLanguage = prefs[Keys.STT_LANGUAGE] ?: "auto",
+                p2pPeerPublicKey = prefs[Keys.P2P_PEER_KEY] ?: "",
+                p2pPeerFingerprint = prefs[Keys.P2P_PEER_FP] ?: "",
             )
         }
         // Keystore decryption is IO; keep it off the main thread.
@@ -172,6 +179,23 @@ class SettingsStore(private val context: Context) {
     suspend fun setPhoneRemoteEnabled(enabled: Boolean) {
         context.mayaDataStore.edit { prefs ->
             prefs[Keys.PHONE_REMOTE_ENABLED] = enabled
+        }
+    }
+
+    /** Pin the peer key after a successful signed offer/answer exchange. */
+    suspend fun setP2pPeerPin(publicKey: String, peerFingerprint: String) {
+        if (publicKey.isBlank() || peerFingerprint.length != 32) return
+        context.mayaDataStore.edit { prefs ->
+            prefs[Keys.P2P_PEER_KEY] = publicKey
+            prefs[Keys.P2P_PEER_FP] = peerFingerprint
+        }
+    }
+
+    /** Explicit unpair/repair: allow a new peer key. */
+    suspend fun clearP2pPeerPin() {
+        context.mayaDataStore.edit { prefs ->
+            prefs.remove(Keys.P2P_PEER_KEY)
+            prefs.remove(Keys.P2P_PEER_FP)
         }
     }
 

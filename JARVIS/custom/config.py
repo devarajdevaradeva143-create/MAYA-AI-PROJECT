@@ -178,6 +178,14 @@ def _default_settings() -> dict:
         "security_methods": "face,voice,pin",
         "security_biometrics_local_only": "true",
         "security_unauthorized_alert": "true",
+        "p2p": {
+            "enabled": False,
+            "manual_signaling": True,
+            "relay_only_if_configured": True,
+            "stun": ["stun:stun.l.google.com:19302"],
+            "turn": {"enabled": False, "host": ""},
+            "tunnel": {"port": 18421, "max_streams": 8, "idle_seconds": 180},
+        },
     }
 
 

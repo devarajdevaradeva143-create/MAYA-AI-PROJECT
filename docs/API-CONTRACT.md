@@ -14,7 +14,9 @@
 
 ## 0. Hard rules
 
-1. **LAN only.** No internet, no cloud relay, no public IP.
+1. **LAN only by default.** No cloud relay, no public IP. Optional internet P2P
+   (feature flag, default off) tunnels this same API over a direct WebRTC data
+   channel; it never adds a relay. See `docs/P2P-INTERNET-DESIGN.md`.
 2. Server binds `0.0.0.0:8420` aana **private IP mattum accept pannum**
    (10/8, 172.16/12, 192.168/16, 169.254/16, 127.0.0.1). Public source IP → reject `403`.
 3. Phone-la irundhu **Gemini / cloud AI-ku call illa** ❌
@@ -238,7 +240,8 @@ Success `200`:
   "laptop_name": "Devaraj-Laptop",
   "api": 1,
   "host": "192.168.1.5",
-  "port": 8420
+  "port": 8420,
+  "scopes": ["chat", "monitor", "screen", "input", "files"]
 }
 ```
 
@@ -276,7 +279,8 @@ Auth header with current token.
       "name": "Devaraj Phone",
       "paired_at": 1760000000,
       "last_seen": 1760100000,
-      "current": true
+      "current": true,
+      "scopes": ["chat", "monitor", "screen", "input", "files"]
     }
   ]
 }
@@ -287,6 +291,28 @@ Auth header with current token.
 → `{ "revoked": true }`
 
 Current device-ah revoke panna client token-ah delete pannum.
+
+Revoking **another** device requires the `admin` scope; self-revoke is always
+allowed. A successful revoke also closes a live P2P session whose peer identity
+matches the revoked `device_id`.
+
+### Scopes (additive, v2)
+
+Scopes are enforced server-side per device. Unknown values are dropped;
+omitting the field falls back to the default set. `admin` is never granted by
+default.
+
+| Scope | Allows |
+|---|---|
+| `chat` | chat + voice STT/TTS |
+| `monitor` | status, screen mirror, wake status |
+| `screen` | remote screen frames |
+| `input` | PC commands, hybrid takeover, wake, remote input |
+| `files` | file list/read/write/delete |
+| `admin` | revoke **other** devices; device management |
+
+Missing scope → `403` with the normal error envelope. A revoked token or a
+revoked device → `401 / 1007`.
 
 ---
 

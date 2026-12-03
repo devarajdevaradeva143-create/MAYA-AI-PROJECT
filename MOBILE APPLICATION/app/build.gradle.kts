@@ -130,6 +130,7 @@ dependencies {
     implementation(libs.webrtc.google)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     testImplementation(libs.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.espresso.core)

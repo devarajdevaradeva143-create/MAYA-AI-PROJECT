@@ -7,7 +7,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from custom.server import policy
-from custom.server.auth import DeviceDep
+from custom.server.auth import InputDep, MonitorDep
 from custom.server.errors import ApiError
 from custom.server.models import (
     PcCancelRequest,
@@ -25,7 +25,7 @@ PC_RATE_LIMIT = 30
 @router.get("/status")
 def pc_status(
     request: Request,
-    device: DeviceDep,
+    device: MonitorDep,
 ) -> dict:
     del device
     try:
@@ -52,7 +52,7 @@ def _validate(request: Request, action: str, params: dict) -> str:
 def pc_command(
     body: PcCommandRequest,
     request: Request,
-    device: DeviceDep,
+    device: InputDep,
 ) -> PcCommandResponse:
     state = request.app.state
     state.limiter.hit(f"pc:{device.device_id}", PC_RATE_LIMIT, 60)
@@ -93,7 +93,7 @@ def pc_command(
 def pc_confirm(
     body: PcConfirmRequest,
     request: Request,
-    device: DeviceDep,
+    device: InputDep,
 ) -> PcCommandResponse:
     state = request.app.state
     state.limiter.hit(f"pc:{device.device_id}", PC_RATE_LIMIT, 60)
@@ -109,7 +109,7 @@ def pc_confirm(
 def pc_cancel(
     body: PcCancelRequest,
     request: Request,
-    device: DeviceDep,
+    device: InputDep,
 ) -> PcCommandResponse:
     request.app.state.confirm.cancel(body.confirm_token, device.device_id)
     return PcCommandResponse(status="cancelled")
@@ -121,7 +121,7 @@ def pc_cancel(
 def device_status(
     body: DeviceStatusRequest,
     request: Request,
-    device: DeviceDep,
+    device: MonitorDep,
 ) -> dict:
     """Phone POSTs its local stats (battery, storage, RAM, uptime).
     Stored per device_id and broadcast via events WebSocket.

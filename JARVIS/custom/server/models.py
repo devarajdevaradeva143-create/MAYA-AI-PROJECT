@@ -62,6 +62,7 @@ class PairResponse(BaseModel):
     api: int = API_VERSION
     host: str
     port: int
+    scopes: list[str] = Field(default_factory=list)
 
 
 class RefreshRequest(BaseModel):
@@ -79,6 +80,7 @@ class DeviceInfo(BaseModel):
     paired_at: int
     last_seen: int
     current: bool = False
+    scopes: list[str] = Field(default_factory=list)
 
 
 class DevicesResponse(BaseModel):

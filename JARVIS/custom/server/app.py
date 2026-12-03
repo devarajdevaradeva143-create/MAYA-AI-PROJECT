@@ -126,6 +126,14 @@ def create_app(
     app.state.events_lock = asyncio.Lock()
     app.state.events_count = 0
 
+    def _on_device_revoked(device_id: str) -> None:
+        try:
+            app.state.remote.clear_device(device_id)
+        except Exception:  # noqa: BLE001 - revocation must always succeed
+            logger.exception("Failed to clear remote session for %s", device_id)
+
+    app.state.tokens.add_revoke_listener(_on_device_revoked)
+
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(LanGuardMiddleware, enabled=services.settings.lan_only)
 

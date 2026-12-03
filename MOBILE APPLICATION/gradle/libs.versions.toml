@@ -21,6 +21,8 @@ webrtc = "1.0.43591"
 junit = "4.13.2"
 androidxJunit = "1.2.1"
 espresso = "3.6.1"
+# Real org.json for JVM unit tests; Android's stub throws "not mocked".
+json = "20240303"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -57,6 +59,7 @@ vosk-android = { module = "com.alphacephei:vosk-android", version.ref = "vosk" }
 webrtc-google = { module = "com.infobip:google-webrtc", version.ref = "webrtc" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
+json = { module = "org.json:json", version.ref = "json" }
 androidx-junit = { module = "androidx.test.ext:junit", version.ref = "androidxJunit" }
 espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "espresso" }
 

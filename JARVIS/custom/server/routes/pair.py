@@ -34,6 +34,7 @@ def _pair_response(request: Request, issued) -> PairResponse:
         api=API_VERSION,
         host=host,
         port=services.settings.port,
+        scopes=list(getattr(issued.record, "scopes", [])),
     )
 
 
@@ -91,6 +92,7 @@ def list_devices(
             paired_at=record.paired_at,
             last_seen=record.last_seen,
             current=record.device_id == device.device_id,
+            scopes=list(record.scopes),
         )
         for record in request.app.state.tokens.list_active()
     ]
@@ -103,5 +105,7 @@ def revoke_device(
     request: Request,
     device: DeviceDep,
 ) -> RevokeResponse:
+    if device_id != device.device_id and "admin" not in device.scopes:
+        raise ApiError(4003, "Device is missing the 'admin' permission", 403)
     request.app.state.tokens.revoke(device_id)
     return RevokeResponse(revoked=True)

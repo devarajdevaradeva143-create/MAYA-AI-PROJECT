@@ -40,9 +40,12 @@ def _build_phone_stats(devices: list) -> list[dict]:
 @router.websocket("/ws/events")
 async def events_socket(websocket: WebSocket) -> None:
     try:
-        authenticate_websocket(websocket)
+        device = authenticate_websocket(websocket)
     except ApiError:
         await websocket.close(code=4401)
+        return
+    if "monitor" not in device.scopes:
+        await websocket.close(code=4403)
         return
 
     state = websocket.app.state

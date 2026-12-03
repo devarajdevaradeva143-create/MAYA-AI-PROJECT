@@ -49,6 +49,7 @@ Use separate data channels:
 - `chat`: user text only. Chat text is never treated as a command.
 - `files`: file chunks with size and checksum shown before accept.
 - `screen`: live screen frames in memory only.
+- `tunnel`: raw TCP bytes for the loopback bridge (see below). Not JSON.
 
 WebRTC gives encrypted transport. The app still does its own permission checks.
 
@@ -61,6 +62,35 @@ WebRTC gives encrypted transport. The app still does its own permission checks.
 - When direct P2P is used, the UI shows `DIRECT`.
 
 Default is direct P2P. Cloud relay is not used by default.
+
+### Loopback tunnel
+
+The tunnel lets the existing local HTTP APIs work with no LAN route between
+the devices. It is a byte pipe over the `tunnel` data channel, nothing more.
+
+- Each side may listen on `127.0.0.1:18421` only. No public interface is bound.
+- A local client that connects there is forwarded to the peer with a fixed
+target name. The names are an allowlist, not host/port input:
+  - `api` → `127.0.0.1:8420`
+  - `phone` → `127.0.0.1:8421`
+- The receiving side answers an unknown name with `RESET refused`. A host, IP,
+  or port from the peer is never used.
+- Frame layout: `type(1) | stream_id(4, BE) | length(4, BE) | payload`.
+  Types: `1 OPEN` (payload = target name), `2 DATA` (1..64 KiB), `3 CLOSE`,
+  `4 RESET` (payload = short reason).
+- The offerer allocates odd stream ids, the answerer even ones.
+- Limits: 8 concurrent streams, 512 KiB channel high-water mark before sending,
+  64 KiB chunks, 180 s idle timeout. A stalled or failed stream is reset alone;
+  the session stays up.
+- Socket EOF sends `CLOSE`. Socket errors and peer resets drop the stream and
+  close the loopback socket.
+- Starting the listener needs the owner's confirmation every time, and the
+  whole feature stays behind `p2p.enabled` (default `false` in
+  `MAYA AI/config/settings.yaml`).
+
+Code: `JARVIS/custom/tools/p2p_tunnel.py` (`TunnelBridge`), used by
+`WINDOWS APPLICATION/windows/app/services/p2p_service.py` and the Android
+`com.devaraj.maya.p2p.TunnelBridge`.
 
 ## 3. Privacy Rules
 
@@ -266,7 +296,7 @@ Direct P2P is not guaranteed.
 | Wrong device | Scan peer with different fingerprint | UI warns; user can reject. |
 | File receive | Send file, do not accept | No file opened. Cancel removes temp data. |
 | Screen share | Start and stop screen channel | Frames are live only; no app recording. |
-| Reconnect | Drop network, then return | Old session is not reused. New QR/SDP needed. |
+| Reconnect | Drop network, then return | Old WebRTC peer is torn down; a new signed offer/answer is required. The optional helper can reuse the same room. |
 
 ### How to run tests
 
@@ -290,7 +320,21 @@ gradlew.bat connectedAndroidTest
 
 ## 8. Current Status
 
-- Windows/core: implemented work exists.
-- Android: work in progress by other agents. Do not claim Android parity yet.
-- Cloud relay: not default and not part of this P2P design path.
-- This document only records the design and test expectations.
+- Windows/core: implemented, including the loopback tunnel bridge
+  (`TunnelBridge`, `127.0.0.1:18421`, allowlist `api`/`phone`), signed v3
+  signaling, SAS display, scopes, revoke, and an optional WSS helper UI.
+- Android: implemented (`P2pIdentity`, `P2pSignal`, `P2pManager`,
+  `TunnelBridge`, `P2pHelper`), with canonical/SAS parity tests generated from
+  Python and a debug APK build.
+- Peer-key pinning is persistent on both sides: the first verified key is saved,
+  later sessions reject a different key, and revoke/forget clears it. Android
+  rejects replayed offer/answer session ids, uses Unified Plan SDP, and reports
+  `CONNECTED` only from the ICE/DTLS observer.
+- Automatic network-change re-signaling is **not** implemented in v1; the helper
+  room can be reused, but a user-triggered signed exchange is required.
+- Cloud relay: not default and not part of this P2P design path. STUN only.
+- Automated tests cover real-aiortc loopback (DTLS SDP, direct candidates, open
+  tunnel), tunnel allowlist/backpressure/cleanup, helper relay/reuse, scopes,
+  and revocation. Real cross-network/NAT behavior still needs the manual matrix.
+- This document records the design and test expectations; see
+  `docs/P2P-REMOTE-TEST-REPORT.md` for actual results.
