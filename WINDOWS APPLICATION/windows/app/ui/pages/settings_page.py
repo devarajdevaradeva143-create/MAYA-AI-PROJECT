@@ -91,9 +91,11 @@ class SettingsPage(QScrollArea):
     settings_saved = Signal(dict)
 
     # Engine probes run off the UI thread and report back through these.
-    _engine_health = Signal(bool, str, str)  # ok, model, error
+    _engine_health = Signal(bool, str, str, str)  # ok, model, error, device
     _engine_progress = Signal(dict)  # one pull chunk
     _engine_fix_done = Signal(bool)  # engine started?
+    _engine_switch_done = Signal(bool, str)  # ok, message
+    _p2p_helper_done = Signal(bool, str)  # ok, message
 
     def __init__(
         self,
@@ -119,6 +121,7 @@ class SettingsPage(QScrollArea):
         self._engine_health.connect(self._apply_engine_health)
         self._engine_progress.connect(self._apply_engine_progress)
         self._engine_fix_done.connect(self._apply_engine_fix_done)
+        self._engine_switch_done.connect(self._apply_engine_switch_done)
         self.setWidgetResizable(True)
         self.setObjectName("settingsPage")
 
@@ -245,11 +248,28 @@ class SettingsPage(QScrollArea):
         # Backend badge row
         backend_row = QHBoxLayout()
         backend_row.setSpacing(12)
-        self._backend_label = QLabel("Backend: —")
+        self._backend_label = QLabel("Backend: -")
         self._backend_label.setMinimumWidth(180)
         self._backend_label.setObjectName("emptyHint")
         backend_row.addWidget(self._backend_label)
         layout.addLayout(backend_row)
+
+        # Hardware selector row (Engine: auto / CPU / GPU / NPU)
+        hardware_row = QHBoxLayout()
+        hardware_row.setSpacing(12)
+        hardware_label = QLabel("Hardware")
+        hardware_label.setMinimumWidth(180)
+        self._hardware_select = QComboBox()
+        self._hardware_select.addItems(["Auto", "CPU", "GPU", "NPU"])
+        current_hw = str(self._repository.get("engine.hardware", "auto") or "auto").lower()
+        self._hardware_select.setCurrentIndex(
+            {"auto": 0, "cpu": 1, "gpu": 2, "npu": 3}.get(current_hw, 0)
+        )
+        self._hardware_select.currentIndexChanged.connect(self._on_hardware_changed)
+        hardware_row.addWidget(hardware_label)
+        hardware_row.addWidget(self._hardware_select, 0)
+        hardware_row.addStretch(1)
+        layout.addLayout(hardware_row)
 
         # Action buttons row
         action_row = QHBoxLayout()
@@ -350,6 +370,47 @@ class SettingsPage(QScrollArea):
         self._refresh_engine_state()
         self.settings_saved.emit({"engine.model": model_id})
 
+    def _on_hardware_changed(self, index: int) -> None:
+        """Save the hardware choice and switch the backend off the UI thread."""
+        hardware = {0: "auto", 1: "cpu", 2: "gpu", 3: "npu"}.get(index, "auto")
+        try:
+            self._repository.update({"engine.hardware": hardware})
+        except SettingsError as exc:
+            self._engine_status.setText(f"Status: Error — {exc}")
+            return
+
+        if not _flag(self._repository.get("engine.enabled", True)):
+            return
+
+        engine = self._engine if self._engine is not None else EngineAdapter()
+        self._engine_status.setText(f"Status: Switching to {hardware.upper()}…")
+        self._hardware_select.setEnabled(False)
+
+        def worker() -> None:
+            try:
+                status = engine.switch_backend(hardware)
+                ready = bool(status.get("ready"))
+                selected = str(status.get("selected") or hardware).upper()
+                device = str(status.get("device") or "")
+                if ready:
+                    message = f"Ready · {selected}{f' ({device})' if device else ''}"
+                else:
+                    message = str(status.get("error_message") or "switch failed")
+                self._engine_switch_done.emit(ready, message)
+            except Exception as exc:  # noqa: BLE001 - shown in the status label
+                self._engine_switch_done.emit(False, str(exc))
+
+        threading.Thread(target=worker, name="maya-engine-switch", daemon=True).start()
+        self.settings_saved.emit({"engine.hardware": hardware})
+
+    def _apply_engine_switch_done(self, ok: bool, message: str) -> None:
+        """Render the hardware switch result (UI thread)."""
+        self._hardware_select.setEnabled(True)
+        prefix = "Ready" if ok else "Error"
+        self._engine_status.setText(f"Status: {prefix} · {message}")
+        if ok:
+            self._refresh_engine_state()
+
     @staticmethod
     def _revert_switch(button: QPushButton, checked: bool) -> None:
         """Put the switch back when the setting could not be written."""
@@ -404,13 +465,14 @@ class SettingsPage(QScrollArea):
                 )
                 models = [str(m) for m in (health.get("models") or [])]
                 missing = "not downloaded" if ok and model and model not in models else ""
-                self._engine_health.emit(ok, model, missing)
+                device = str(health.get("device") or "")
+                self._engine_health.emit(ok, model, missing, device)
             except Exception as exc:  # noqa: BLE001 - shown in the status label
-                self._engine_health.emit(False, model, str(exc))
+                self._engine_health.emit(False, model, str(exc), "")
 
         threading.Thread(target=worker, name="maya-engine-health", daemon=True).start()
 
-    def _apply_engine_health(self, ok: bool, model: str, error: str) -> None:
+    def _apply_engine_health(self, ok: bool, model: str, error: str, device: str = "") -> None:
         """Render the health probe result (UI thread)."""
         self._engine_health_running = False
         if not _flag(self._repository.get("engine.enabled", True)):
@@ -423,7 +485,12 @@ class SettingsPage(QScrollArea):
             self._backend_label.setText("Backend: Unknown")
             return
 
-        backend = "FLM (NPU)" if "FLM" in model.upper() else "llama.cpp (GPU)"
+        if device == "npu" or "FLM" in model.upper():
+            backend = "FLM (NPU)"
+        elif device == "cpu":
+            backend = "llama.cpp (CPU)"
+        else:
+            backend = "llama.cpp (GPU)"
         self._backend_label.setText(f"Backend: {backend}")
 
         if error:
@@ -834,10 +901,52 @@ class SettingsPage(QScrollArea):
         control_row.addWidget(self._p2p_deny_btn)
         layout.addLayout(control_row)
 
+        tunnel_row = QHBoxLayout()
+        tunnel_row.setSpacing(8)
+        self._p2p_tunnel_start_btn = QPushButton("Start loopback tunnel")
+        self._p2p_tunnel_start_btn.setToolTip(
+            "Listen on 127.0.0.1:18421 and forward to the phone's local API only."
+        )
+        self._p2p_tunnel_start_btn.clicked.connect(self._on_p2p_tunnel_start)
+        self._p2p_tunnel_stop_btn = QPushButton("Stop tunnel")
+        self._p2p_tunnel_stop_btn.clicked.connect(self._on_p2p_tunnel_stop)
+        tunnel_row.addWidget(self._p2p_tunnel_start_btn)
+        tunnel_row.addWidget(self._p2p_tunnel_stop_btn)
+        layout.addLayout(tunnel_row)
+
+        helper_row = QHBoxLayout()
+        helper_row.setSpacing(8)
+        self._p2p_helper_url = QLineEdit()
+        self._p2p_helper_url.setPlaceholderText("wss://helper.example.com")
+        self._p2p_helper_room = QLineEdit()
+        self._p2p_helper_room.setPlaceholderText("Room id (shared out of band)")
+        helper_row.addWidget(self._p2p_helper_url, 2)
+        helper_row.addWidget(self._p2p_helper_room, 2)
+        self._p2p_helper_new_btn = QPushButton("New room")
+        self._p2p_helper_new_btn.clicked.connect(self._on_p2p_helper_new_room)
+        helper_row.addWidget(self._p2p_helper_new_btn)
+        layout.addLayout(helper_row)
+
+        helper_action_row = QHBoxLayout()
+        helper_action_row.setSpacing(8)
+        self._p2p_helper_offer_btn = QPushButton("Offer via helper")
+        self._p2p_helper_offer_btn.clicked.connect(self._on_p2p_helper_offer)
+        self._p2p_helper_answer_btn = QPushButton("Answer via helper")
+        self._p2p_helper_answer_btn.clicked.connect(self._on_p2p_helper_answer)
+        helper_action_row.addWidget(self._p2p_helper_offer_btn)
+        helper_action_row.addWidget(self._p2p_helper_answer_btn)
+        layout.addLayout(helper_action_row)
+        self._p2p_helper_done.connect(self._on_p2p_helper_done)
+
         self._p2p_status = QLabel("Status: Disabled")
         self._p2p_status.setObjectName("emptyHint")
         self._p2p_status.setWordWrap(True)
         layout.addWidget(self._p2p_status)
+
+        self._p2p_sas = QLabel("SAS: —")
+        self._p2p_sas.setObjectName("emptyHint")
+        self._p2p_sas.setWordWrap(True)
+        layout.addWidget(self._p2p_sas)
 
         self._p2p_qr_label = QLabel()
         self._p2p_qr_label.setAlignment(Qt.AlignCenter)
@@ -872,12 +981,31 @@ class SettingsPage(QScrollArea):
         mode = "relay" if status.get("relay") else "direct"
         state = str(status.get("state", "new"))
         pending = int(status.get("pending_controls", 0) or 0)
+        tunnel = dict(status.get("tunnel") or {})
+        listening = bool(tunnel.get("listening"))
         self._p2p_enable.setChecked(enabled)
         self._p2p_pending_label.setText(f"Pending controls: {pending}")
+        sas = str(status.get("sas", "") or "")
+        fingerprint = str(status.get("peer_fingerprint", "") or "")
+        if sas:
+            suffix = f" · peer {fingerprint[:12]}…" if fingerprint else ""
+            self._p2p_sas.setText(f"SAS: {sas}{suffix} — compare with the phone")
+        else:
+            self._p2p_sas.setText("SAS: —")
         self._p2p_approve_btn.setEnabled(pending > 0)
         self._p2p_deny_btn.setEnabled(pending > 0)
+        self._p2p_tunnel_start_btn.setEnabled(enabled and not listening)
+        self._p2p_tunnel_stop_btn.setEnabled(listening)
+        self._p2p_helper_offer_btn.setEnabled(enabled)
+        self._p2p_helper_answer_btn.setEnabled(enabled)
+        self._p2p_helper_new_btn.setEnabled(True)
         if not enabled:
             self._p2p_status.setText("Status: Disabled")
+        elif listening:
+            self._p2p_status.setText(
+                f"Status: {state} ({mode}) — tunnel 127.0.0.1:{tunnel.get('port', 0)} "
+                f"→ {tunnel.get('target', '')} ({tunnel.get('streams', 0)} streams)"
+            )
         else:
             self._p2p_status.setText(f"Status: {state} ({mode}) — device {status.get('device_id', '')}")
 
@@ -917,6 +1045,62 @@ class SettingsPage(QScrollArea):
             self._p2p_status.setText(f"Status: {result.get('error', result.get('code'))}")
         self._refresh_p2p_state()
 
+    def _on_p2p_helper_new_room(self) -> None:
+        from custom.tools.p2p_helper import random_room
+
+        self._p2p_helper_room.setText(random_room())
+
+    def _helper_inputs(self) -> tuple[str, str] | None:
+        url = self._p2p_helper_url.text().strip()
+        room = self._p2p_helper_room.text().strip()
+        if not url or len(room) < 8:
+            self._p2p_status.setText("Status: enter a helper URL and a room id (8+ chars)")
+            return None
+        return url, room
+
+    def _run_p2p_helper(self, mode: str, url: str, room: str) -> None:
+        self._p2p_helper_offer_btn.setEnabled(False)
+        self._p2p_helper_answer_btn.setEnabled(False)
+        self._p2p_status.setText(
+            f"Status: helper {mode} — waiting for the phone (up to 120 s)…"
+        )
+
+        def work() -> None:
+            service = get_p2p_service()
+            if mode == "offer":
+                result = service.helper_create_offer(url, room, timeout=120.0)
+                message = (
+                    "helper connected"
+                    if result.get("ok")
+                    else str(result.get("error") or result.get("code"))
+                )
+            else:
+                result = service.helper_accept_offer(url, room, timeout=120.0)
+                message = (
+                    "helper answered"
+                    if result.get("ok")
+                    else str(result.get("error") or result.get("code"))
+                )
+            self._p2p_helper_done.emit(bool(result.get("ok")), message)
+
+        threading.Thread(target=work, name="maya-p2p-helper", daemon=True).start()
+
+    def _on_p2p_helper_offer(self) -> None:
+        inputs = self._helper_inputs()
+        if inputs is not None:
+            self._run_p2p_helper("offer", inputs[0], inputs[1])
+
+    def _on_p2p_helper_answer(self) -> None:
+        inputs = self._helper_inputs()
+        if inputs is not None:
+            self._run_p2p_helper("answer", inputs[0], inputs[1])
+
+    def _on_p2p_helper_done(self, ok: bool, message: str) -> None:
+        self._p2p_helper_offer_btn.setEnabled(True)
+        self._p2p_helper_answer_btn.setEnabled(True)
+        self._refresh_p2p_state()
+        self._p2p_status.setText(f"Status: {'OK' if ok else 'Error'} — {message}")
+
     def _on_p2p_approve(self) -> None:
         pending = get_p2p_service().pending_controls()
         if not pending:
@@ -947,6 +1131,30 @@ class SettingsPage(QScrollArea):
             self._p2p_status.setText("Status: remote input denied")
         else:
             self._p2p_status.setText(f"Status: {result.get('error', result.get('code'))}")
+        self._refresh_p2p_state()
+
+    def _on_p2p_tunnel_start(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Maya P2P",
+            "Open 127.0.0.1:18421 and forward it to the paired phone's local API?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        allowed = answer == QMessageBox.StandardButton.Yes
+        result = get_p2p_service().start_tunnel(
+            "phone", confirm=lambda _action, _details: allowed
+        )
+        if result.get("ok"):
+            self._p2p_status.setText(
+                f"Status: tunnel listening on 127.0.0.1:{result.get('port', 0)}"
+            )
+        else:
+            self._p2p_status.setText(f"Status: {result.get('error', result.get('code'))}")
+        self._refresh_p2p_state()
+
+    def _on_p2p_tunnel_stop(self) -> None:
+        get_p2p_service().stop_tunnel()
         self._refresh_p2p_state()
 
     def _on_p2p_close(self) -> None:

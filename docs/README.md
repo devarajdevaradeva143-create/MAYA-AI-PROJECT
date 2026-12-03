@@ -5,6 +5,8 @@ Maya AI notes and guides.
 | Doc | What it covers |
 |---|---|
 | `ENGINE-SETUP.md` | Lemonade / OpenJarvis engine, models, troubleshooting |
+| `ENGINE-BACKENDS.md` | CPU/GPU/NPU backend selector (Engine package, CLI, fallback) |
+| `WORLD-EXPLORER.md` | 3D Earth module: Google tiles, 3D Tiles, Street View, voice, gestures |
 | `KNOWLEDGE.md` | PDF/text indexing + hybrid RAG (BM25 + embeddings) |
 | `VOICE.md` | Piper/SAPI TTS, Vosk STT, clap wake; Tamil status |
 | `CLOUD.md` | separate `maya-cloud` (Gemini), privacy and lock guard |

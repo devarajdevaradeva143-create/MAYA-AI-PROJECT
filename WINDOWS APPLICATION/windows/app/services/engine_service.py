@@ -81,6 +81,27 @@ class EngineAdapter:
         except Exception:  # noqa: BLE001
             return False
 
+    def switch_backend(self, hardware: str) -> dict[str, Any]:
+        """Switch the local backend (auto/cpu/gpu/npu) through the Engine package.
+
+        Returns the engine status dict. Raises ``EngineUnavailableError`` when the
+        Engine package is missing or the switch fails.
+        """
+        try:
+            from custom.engine.backend_manager import get_manager
+
+            manager = get_manager()
+        except Exception as exc:  # noqa: BLE001
+            raise EngineUnavailableError(f"Engine package unavailable: {exc}") from exc
+        if manager is None:
+            raise EngineUnavailableError("Engine package not found")
+        status = manager.switch(hardware)
+        if not status.ready:
+            raise EngineUnavailableError(
+                status.error_message or status.error_code or "backend switch failed"
+            )
+        return status.as_dict()
+
     def chat(self, messages: list[dict[str, str]]) -> str:
         reply = self._bridge.chat(messages)
         if isinstance(reply, str) and reply.startswith(ENGINE_ERROR_PREFIX):

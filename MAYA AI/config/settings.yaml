@@ -38,6 +38,13 @@ engine:
   mode: direct          # direct | openjarvis
   type: lemonade        # lemonade | ollama (not installed)
   host: http://localhost:13305
+  hardware: auto        # auto | cpu | gpu | npu (Engine backend selector)
+  backend_control: true # true = load/verify the selected backend before chat
+  npu_model: qwen3.5-2b-FLM
+  ctx_size: 4096
+  load_timeout: 300     # seconds to load a model
+  verify_timeout: 240   # seconds to wait for backend_health=ready
+  health_cache_seconds: 30
   model: Qwen3.5-2B-GGUF                             # chat model (llamacpp vulkan) — verified
   # NOTE: must be a chat/LLM model. Embedding models (e.g. nomic-embed-text-v1-GGUF)
   # are rejected by /v1/chat/completions with "does not support chat completion".
@@ -242,7 +249,7 @@ server:
 # STUN = address helper only. TURN is used ONLY when the owner configures it.
   auto_start: true
 p2p:
-  enabled: true               # Settings → Internet P2P → on
+  enabled: false              # default OFF; Settings → Internet P2P → on
   manual_signaling: true      # offer/answer QR or copy/paste; no signaling server
   relay_only_if_configured: true
   stun:
@@ -254,6 +261,10 @@ p2p:
     username_env: MAYA_TURN_USERNAME
     credential_env: MAYA_TURN_CREDENTIAL
   screen_fps: 8
+  tunnel:
+    port: 18421               # loopback only (127.0.0.1); never a public bind
+    max_streams: 8
+    idle_seconds: 180
 
 # desktop UI
   auto_start: true

@@ -68,6 +68,16 @@ class EngineBridge:
         # on hidden reasoning and return empty content. ``engine.disable_thinking``
         # switches that off so the answer text is always produced.
         self.disable_thinking = bool(engine_cfg.get("disable_thinking", False))
+        # Backend control is opt-in for backwards compatibility: when enabled,
+        # the manager loads/verifies the selected CPU/GPU/NPU profile before
+        # chat. When disabled, behaviour is exactly the old direct HTTP path.
+        self.hardware = str(
+            engine_cfg.get("hardware", settings.get("hardware", "auto")) or "auto"
+        ).strip().lower()
+        self.backend_control = bool(engine_cfg.get("backend_control", False))
+        self.ctx_size = int(engine_cfg.get("ctx_size", 4096) or 4096)
+        self._active_model: str | None = None
+        self._manager_obj: Any | None = None
 
         # venv lives at JARVIS/.venv-engine (PROJECT_ROOT is the top-level folder).
         self._jarvis = PROJECT_ROOT / "JARVIS" / ".venv-engine" / "Scripts" / "jarvis.exe"
@@ -82,10 +92,64 @@ class EngineBridge:
         """
         try:
             if self.mode == "openjarvis":
-                return self._health_openjarvis()
-            return self._health_direct()
+                result = self._health_openjarvis()
+            else:
+                result = self._health_direct()
         except Exception as exc:  # pragma: no cover - defensive
             return {"ok": False, "error": f"{exc}"}
+        if self.backend_control and self.mode == "direct":
+            result.update(self._backend_health_fields())
+        return result
+
+    def _manager(self) -> Any | None:
+        """Lazily locate the Engine package; never fails the chat path."""
+        if not self.backend_control or self.mode != "direct":
+            return None
+        if self._manager_obj is not None:
+            return self._manager_obj
+        try:
+            from .backend_manager import get_manager
+
+            self._manager_obj = get_manager()
+        except Exception:  # pragma: no cover - defensive
+            self._manager_obj = None
+        return self._manager_obj
+
+    def _backend_health_fields(self) -> dict[str, Any]:
+        manager = self._manager()
+        if manager is None:
+            return {}
+        try:
+            status = manager.status(self.hardware)
+        except Exception:  # pragma: no cover - defensive
+            return {}
+        return {
+            "hardware": status.hardware.as_dict() if status.hardware else None,
+            "backend": status.selected,
+            "device": status.device,
+            "recipe": status.recipe,
+            "engine_model": status.model,
+            "engine_ready": status.ready,
+            "fallback_from": status.fallback_from,
+            "backend_error": status.error_message,
+            "backend_error_code": status.error_code,
+            "backends": [item.as_dict() for item in status.backends],
+        }
+
+    def _ensure_backend(self, force: bool = False) -> None:
+        """Load/verify the selected backend before a chat request."""
+        manager = self._manager()
+        if manager is None:
+            return
+        status = manager.ensure_ready(force=force)
+        if status is None:
+            return
+        if not status.ready:
+            raise EngineError(
+                status.error_message or status.error_code or "engine is not ready"
+            )
+        if status.model:
+            self._active_model = status.model
 
     def list_models(self) -> list[str]:
         """List available model ids. Falls back to configured models on error.
@@ -111,7 +175,14 @@ class EngineBridge:
         try:
             if self.mode == "openjarvis":
                 return self._chat_openjarvis(messages)
-            return self._chat_direct(messages, stream=stream)
+            self._ensure_backend()
+            try:
+                return self._chat_direct(messages, stream=stream)
+            except (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError):
+                # Lemonade may have unloaded the model between the health check
+                # and the request. Re-verify once, then retry.
+                self._ensure_backend(force=True)
+                return self._chat_direct(messages, stream=stream)
         except EngineError as exc:
             return f"[engine error] {exc}"
         except Exception as exc:  # pragma: no cover - defensive
@@ -129,7 +200,12 @@ class EngineBridge:
                 if reply:
                     yield reply
                 return
-            yield from self._chat_stream_direct(messages)
+            self._ensure_backend()
+            try:
+                yield from self._chat_stream_direct(messages)
+            except (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError):
+                self._ensure_backend(force=True)
+                yield from self._chat_stream_direct(messages)
         except EngineError as exc:
             yield f"[engine error] {exc}"
         except Exception as exc:  # pragma: no cover - defensive
@@ -171,7 +247,7 @@ class EngineBridge:
 
     def _chat_direct(self, messages: list[dict[str, str]], stream: bool = False) -> str:
         payload: dict[str, Any] = {
-            "model": self.model,
+            "model": self._active_model or self.model,
             "messages": messages,
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
@@ -196,7 +272,7 @@ class EngineBridge:
 
     def _chat_stream_direct(self, messages: list[dict[str, str]]) -> Iterator[str]:
         payload: dict[str, Any] = {
-            "model": self.model,
+            "model": self._active_model or self.model,
             "messages": messages,
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,

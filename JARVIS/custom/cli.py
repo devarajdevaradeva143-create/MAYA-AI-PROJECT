@@ -1403,5 +1403,120 @@ def voice_status_cmd() -> None:
     _echo(f"  Voice dir: {st['voice_dir']}")
 
 
+# ── Engine (CPU / GPU / NPU) ───────────────────────────────────────
+
+
+@main.group()
+def engine() -> None:
+    """Local engine: CPU/GPU/NPU status, switching, benchmark."""
+
+
+def _engine_manager(hardware: str | None = None):
+    """Load the Engine package through the locator; fail with a clear message."""
+    from .config import load_settings
+    from .engine.backend_manager import get_manager
+
+    settings = load_settings()
+    if hardware:
+        engine_cfg = dict(settings.get("engine") or {})
+        engine_cfg["hardware"] = hardware
+        settings = {**settings, "engine": engine_cfg}
+    manager = get_manager(settings, force=bool(hardware))
+    if manager is None:
+        raise click.ClickException(
+            "Engine package not found. Expected MAYA AI/Engine next to JARVIS."
+        )
+    return manager
+
+
+@engine.command(name="status")
+@click.option(
+    "--hardware",
+    type=click.Choice(["auto", "cpu", "gpu", "npu"]),
+    default=None,
+    help="Check a specific backend without changing settings.",
+)
+def engine_status_cmd(hardware: str | None) -> None:
+    """Show the selected backend, hardware, and readiness."""
+    manager = _engine_manager(hardware)
+    status = manager.status(use_cache=False)
+    _echo("Engine Status:")
+    _echo(f"  Requested: {status.requested}")
+    _echo(f"  Selected: {status.selected or '-'} ({status.device or '-'})")
+    _echo(f"  Model: {status.model or '-'}")
+    _echo(f"  Ready: {status.ready}")
+    _echo(f"  Server up: {status.server_up}")
+    hw = status.hardware
+    if hw:
+        _echo(f"  CPU: {hw.cpu_name} ({hw.cpu_cores}C/{hw.cpu_threads}T, {hw.memory_gb:.1f} GB)")
+        _echo(f"  GPU: {hw.gpu_name or 'none'}")
+        _echo(f"  NPU: {hw.npu_name or 'none'}")
+    if status.backends:
+        _echo("  Backends:")
+        for item in status.backends:
+            mark = "installed" if item.installed else item.status
+            _echo(f"    {item.name}: {mark} {item.version}".rstrip())
+    if status.error_code:
+        _echo(f"  Error [{status.error_code}]: {status.error_message}")
+
+
+@engine.command(name="use")
+@click.argument("backend", type=click.Choice(["auto", "cpu", "gpu", "npu"]))
+def engine_use_cmd(backend: str) -> None:
+    """Switch the engine backend (auto/cpu/gpu/npu) and load it.
+
+    This is a one-shot switch for the current command. To make it persistent,
+    set ``engine.hardware`` in settings.yaml or use Settings -> AI Engine.
+
+    Usage: maya engine use npu
+    """
+    manager = _engine_manager()
+    _echo(f"Switching engine to {backend} ...")
+    status = manager.switch(backend)
+    _echo(f"  Selected: {status.selected or '-'} ({status.device or '-'})")
+    _echo(f"  Model: {status.model or '-'}")
+    _echo(f"  Ready: {status.ready}")
+    if status.fallback_from:
+        _echo(f"  Fallback from: {status.fallback_from}")
+    if status.error_code:
+        raise click.ClickException(
+            f"{status.error_message or status.error_code}"
+        )
+    _echo("Done. (one-shot; set engine.hardware to persist)")
+
+
+@engine.command(name="bench")
+@click.option("--runs", default=3, show_default=True, help="Chat probe runs.")
+@click.option(
+    "--hardware",
+    type=click.Choice(["auto", "cpu", "gpu", "npu"]),
+    default=None,
+    help="Benchmark a specific backend without changing settings.",
+)
+def engine_bench_cmd(runs: int, hardware: str | None) -> None:
+    """Time short chat probes on the current backend.
+
+    Usage: maya engine bench --runs 3 --hardware npu
+    """
+    import time
+
+    manager = _engine_manager(hardware)
+    status = manager.ensure_ready()
+    if not status.ready:
+        raise click.ClickException(status.error_message or "engine is not ready")
+    _echo(f"Benchmarking {status.model} on {status.device} ({runs} runs)...")
+    client = manager.client
+    times: list[float] = []
+    for index in range(runs):
+        start = time.perf_counter()
+        reply = client.probe_chat(status.model)
+        elapsed = time.perf_counter() - start
+        times.append(elapsed)
+        _echo(f"  run {index + 1}: {elapsed:.2f}s — {reply.strip()[:40]!r}")
+    best = min(times)
+    avg = sum(times) / len(times)
+    _echo(f"  best: {best:.2f}s  avg: {avg:.2f}s")
+
+
 if __name__ == "__main__":
     main()
