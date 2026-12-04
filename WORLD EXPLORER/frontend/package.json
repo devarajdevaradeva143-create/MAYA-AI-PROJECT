@@ -9,8 +9,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@cesium/engine": "^14.0.0",
-    "@cesium/widgets": "^14.0.0",
     "@mediapipe/tasks-vision": "^1.2.3",
     "cesium": "^1.134.0",
     "react": "^19.0.0",

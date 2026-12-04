@@ -71,6 +71,7 @@ export const GlobeViewer = forwardRef<GlobeViewerHandle, Props>(
         fullscreenButton: false,
         infoBox: false,
         selectionIndicator: false,
+        baseLayer: false,
         scene3DOnly: true,
         requestRenderMode: true,
         maximumRenderTimeChange: Infinity,
@@ -82,17 +83,17 @@ export const GlobeViewer = forwardRef<GlobeViewerHandle, Props>(
 
       viewerRef.current = viewer;
       return () => {
+        if (viewerRef.current === viewer) viewerRef.current = null;
         tilesetRef.current?.destroy();
         tilesetRef.current = null;
-        viewer.destroy();
-        viewerRef.current = null;
+        if (!viewer.isDestroyed()) viewer.destroy();
       };
     }, []);
 
     // Imagery: Google satellite when live, bundled Natural Earth offline.
     useEffect(() => {
       const viewer = viewerRef.current;
-      if (!viewer) return;
+      if (!viewer || viewer.isDestroyed()) return;
 
       let cancelled = false;
       viewer.imageryLayers.removeAll();
@@ -109,7 +110,7 @@ export const GlobeViewer = forwardRef<GlobeViewerHandle, Props>(
         TileMapServiceImageryProvider.fromUrl(
           buildModuleUrl("Assets/Textures/NaturalEarthII")
         ).then((provider) => {
-          if (!cancelled && viewerRef.current === viewer) {
+          if (!cancelled && viewerRef.current === viewer && !viewer.isDestroyed()) {
             viewer.imageryLayers.add(new ImageryLayer(provider));
           }
         });
@@ -123,8 +124,9 @@ export const GlobeViewer = forwardRef<GlobeViewerHandle, Props>(
     // Zoom level reporting.
     useEffect(() => {
       const viewer = viewerRef.current;
-      if (!viewer) return;
+      if (!viewer || viewer.isDestroyed()) return;
       const handler = () => {
+        if (viewer.isDestroyed()) return;
         const height = viewer.camera.positionCartographic.height;
         let level = "globe";
         for (const [name, h] of Object.entries(LEVELS)) {
@@ -134,7 +136,9 @@ export const GlobeViewer = forwardRef<GlobeViewerHandle, Props>(
       };
       viewer.camera.changed.addEventListener(handler);
       return () => {
-        viewer.camera.changed.removeEventListener(handler);
+        if (!viewer.isDestroyed()) {
+          viewer.camera.changed.removeEventListener(handler);
+        }
       };
     }, [onLevelChange]);
 
