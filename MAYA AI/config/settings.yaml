@@ -48,7 +48,7 @@ engine:
   model: Qwen3.5-2B-GGUF                             # chat model (llamacpp vulkan) — verified
   # NOTE: must be a chat/LLM model. Embedding models (e.g. nomic-embed-text-v1-GGUF)
   # are rejected by /v1/chat/completions with "does not support chat completion".
-  fallback_model: qwen3-1.7b-instruct-q4_k_m         # CPU/GPU fallback (llamacpp)
+  fallback_model: Qwen3.5-2B-GGUF                    # CPU/GPU fallback (same model, other backend)
   disable_thinking: true  # reasoning models (Qwen3/3.5) otherwise return empty content
   timeout: 60           # seconds (NPU cold start is slow)
   temperature: 0.7
@@ -163,7 +163,7 @@ security:
 # voice — ellame offline (Piper / Windows SAPI / Vosk)
 voice:
   tts:
-    engine: kuyil           # auto | kuyil | piper | sapi
+    engine: sapi            # auto | kuyil | piper | sapi
                             #   auto  -> Tamil: kuyil (fallback piper), English: piper (fallback sapi)
                             #   kuyil -> tiny offline voice, best for Tanglish (Tamil + English words)
                             #   piper -> natural Tamil/English, but mis-reads English words in Tamil text

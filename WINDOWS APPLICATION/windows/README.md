@@ -104,5 +104,4 @@ Windows app must support (parity target):
 ## Existing files (keep)
 
 - `app\maya_tray.py` — legacy tray (fallback)
-- `app\autostart.ps1` — old autostart
 - `app\install_autostart.ps1` — updated autostart

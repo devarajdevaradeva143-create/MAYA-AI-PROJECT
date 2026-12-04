@@ -28,7 +28,7 @@ def test_bridge_reads_settings_from_yaml() -> None:
     b = EngineBridge()
     assert b.host == "http://localhost:13305"
     assert b.model == "Qwen3.5-2B-GGUF"
-    assert b.fallback_model == "qwen3-1.7b-instruct-q4_k_m"
+    assert b.fallback_model == "Qwen3.5-2B-GGUF"
     assert b.timeout == 60
     assert b.temperature == 0.7
     assert b.max_tokens == 512
