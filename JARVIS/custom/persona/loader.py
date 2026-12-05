@@ -1,4 +1,4 @@
-r"""Maya AI persona loader.
+r"""Maya persona loader.
 
 Loads persona .md files from MAYA AI\persona\ as system prompts for Maya.
 All Maya code lives in custom\ (OpenJarvis is read-only).

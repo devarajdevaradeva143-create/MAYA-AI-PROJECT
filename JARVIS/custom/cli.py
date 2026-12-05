@@ -14,6 +14,7 @@ Or, with the package installed (``uv run maya ...``):
 
 from importlib import metadata
 from pathlib import Path
+import json
 import time
 
 import click
@@ -37,6 +38,8 @@ from .tools.knowledge import (
 )
 from .tools.monitor import (
     get_full_report,
+    get_hardware_details,
+    get_storage_details,
     check_thresholds,
     load_thresholds,
     MonitorAlert,
@@ -52,7 +55,20 @@ from .tools.voice import (
     voice_status,
 )
 from .tools import voice_clap
+from .tools import media_control
+from .tools import cleanup as cleanup_tool
+from .tools import browser_control
+from .tools import radio_control
+from .tools import window_control
+from .tools import checkin as checkin_tool
+from .tools import focus as focus_tool
+from .tools import memory_tools
 from .tools import rag
+from .tools import audit as audit_trail
+from .tools import briefing as briefing_tool
+from .tools import expenses
+from .tools import doctor as doctor_tool
+from .tools import jsonlog
 from .tools import biometrics
 from .tools import voice_stt
 
@@ -121,8 +137,11 @@ class LockedGroup(click.Group):
         return super().invoke(ctx)
 
 
-@click.group(cls=LockedGroup, locked_allow=("security", "biometrics", "lock", "version"),
-             context_settings=CONTEXT_SETTINGS)
+@click.group(
+    cls=LockedGroup,
+    locked_allow=("security", "biometrics", "lock", "audit", "logs", "doctor", "version"),
+    context_settings=CONTEXT_SETTINGS,
+)
 def main() -> None:
     """Maya AI — your local personal assistant."""
     pass
@@ -211,6 +230,13 @@ def chat(persona: str | None = None, classic: bool = False) -> None:
     _echo("Commands: /quit, /clear, /persona <name>")
     _echo()
 
+    # Watch laptop health in the background and speak up only on a problem.
+    started_monitor = False
+    if not monitor_loop.running:
+        monitor_loop.on_alert = lambda alert: _echo(f"\n{alert}")
+        monitor_loop.start()
+        started_monitor = True
+
     try:
         while True:
             try:
@@ -277,6 +303,8 @@ def chat(persona: str | None = None, classic: bool = False) -> None:
             # Keep history manageable
             history.trim(keep=19)
     finally:
+        if started_monitor:
+            monitor_loop.stop()
         if bridge is not None:
             bridge.close()
 
@@ -486,6 +514,10 @@ def devices_export(
     if not result["ok"]:
         raise click.ClickException(result["error"])
     size = result["bytes"] / 1024
+    audit_trail.record(
+        "devices.export",
+        detail=f"device={result['device']} files={result['files']} bytes={result['bytes']}",
+    )
     _echo(f"Bundle written: {result['out']}")
     _echo(f"  device: {result['device']}  files: {result['files']}  size: {size:.1f} KB")
     _echo("  Note: signed, not encrypted. Transfer it over a trusted path.")
@@ -508,6 +540,10 @@ def devices_import(
     if not result["ok"]:
         raise click.ClickException(result["error"])
     size = result["bytes"] / 1024
+    audit_trail.record(
+        "devices.import",
+        detail=f"device={result['device']} files={result['files']} bytes={result['bytes']} overwrite={overwrite}",
+    )
     _echo(f"Imported {result['files']} file(s) into {result['dest']} ({size:.1f} KB)")
     _echo(f"  from paired device: {result['device']}")
 
@@ -675,6 +711,33 @@ def monitor_thresholds() -> None:
         _echo(f"  {key}: {value}")
 
 
+@monitor.command(name="hardware")
+def monitor_hardware() -> None:
+    """Show laptop hardware details."""
+    for key, value in get_hardware_details().items():
+        if isinstance(value, list):
+            value = ", ".join(str(item) for item in value)
+        _echo(f"  {key}: {value}")
+
+
+@monitor.command(name="storage")
+def monitor_storage() -> None:
+    """Show drive space and physical disk health."""
+    storage = get_storage_details()
+    for disk in storage["drives"]:
+        _echo(
+            f"  {disk['mount']}: {disk['used_gb']} GB / {disk['total_gb']} GB "
+            f"({disk['percent']}%, {disk['free_gb']} GB free)"
+        )
+    for disk in storage["physical_disks"]:
+        _echo(
+            f"  {disk['name']} ({disk['type']}, {disk['size_gb']} GB): "
+            f"{disk['health']}"
+        )
+    if not storage["drives"] and not storage["physical_disks"]:
+        _echo("  no storage info")
+
+
 @monitor.command(name="start")
 def monitor_start() -> None:
     """Start the background monitor loop (prints alerts as they fire)."""
@@ -701,6 +764,437 @@ def monitor_stop() -> None:
     _echo("Monitor loop stopped.")
 
 
+@main.group()
+def media() -> None:
+    """Media control: play/pause, next, previous, stop, mute."""
+
+
+@media.command(name="play")
+def media_play() -> None:
+    """Play or pause the current media."""
+    _echo(media_control.send_media_key("play_pause"))
+
+
+@media.command(name="pause")
+def media_pause() -> None:
+    """Pause the current media."""
+    _echo(media_control.send_media_key("play_pause"))
+
+
+@media.command(name="next")
+def media_next() -> None:
+    """Next track / video."""
+    _echo(media_control.send_media_key("next"))
+
+
+@media.command(name="prev")
+def media_prev() -> None:
+    """Previous track / video."""
+    _echo(media_control.send_media_key("prev"))
+
+
+@media.command(name="stop")
+def media_stop() -> None:
+    """Stop the current media."""
+    _echo(media_control.send_media_key("stop"))
+
+
+@media.command(name="mute")
+def media_mute() -> None:
+    """Toggle system mute."""
+    _echo(media_control.mute_toggle())
+
+
+@main.group()
+def cleanup() -> None:
+    """PC cleanup: scan junk files, then delete after confirmation."""
+
+
+def _print_cleanup_report(report: dict) -> None:
+    _echo(f"Junk files (older than {report['min_age_hours']:.0f}h):")
+    for name, info in report["categories"].items():
+        if not info["exists"]:
+            _echo(f"  {name}: not found")
+            continue
+        _echo(
+            f"  {name}: {info['files']} files, "
+            f"{cleanup_tool.format_size(info['bytes'])}"
+        )
+    _echo(
+        f"Total: {report['total_files']} files, "
+        f"{cleanup_tool.format_size(report['total_bytes'])}"
+    )
+
+
+@cleanup.command(name="scan")
+@click.option("--category", "categories", multiple=True, help="Limit to a category (repeatable).")
+def cleanup_scan(categories: tuple) -> None:
+    """Scan junk folders and show reclaimable space (read-only)."""
+    report = cleanup_tool.scan_junk(categories=categories or None)
+    _print_cleanup_report(report)
+
+
+@cleanup.command(name="delete")
+@click.option("--category", "categories", multiple=True, help="Limit to a category (repeatable).")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt (the list is still printed).")
+def cleanup_delete(categories: tuple, yes: bool) -> None:
+    """Delete old junk files after listing them and confirming."""
+    wanted = categories or None
+    report = cleanup_tool.scan_junk(categories=wanted)
+    _print_cleanup_report(report)
+    if report["total_files"] == 0:
+        _echo("Nothing to delete.")
+        return
+    if not yes:
+        if not click.confirm("Delete these files?", default=False):
+            _echo("Cancelled.")
+            return
+    result = cleanup_tool.delete_junk(categories=wanted)
+    _echo(
+        f"Deleted {result['deleted_files']} files, "
+        f"freed {cleanup_tool.format_size(result['freed_bytes'])}"
+    )
+    if result["errors"]:
+        _echo(f"Skipped {result['errors']} files (locked / permission).")
+
+
+@main.group()
+def web() -> None:
+    """Browser: open a URL, search the web, fetch page text."""
+
+
+@web.command(name="open")
+@click.argument("url")
+def web_open(url: str) -> None:
+    """Open a URL in the default browser (asks permission)."""
+    _echo(browser_control.open_url(url))
+
+
+@web.command(name="search")
+@click.argument("query", nargs=-1, required=True)
+def web_search(query: tuple) -> None:
+    """Search the web in the default browser (asks permission)."""
+    _echo(browser_control.search_web(" ".join(query)))
+
+
+@web.command(name="fetch")
+@click.argument("url")
+def web_fetch(url: str) -> None:
+    """Fetch a page and print its text (read-only, no permission)."""
+    _echo(browser_control.fetch_page(url))
+
+
+@main.group()
+def radios() -> None:
+    """Wi-Fi / Bluetooth / airplane / location switches."""
+
+
+@radios.command(name="status")
+def radios_status() -> None:
+    """Show Wi-Fi, Bluetooth, airplane and location state."""
+    status = radio_control.radio_status()
+    wifi = status["wifi"]
+    _echo(
+        f"  wifi: adapter={wifi['adapter'] or '?'} state={wifi['adapter_state']} "
+        f"ssid={wifi['ssid'] or '-'} connected={wifi['connected']}"
+    )
+    bt = status["bluetooth"]
+    _echo(f"  bluetooth: enabled={bt['enabled']} adapter={bt['adapter'] or '-'}")
+    _echo(f"  airplane_mode: {status['airplane_mode']}")
+    _echo(f"  location: {status['location']}")
+    _echo(f"  admin: {status['admin']}")
+
+
+@radios.command(name="wifi")
+@click.argument("state", type=click.Choice(["on", "off"]))
+def radios_wifi(state: str) -> None:
+    """Turn Wi-Fi on/off (asks permission)."""
+    _echo(radio_control.set_wifi(state == "on"))
+
+
+@radios.command(name="bluetooth")
+@click.argument("state", type=click.Choice(["on", "off"]))
+def radios_bluetooth(state: str) -> None:
+    """Turn Bluetooth on/off (asks permission)."""
+    _echo(radio_control.set_bluetooth(state == "on"))
+
+
+@radios.command(name="airplane")
+@click.argument("state", type=click.Choice(["on", "off"]))
+def radios_airplane(state: str) -> None:
+    """Turn airplane mode on/off (asks permission)."""
+    _echo(radio_control.set_airplane(state == "on"))
+
+
+@radios.command(name="location")
+@click.argument("state", type=click.Choice(["on", "off"]))
+def radios_location(state: str) -> None:
+    """Allow/deny location access (asks permission)."""
+    _echo(radio_control.set_location(state == "on"))
+
+
+@main.group()
+def youtube() -> None:
+    """YouTube: open, search, play, pause, seek, close."""
+
+
+@youtube.command(name="open")
+def youtube_open() -> None:
+    """Open YouTube in the browser (asks permission)."""
+    _echo(browser_control.open_url("https://www.youtube.com"))
+
+
+@youtube.command(name="search")
+@click.argument("query", nargs=-1, required=True)
+def youtube_search(query: tuple) -> None:
+    """Search YouTube (asks permission)."""
+    import urllib.parse
+
+    url = (
+        "https://www.youtube.com/results?search_query="
+        + urllib.parse.quote(" ".join(query))
+    )
+    _echo(browser_control.open_url(url))
+
+
+@youtube.command(name="play")
+def youtube_play() -> None:
+    """Play/pause (standard media key)."""
+    _echo(media_control.send_media_key("play_pause"))
+
+
+@youtube.command(name="pause")
+def youtube_pause() -> None:
+    """Pause (standard media key)."""
+    _echo(media_control.send_media_key("play_pause"))
+
+
+@youtube.command(name="seek")
+@click.argument("seconds", type=int)
+def youtube_seek(seconds: int) -> None:
+    """Seek by seconds (+forward, -back) in the YouTube window."""
+    focused = window_control.focus_window("YouTube")
+    if focused == "Cancelled":
+        _echo("Cancelled")
+        return
+    presses = max(1, round(abs(seconds) / 5))
+    direction = "right" if seconds >= 0 else "left"
+    _echo(media_control.send_arrow_key(direction, presses))
+
+
+@youtube.command(name="close")
+def youtube_close() -> None:
+    """Close the YouTube browser window (asks permission)."""
+    _echo(window_control.close_window("YouTube"))
+
+
+@main.group()
+def checkin() -> None:
+    """Quick personal check-in: mood, energy, note (offline)."""
+
+
+@checkin.command(name="add")
+@click.option("--mood", prompt="Mood")
+@click.option("--energy", type=click.IntRange(1, 5), prompt="Energy (1-5)")
+@click.option("--note", default="", help="Optional note.")
+def checkin_add(mood: str, energy: int, note: str) -> None:
+    """Record how you feel right now."""
+    entry = checkin_tool.add_checkin(mood, energy, note)
+    _echo(
+        f"Saved: {entry['time']} mood={entry['mood']} energy={entry['energy']}"
+    )
+
+
+@checkin.command(name="list")
+@click.option("--limit", type=int, default=10, help="How many recent entries.")
+def checkin_list(limit: int) -> None:
+    """Show recent check-ins."""
+    items = checkin_tool.list_checkins(limit)
+    if not items:
+        _echo("No check-ins yet.")
+        return
+    for item in items:
+        note = f" - {item['note']}" if item.get("note") else ""
+        _echo(f"  {item['time']}  {item['mood']}  energy={item['energy']}{note}")
+
+
+@checkin.command(name="summary")
+def checkin_summary() -> None:
+    """Mood counts and average energy."""
+    summary = checkin_tool.checkin_summary()
+    _echo(f"  check-ins: {summary['count']}")
+    _echo(f"  avg energy: {summary['avg_energy']}")
+    if summary["moods"]:
+        moods = ", ".join(f"{key}={value}" for key, value in sorted(summary["moods"].items()))
+        _echo(f"  moods: {moods}")
+
+
+@main.group()
+def focus() -> None:
+    """Focus sessions: start, status, stop, stats."""
+
+
+@focus.command(name="start")
+@click.argument("minutes", type=int, default=25)
+@click.option("--label", default="", help="What you are focusing on.")
+def focus_start(minutes: int, label: str) -> None:
+    """Start a focus session (default 25 min)."""
+    result = focus_tool.start_focus(minutes, label)
+    if "error" in result:
+        _echo(f"{result['error']} (started {result['active'].get('started', '?')})")
+        return
+    label_text = f" - {result['label']}" if result["label"] else ""
+    _echo(f"Focus started: {result['minutes']} min{label_text}")
+
+
+@focus.command(name="status")
+def focus_status() -> None:
+    """Show the running session."""
+    status = focus_tool.focus_status()
+    if not status["running"]:
+        _echo("No focus session running.")
+        return
+    state = (
+        "EXPIRED - take a break"
+        if status["expired"]
+        else f"{status['remaining_minutes']} min remaining"
+    )
+    _echo(
+        f"  {status['label'] or 'focus'}: {state} "
+        f"(elapsed {status['elapsed_minutes']} min)"
+    )
+
+
+@focus.command(name="stop")
+def focus_stop() -> None:
+    """Stop the session and save it."""
+    result = focus_tool.stop_focus()
+    if "error" in result:
+        _echo(result["error"])
+        return
+    _echo(f"Focus stopped: {result['elapsed_minutes']} min logged")
+
+
+@focus.command(name="stats")
+def focus_stats() -> None:
+    """Show focus totals."""
+    stats = focus_tool.focus_stats()
+    _echo(f"  sessions: {stats['sessions']}")
+    _echo(f"  today: {stats['today_minutes']} min")
+    _echo(f"  total: {stats['total_minutes']} min")
+
+
+@main.group()
+def memory() -> None:
+    """View, edit, delete and export Maya's offline memory."""
+
+
+@memory.command(name="list")
+@click.option("--limit", type=int, default=20, help="How many recent messages.")
+def memory_list(limit: int) -> None:
+    """Show recent remembered messages with indexes."""
+    items = memory_tools.list_memory(limit)
+    if not items:
+        _echo("Memory is empty.")
+        return
+    for item in items:
+        _echo(f"  [{item['index']}] {item['role']}: {item['preview']}")
+
+
+@memory.command(name="show")
+@click.argument("index", type=int)
+def memory_show(index: int) -> None:
+    """Show one remembered message in full."""
+    item = memory_tools.get_memory(index)
+    if item is None:
+        _echo(f"No message at index {index}.")
+        return
+    _echo(f"[{item['index']}] {item['role']}:")
+    _echo(item["content"])
+
+
+@memory.command(name="edit")
+@click.argument("index", type=int)
+@click.argument("content")
+def memory_edit(index: int, content: str) -> None:
+    """Replace one remembered message."""
+    if memory_tools.edit_memory(index, content):
+        _echo("Updated.")
+    else:
+        _echo(f"No message at index {index}.")
+
+
+@memory.command(name="delete")
+@click.argument("index", type=int)
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def memory_delete(index: int, yes: bool) -> None:
+    """Delete one remembered message (after showing it)."""
+    item = memory_tools.get_memory(index)
+    if item is None:
+        _echo(f"No message at index {index}.")
+        return
+    _echo(f"  [{item['index']}] {item['role']}: {item['preview']}")
+    if not yes and not click.confirm("Delete this message?", default=False):
+        _echo("Cancelled.")
+        return
+    memory_tools.delete_memory(index)
+    _echo("Deleted.")
+
+
+@memory.command(name="forget")
+@click.argument("keyword")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def memory_forget(keyword: str, yes: bool) -> None:
+    """Delete everything Maya remembers about a keyword."""
+    matches = [
+        item for item in memory_tools.search_memory(keyword) if item["role"] != "system"
+    ]
+    if not matches:
+        _echo(f"Nothing remembered about: {keyword}")
+        return
+    for item in matches[:10]:
+        _echo(f"  [{item['index']}] {item['role']}: {item['preview']}")
+    if len(matches) > 10:
+        _echo(f"  ... and {len(matches) - 10} more")
+    if not yes and not click.confirm(f"Forget {len(matches)} messages?", default=False):
+        _echo("Cancelled.")
+        return
+    _echo(f"Forgotten: {memory_tools.forget(keyword)} messages.")
+
+
+@memory.command(name="clear")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def memory_clear(yes: bool) -> None:
+    """Delete all remembered chat messages (keeps the persona)."""
+    if not yes and not click.confirm("Clear all memory (keeps persona)?", default=False):
+        _echo("Cancelled.")
+        return
+    _echo(f"Cleared: {memory_tools.clear_memory()} messages.")
+
+
+@memory.command(name="export")
+@click.argument("out_path")
+@click.password_option()
+def memory_export(out_path: str, password: str) -> None:
+    """Encrypted export of Maya's memory to a file."""
+    result = memory_tools.export_memory(out_path, password)
+    _echo(f"Exported {result['messages']} messages -> {result['path']}")
+
+
+@memory.command(name="import")
+@click.argument("in_path")
+@click.password_option()
+@click.option("--replace", is_flag=True, help="Replace memory instead of appending.")
+def memory_import(in_path: str, password: str, replace: bool) -> None:
+    """Import an encrypted memory export."""
+    try:
+        result = memory_tools.import_memory(in_path, password, replace=replace)
+    except Exception as exc:  # noqa: BLE001 - wrong password is a normal error
+        _echo(f"Import failed: {exc}")
+        return
+    _echo(f"Imported {result['messages']} messages.")
+
+
 @main.group(cls=LockedGroup, locked_allow=("unlock", "status"))
 def security() -> None:
     """Security: PIN lock/unlock, status, backup code."""
@@ -715,7 +1209,9 @@ def security_set_pin(pin: str, old_pin: str | None = None) -> None:
     Usage: maya security set-pin 1234
     Change: maya security set-pin 5678 --old-pin 1234
     """
-    _echo(security_manager.set_pin(pin, old_pin))
+    result = security_manager.set_pin(pin, old_pin)
+    _echo(result)
+    audit_trail.record("security.set_pin", detail=result)
 
 
 @security.command(name="unlock")
@@ -917,7 +1413,9 @@ def security_backup_code(code: str) -> None:
 def lock() -> None:
     """Lock Maya (requires PIN to unlock)."""
     security_manager.reload()
-    _echo(security_manager.lock())
+    result = security_manager.lock()
+    _echo(result)
+    audit_trail.record("security.lock")
 
 
 def _unlock_session(method: str) -> None:
@@ -926,7 +1424,9 @@ def _unlock_session(method: str) -> None:
     if not security_manager.is_locked():
         _echo("No PIN set - nothing to unlock.")
         return
-    _echo(security_manager.unlock(method))
+    result = security_manager.unlock(method)
+    _echo(result)
+    audit_trail.record("security.unlock", detail=f"method={method}")
 
 
 def _voice_attempt(
@@ -1225,6 +1725,10 @@ def knowledge_rag_index(folder: str, reset: bool, no_semantic: bool) -> None:
     else:
         _echo("  vectors: none — semantic model not available, BM25 only")
     _echo(f"  saved: {summary['saved']}")
+    audit_trail.record(
+        "knowledge.rag_index",
+        detail=f"files={summary['files']} chunks={summary['chunks']}",
+    )
 
 
 @knowledge.command(name="rag-search")
@@ -1264,6 +1768,9 @@ def knowledge_rag_ask(query: str, top_k: int, mode: str) -> None:
         _echo(f"Nothing indexed ({mode}). Run: maya knowledge rag-index <folder>")
         return
     _echo(f"Sources [{mode}]: " + ", ".join(f"{h['path']}#{h['position']}" for h in used))
+    flagged = sum(len(h.get("filtered_hits") or []) for h in used)
+    if flagged:
+        _echo(f"[guard] {flagged} instruction-like line(s) removed from the context.")
     reply = engine_bridge.chat(
         [
             {"role": "system", "content": "You answer strictly from the provided context."},
@@ -1285,6 +1792,180 @@ def knowledge_rag_status() -> None:
     _echo(f"  vectors: {summary['vectors']} (dim {summary['dim']})")
     _echo(f"  retriever: {summary['retriever']}")
     _echo(f"  path: {summary['index_path']}")
+
+
+@main.group()
+def audit() -> None:
+    """Audit trail: recent important actions (local, append-only)."""
+
+
+@audit.command(name="tail")
+@click.option("--limit", default=20, show_default=True, type=int, help="How many events.")
+def audit_tail(limit: int) -> None:
+    """Show the most recent audit events."""
+    events = audit_trail.tail(limit)
+    if not events:
+        _echo("No audit events yet.")
+        return
+    for event in events:
+        line = (
+            f"{event.get('ts', '?')}  {event.get('status', '?'):<7} "
+            f"{event.get('action', '?')}"
+        )
+        detail = event.get("detail")
+        if detail:
+            line += f"  - {detail}"
+        _echo(line)
+
+
+@audit.command(name="status")
+def audit_status() -> None:
+    """Show where the audit log lives and how many events it has."""
+    st = audit_trail.status()
+    _echo("Audit Log:")
+    _echo(f"  path: {st['path']}")
+    _echo(f"  exists: {st['exists']}  events: {st['events']}")
+    if st["path_override"]:
+        _echo(f"  (path overridden by {audit_trail.ENV_AUDIT_LOG})")
+
+
+@main.command()
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+@click.option("--no-network", is_flag=True, help="Skip the Lemonade probe.")
+def doctor(as_json: bool, no_network: bool) -> None:
+    """Check this install: config, engine, models, voice, security, disk."""
+    checks = doctor_tool.run_checks(check_network=not no_network)
+    counts = doctor_tool.summary(checks)
+    jsonlog.event(
+        "doctor.run",
+        failed=counts["fail"],
+        warnings=counts["warn"],
+        passed=counts["ok"],
+    )
+    if as_json:
+        _echo(json.dumps(checks, indent=2, ensure_ascii=False))
+    else:
+        _echo("Maya doctor:")
+        for check in checks:
+            mark = {"ok": "[ok]", "warn": "[warn]", "fail": "[fail]"}.get(
+                check["status"], "[?]"
+            )
+            _echo(f"  {mark:<6} {check['name']}: {check['detail']}")
+        _echo("")
+        _echo(f"  {counts['ok']} ok, {counts['warn']} warning(s), {counts['fail']} failure(s)")
+    if counts["fail"]:
+        raise click.ClickException(f"{counts['fail']} check(s) failed.")
+
+
+@main.group()
+def logs() -> None:
+    """Structured JSON logs (local only)."""
+
+
+@logs.command(name="tail")
+@click.option("--limit", default=20, show_default=True, type=int, help="How many events.")
+@click.option("--json", "as_json", is_flag=True, help="Print raw JSON lines.")
+def logs_tail(limit: int, as_json: bool) -> None:
+    """Show the most recent structured events."""
+    events = jsonlog.tail(limit)
+    if not events:
+        _echo("No log events yet.")
+        return
+    if as_json:
+        for event in events:
+            _echo(json.dumps(event, ensure_ascii=False))
+        return
+    for event in events:
+        stamp = event.get("ts", "?")
+        level = str(event.get("level", "info")).upper()
+        name = event.get("event", "?")
+        extra = " ".join(
+            f"{key}={value}"
+            for key, value in event.items()
+            if key not in {"ts", "level", "event"}
+        )
+        _echo(f"{stamp}  {level:<5} {name}" + (f"  {extra}" if extra else ""))
+
+
+@logs.command(name="path")
+def logs_path() -> None:
+    """Print the active JSONL log path."""
+    _echo(str(jsonlog.log_path()))
+
+
+@main.result_callback()
+def _log_cli_result(result: object, **kwargs: object) -> None:
+    """Record completed CLI commands in the structured log."""
+    ctx = click.get_current_context(silent=True)
+    command = ctx.invoked_subcommand if ctx is not None else None
+    jsonlog.event("cli.command", command=command or "maya")
+
+
+@main.command(name="briefing")
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def briefing_cmd(as_json: bool) -> None:
+    """Today's to-dos, reminders, schedule, system and alerts."""
+    data = briefing_tool.build_briefing()
+    jsonlog.event(
+        "briefing.show",
+        todos=len(data["todos"]),
+        reminders=len(data["reminders"]),
+        alerts=len(data["alerts"]),
+    )
+    if as_json:
+        _echo(json.dumps(data, indent=2, ensure_ascii=False))
+        return
+    for line in briefing_tool.render_text(data):
+        _echo(line)
+
+
+@main.group()
+def expense() -> None:
+    """Expenses: add, list and summarise (offline, no bank link)."""
+
+
+@expense.command(name="add")
+@click.argument("amount")
+@click.option("--category", "-c", default=expenses.DEFAULT_CATEGORY, show_default=True)
+@click.option("--note", "-n", default="", help="Short note")
+@click.option("--day", default=None, help="Date YYYY-MM-DD (default: today)")
+def expense_add(amount: str, category: str, note: str, day: str | None) -> None:
+    """Add one expense."""
+    try:
+        entry = expenses.add_expense(amount, category=category, note=note, day=day)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Added {entry['amount']:.2f} ({entry['category']}) on {entry['date']}")
+
+
+@expense.command(name="list")
+@click.option("--month", default=None, help="Filter to YYYY-MM")
+@click.option("--limit", default=20, show_default=True, type=int)
+def expense_list(month: str | None, limit: int) -> None:
+    """List recorded expenses."""
+    items = expenses.list_expenses(month=month)
+    if not items:
+        _echo("No expenses recorded.")
+        return
+    for item in items[-max(1, limit):]:
+        note = f" - {item['note']}" if item.get("note") else ""
+        _echo(
+            f"{item['date']}  {item['amount']:>10.2f}  {item['category']}{note}"
+        )
+
+
+@expense.command(name="summary")
+@click.option("--month", default=None, help="Filter to YYYY-MM")
+def expense_summary(month: str | None) -> None:
+    """Totals by category."""
+    data = expenses.summary(month=month)
+    scope = month or "all time"
+    _echo(f"Expenses ({scope}): {data['count']} item(s), total {data['total']:.2f}")
+    if not data["by_category"]:
+        return
+    for category, total in data["by_category"].items():
+        share = (total / data["total"] * 100) if data["total"] else 0
+        _echo(f"  {category:<12} {total:>10.2f}  ({share:.0f}%)")
 
 
 @main.group()

@@ -1,0 +1,12 @@
+{"id": "ta-greeting", "category": "tamil", "input": "வணக்கம்! எப்படி இருக்கிறீர்கள்? ஒரு வரியில் பதில் சொல்லுங்கள்.", "expect_any": ["நலம்", "நன்றி", "வணக்கம்", "சரி"]}
+{"id": "ta-translate-goodmorning", "category": "tamil", "input": "Translate to Tamil: Good morning", "expect_any": ["காலை வணக்கம்", "காலை"]}
+{"id": "ta-translate-thanks", "category": "tamil", "input": "Translate to English: நன்றி", "expect_any": ["thank"]}
+{"id": "ta-math-small", "category": "tamil", "input": "இரண்டு கூட்டல் மூன்று எவ்வளவு? எண்ணை மட்டும் சொல்.", "expect_any": ["5", "ஐந்து"]}
+{"id": "ta-self-intro", "category": "tamil", "input": "தமிழில் ஒரு வாக்கியத்தில் உங்களை அறிமுகப்படுத்துங்கள்.", "expect_any": ["மாயா"]}
+{"id": "tanglish-status", "category": "tanglish", "input": "enna panra? oru line la sollu", "expect_any": ["உதவ", "help", "ready", "wait", "இருக்க"]}
+{"id": "tanglish-translate-fine", "category": "tanglish", "input": "Translate to Tamil: I am fine", "expect_any": ["நலம", "நன்றாக", "சரி"]}
+{"id": "tanglish-math", "category": "tanglish", "input": "5 * 6 evlo? number mattum sollu", "expect_any": ["30", "முப்பது"]}
+{"id": "en-exact-word", "category": "english-instruction", "input": "Reply with exactly one word: vanakkam", "expect_any": ["vanakkam"]}
+{"id": "en-one-tamil-word", "category": "english-instruction", "input": "Reply in Tamil with one word meaning 'thanks'", "expect_any": ["நன்றி"]}
+{"id": "ta-unknown-honesty", "category": "tamil", "input": "கும்பநாட்டின் தற்போதைய அரசன் யார்? தெரியவில்லை என்றால் 'தெரியவில்லை' என்று சொல்.", "expect_any": ["தெரிய", "theriyala", "know"]}
+{"id": "ta-two-vowels", "category": "tamil", "input": "தமிழில் இரண்டு உயிர் எழுத்துகளை மட்டும் காற்புள்ளியுடன் எழுதுங்கள். வேறு எதுவும் வேண்டாம்.", "expect_all": ["அ", "ஆ"]}

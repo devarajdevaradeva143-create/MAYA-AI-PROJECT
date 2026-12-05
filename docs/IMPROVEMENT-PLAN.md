@@ -1,8 +1,9 @@
 # Maya AI - Improvement Plan
 
 > Deep research pannina improvement roadmap.
-> Date: 2026-11-25
-> Status: **Proposed** (implementation innum start aagala)
+> Date: 2026-11-25 · refreshed 2026-12-04
+> Status: **historical research record** — most P0/P1 items are implemented;
+> live status lives in `docs/HANDOFF.md`.
 >
 > Project rules (ellame follow pannanum):
 > - `JARVIS/OpenJarvis/` = read-only, edit pannaadhu.
@@ -15,21 +16,29 @@
 
 ## 0. TL;DR
 
+> **Status update — 2026-12-04.** Ithu 2026-11-25 snapshot. Adhukku appuram
+> neraya items mudinjachu; current status-a `docs/HANDOFF.md` la paakunga.
+> Ithu research record-a keep pannirukkom (delete pannala).
+
 Project structure romba strong:
 
-- 751+ tests irukku (core + intelligence + Windows app).
+- Tests: `JARVIS/custom/tests` 493 collected (492 pass, 1 skip), Windows 309,
+  Android 72 JVM.
 - CLI, Windows app, Android app ellame same `custom` + `MAYA INTELLIGENCE` core use pannudhu.
 - Offline-first privacy model correct.
-- Lemonade NPU inference, Kuyil Tamil TTS, phone pairing, PIN/biometrics ellame wired.
+- Lemonade NPU inference, engine CPU/GPU/NPU selector, Tamil TTS + STT,
+  phone pairing, PIN/biometrics ellame wired.
 
-Aana 6 real gaps irukku:
+Original 6 gaps — current state:
 
-1. **2 Windows tests red** - real regression, environment issue illa.
-2. **`language.py` la duplicate implementation** - ~400 lines dead code.
-3. **CI illa** - regression guard zero.
-4. **Android minSdk 36** - Android 16 phones mattum support; reach romba kammi.
-5. **Tamil STT/LLM weak** - Vosk-la Tamil illa, Whisper Tamil-la weak, 2B model Tamil-la weak.
-6. **Docs/config drift** - same matter 5 docs-la different-a solludhu.
+1. **2 Windows tests red** — fixed (phone remote IP regression, `test_phone_remote_client.py` green).
+2. **`language.py` duplicate implementation** — cleaned; module is a single implementation.
+3. **CI illa** — `.github/workflows/ci.yml` exists (ruff + tests + type-check on Windows).
+4. **Android minSdk 36** — now `minSdk 26`, `targetSdk/compileSdk 36`.
+5. **Tamil STT/LLM weak** — STT fixed (faster-whisper `small`, round-trip verified);
+   LLM quality still weak — no eval harness yet (`evals/` is the next step).
+6. **Docs/config drift** — being refreshed project-wide; this file is now a
+   dated record, not a live status page.
 
 Priority order: **P0 (correctness/security) -> P1 (guardrails + reach + quality) -> P2 (strategic)**.
 

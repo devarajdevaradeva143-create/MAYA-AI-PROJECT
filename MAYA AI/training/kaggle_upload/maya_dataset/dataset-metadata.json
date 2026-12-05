@@ -1,0 +1,12 @@
+{
+  "title": "MAYA 10k Tanglish SFT Dataset",
+  "id": "dev2370/maya-10k-tanglish",
+  "licenses": [
+    {
+      "name": "CC0-1.0"
+    }
+  ],
+  "subtitle": "10k Romanized Tanglish conversations for Maya",
+  "description": "MAYA 10k Tanglish SFT dataset. 8,000 train, 1,000 validation, and 1,000 test conversations. Maya is Deva's classmate and girlfriend; the data is Romanized Tanglish with no Tamil Unicode, no emoji, and no AI/assistant identity. Covers daily chat, personality, memory, tools, coding, technical, security, and agentic plans.",
+  "isPrivate": true
+}

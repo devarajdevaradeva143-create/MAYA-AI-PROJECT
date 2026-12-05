@@ -1,8 +1,9 @@
 # HANDOFF PROMPT — Maya AI (copy everything below to another AI)
 
 You are a senior Python engineer continuing **Maya AI**, a local-first personal
-assistant for Windows (HP OmniBook 5, Ryzen AI 5 340). All 13 build phases are done; your job is the remaining work listed
-at the bottom.
+assistant for Windows (AMD Ryzen AI 5 340, Radeon 840M, Ryzen AI NPU).
+All 13 build phases are done, plus the engine-backend selector, phone remote
+(P2P) and World Explorer. Your job is the remaining work listed at the bottom.
 
 ---
 
@@ -24,14 +25,17 @@ at the bottom.
 
 ## 2. ENVIRONMENT (verified working)
 
-- Project root: `C:\Users\devar\Desktop\MAYA AI PROJECT`
+- Project root: `C:\Users\devar\Projectes\MAYA AI PROJECT`
 - App venv: `JARVIS/.venv` — **Python 3.13.18**
 - Engine venv: `JARVIS/.venv-engine` (`jarvis.exe`, OpenJarvis pinned via
   `uv sync --frozen` — do not regenerate `uv.lock`)
-- Inference: **AMD Lemonade Server** on `http://localhost:13305` (NPU, FLM
-  models already cached). No model download is required.
-- Default model `qwen3.5-2b-FLM`, fallback `qwen3-it-4b-FLM`. Also available:
-  `qwen3-8b-FLM`, `gemma3-1b-FLM`, `gemma4-it-e2b-FLM`, `gemma4e-flash-e2b-FLM`.
+- Inference: **AMD Lemonade Server** on `http://localhost:13305`.
+- Default model `Qwen3.5-2B-GGUF` (`llamacpp:vulkan`, GPU). NPU profile:
+  `engine.npu_model: qwen3.5-2b-FLM`. CPU/NPU backends show as `installable`
+  right now; `maya engine status` is the source of truth.
+- Voice: `piper-tts` + `faster-whisper` + `vosk` are installed in
+  `JARVIS/.venv` (Tamil TTS **and** Tamil STT work offline). Keep
+  `av>=18,<19` — PyAV 19 breaks faster-whisper (`metadata_errors`).
 - Endpoints: `GET /v1/models`, `GET /api/v1/health`,
   `POST /v1/chat/completions` (OpenAI-compatible).
 
@@ -44,7 +48,7 @@ at the bottom.
 ## 3. RUN AND VERIFY
 
 ```powershell
-cd "C:\Users\devar\Desktop\MAYA AI PROJECT\JARVIS"
+cd "C:\Users\devar\Projectes\MAYA AI PROJECT\JARVIS"
 $py = ".venv\Scripts\python.exe"
 
 & $py -m custom.cli --help
@@ -54,11 +58,20 @@ $py = ".venv\Scripts\python.exe"
 & $py -m custom.cli biometrics status
 & $py -m custom.cli security watchdog --help
 & $py -m custom.cli voice status
+& $py -m custom.cli voice speak "Vanakkam da" --lang tamil
+& $py -m custom.cli engine status
+& $py -m custom.cli doctor
+& $py -m custom.cli briefing
+& $py -m custom.cli expense summary
+& $py -m custom.cli audit tail
+& $py -m custom.cli logs tail
 & $py -m custom.cli knowledge rag-index "..\docs"
 & $py -m custom.cli knowledge rag-search "session lock"
 & $py -m custom.cli devices list
 
-& $py -m pytest custom/tests -q          # must be 333 passed, 1 skipped
+& $py -m pytest custom/tests -q          # 560 passed, 1 skipped (~2.5 min)
+& $py -m pytest custom/tests -q -k "not live"   # quick pass
+& $py -m pytest custom/tests --collect-only -q  # just the count
 git -C OpenJarvis status --porcelain     # must be empty
 ```
 
@@ -75,6 +88,7 @@ JARVIS/custom/
 ├─ config.py          settings.yaml loader (PROJECT_ROOT aware)
 ├─ engine/bridge.py   Lemonade HTTP + openjarvis subprocess modes,
 │                     health/list_models/chat/chat_stream, strips  thinking
+├─ engine/backend_manager.py  locator for `MAYA AI/Engine` (CPU/GPU/NPU)
 ├─ persona/loader.py  girlfriend + english-teacher personas
 ├─ tools/
 │  ├─ store.py        atomic local JSON store
@@ -87,15 +101,30 @@ JARVIS/custom/
 │  ├─ security.py     PIN (PBKDF2), lockout, backup code, session lock, alerts
 │  ├─ watchdog.py     idle/session auto-lock + optional voice re-check
 │  ├─ biometrics.py   Windows Hello face + Vosk phrase/voiceprint (local only)
-│  ├─ voice.py        Piper TTS → Windows SAPI fallback, wake phrase
-│  ├─ voice_stt.py    offline Vosk STT (file + microphone)
+│  ├─ voice.py        Piper TTS + faster-whisper STT, SAPI fallback, wake phrase
+│  ├─ voice_stt.py    offline Vosk STT (file + microphone) + 48 kHz capture
+│  ├─ kuyil_tts.py    optional Kuyil Tanglish TTS (needs the `kuyil` extra)
 │  ├─ voice_clap.py   3-clap wake detection
 │  ├─ cloud.py        Gemini REST client, key from .env, confirmation
 │  ├─ devices.py      trusted pairing + HMAC-signed bundles; discovery/ADB/wifi
+│  ├─ audit.py        append-only JSONL audit trail (secrets redacted)
+│  ├─ jsonlog.py      structured app log → memory/offline/logs/maya.jsonl
+│  ├─ doctor.py       read-only install health checks (`maya doctor`)
+│  ├─ briefing.py     daily briefing (todos/reminders/system/alerts)
+│  └─ expenses.py     offline expense tracker (add/list/summary)
 │  └─ language.py     language detection helpers (translations still stubs)
 ├─ plugins/           extension point (empty)
-└─ tests/             333 tests
+└─ tests/             561 tests (560 pass, 1 skip)
 ```
+
+Eval harness (repo root): `evals/run.py` + `evals/tamil_tanglish.jsonl` —
+12 Tamil/Tanglish cases, keyword scoring, writes `evals/report.md`. Baseline
+2026-12-04: 7/12 (58%).
+
+`MAYA AI/Engine/` (loaded via `sys.path`, not a normal import):
+- `manager.py` resolve → load → verify → fallback; `hardware.py` CPU/GPU/NPU
+  detection; `lemonade.py` CLI + HTTP; `backends/{cpu,gpu,npu}/backend.py`
+  profiles. Exposed as `maya engine status | use | bench`.
 
 OS layer:
 - `WINDOWS APPLICATION/windows/app/maya_tray.py` — tray app (needs `pystray` + `pillow`;
@@ -119,12 +148,30 @@ voice biometrics + full session lock guard · trusted device pairing + signed
 sync bundles · session watchdog (idle/session auto-lock + optional voice
 re-check).
 
-Verified (latest): **333 tests pass, 1 skipped**, real model reply through the
-bridge, `maya chat` produces answers, PIN set/unlock/change flows correct,
-voice STT/TTS and hybrid RAG tested end to end, biometrics live-tested (same
+Later work (after Phase 13): **engine backend selector**
+(`maya engine status/use/bench`, GPU verified, fallback to `Qwen3.5-2B-GGUF`),
+**phone remote / P2P** over LAN + internet (`fc7032e`, 61 P2P tests),
+**World Explorer** (`84a743c` + Cesium fix `a12852f`), and **Tamil voice**
+(Piper `ta_IN-rasa_female` TTS + faster-whisper `small` STT, verified
+round-trip).
+
+Verified: real model reply through the bridge (GPU ready today), `maya chat`
+produces answers, PIN set/unlock/change flows correct, English + Tamil
+STT/TTS and hybrid RAG tested end to end, biometrics live-tested (same
 voice 1.000, different voice 0.228 rejected), locked CLI and `maya-cloud`
 blocked, device pairing/bundle tamper tests green, watchdog live-tested
 (auto-locked after idle and recorded an alert), `OpenJarvis` git clean.
+
+Current test inventory: `JARVIS/custom/tests` — **561 collected, 560 passed,
+1 skipped** (~2.5 min). P2P WebRTC tests need the optional `aiortc` package
+(installed in `JARVIS/.venv`); without it 5 of them fail instead of skipping.
+Windows app: 309 tests. Android: 72 JVM tests.
+
+Hardening pass (2026-12-04): RAG prompt-injection guard (sanitise + wrap
+context), append-only audit log with secret redaction, confirmation-gate
+regression tests, `maya doctor`, structured JSONL logs, daily briefing and an
+offline expense tracker. `python evals/run.py` records Tamil/Tanglish quality
+(baseline 7/12).
 
 Device security audit (0 Critical, 0 High, 5 Medium, 7 Low) completed; all
 Medium findings are fixed: 128-bit generated / 16+ char human codes with
@@ -139,44 +186,41 @@ corrupt-store preservation, sensitive-file deny-list and `--ask-code`.
 
 ## 6. PENDING WORK — DO IN THIS ORDER
 
-1. **Tamil TTS** (user action needed)
-   English TTS works via Windows SAPI. For Tamil: `uv pip install piper-tts`,
-   then place a Tamil `.onnx` voice + config in `MAYA AI/voice/tamil/`.
-   `tools/voice.py` already prefers Piper. Do not fake Tamil output.
+1. **P2P real-network matrix** (parked — needs the user's phone)
+   Code is done and the P2P tests pass (`fc7032e`); the 10 manual scenarios in
+   `docs/P2P-REMOTE-TEST-REPORT.md` §11 have not been run on two independent
+   networks. Automated tests do not prove real-internet traversal.
+   Related: phone-remote token rotation + rate limiting are still missing.
 
-2. **Tamil STT** (decision needed)
-   Offline Vosk STT works for English / Indian English. Official Vosk has no
-   Tamil model, so this needs a different recogniser (e.g. Whisper) — a larger
-   change, not just a download.
+2. **Tamil/Tanglish quality — measured, still weak**
+   `evals/` now exists: `python evals/run.py` sends 12 Tamil/Tanglish cases to
+   the local engine and writes `evals/report.md` + `evals/last_run.json`.
+   **Baseline (2026-12-04): 7/12 (58%), avg 4.1 s.** Real failures: Tamil
+   arithmetic, self-introduction, Tanglish follow-through, vowel listing.
+   Next: a `tamil-lm-2b` router / IndicConformer STT (design only), or a
+   stronger model for Tamil turns. Re-run the harness after any change and
+   compare against 7/12 — do not claim improvement without it.
+   Optional: `minishlab/potion-multilingual-128M` embeddings (≈512 MB) for
+   better Tamil retrieval via `knowledge.embedding_model`, then re-index.
 
-3. **Windows tray** (done in WINDOWS APPLICATION/windows app)
-   The PySide6 app (`WINDOWS APPLICATION/windows`) now has a real tray (`--tray`),
-   close-to-tray / minimize-to-tray / start-minimized settings, and a
-   packaged `dist\mayaai.exe` with a desktop shortcut (`Desktop\Maya AI.lnk`).
-   `pystray` + `pillow` are dependencies of `WINDOWS APPLICATION/windows` (not the JARVIS
-   venv). Packaged builds resolve `MAYA AI\` from the exe folder
-   (`app/paths.py` + `custom/config.py` via `MAYA_AI_HOME`), never from the
-   PyInstaller temp directory.
+3. **Language Intelligence quality**
+   `tools/language.py` does detection, translation (local engine + dictionary
+   fallback) and transliteration. Quality is bounded by the 2B model; the eval
+   harness is the way to show any change. Treat it as best-effort.
 
-4. **Language Intelligence**
-   `tools/language.py` implements detection, translation (local engine +
-   dictionary fallback + optional dedicated model) and transliteration.
-   Quality depends on the local model; Tamil/Tanglish is still the weak spot.
+4. **Extra features — remaining designs**
+   OCR, focus mode, media control and PC cleanup are still design-only
+   (destructive cleanup needs explicit permission). Daily briefing and the
+   expense tracker are implemented (`maya briefing`, `maya expense`).
 
-5. **Mobile app** — implemented (`MOBILE APPLICATION/`): Phases 0-12 done,
-   debug + release APK built, Phase 9 native model path wired (model file and
-   offline chat fallback optional). See `MOBILE APPLICATION/PLAN.md` and
-   `docs/PHASE9-ONDEVICE-MODEL.md`.
+5. **Release**
+   A signed release APK (`MOBILE APPLICATION/`) still needs a keystore and
+   password from the user. Debug builds are fine.
 
-6. **Cleanup (ask the user first)**
-   Legacy duplicates: `MAYA AI/scripts/maya-launch.ps1`, `maya-launch.sh`,
-   `WINDOWS APPLICATION/windows/app/autostart.ps1`. Old embedding cache
-   `MAYA AI/Model/hf/hub/models--minishlab--potion-base-8M` (~29 MB).
-   Delete only with permission.
-
-Optional: switch RAG embeddings to `minishlab/potion-multilingual-128M` for
-better Tamil paraphrase quality (≈512 MB download) via
-`knowledge.embedding_model`, then rebuild the index.
+Done since the old list (do not redo): Tamil TTS + STT, Windows tray, mobile
+app phases 0–12, engine backends, legacy script cleanup, RAG prompt-injection
+guard, audit log, confirm-gate tests, `maya doctor`, structured JSON logs,
+daily briefing, expense tracker, eval harness + baseline.
 
 ---
 
@@ -194,8 +238,13 @@ better Tamil paraphrase quality (≈512 MB download) via
   `MAYA_CHAT_HISTORY`, `MAYA_KNOWLEDGE_INDEX`, `MAYA_RAG_INDEX`,
   `MAYA_DEVICES_STORE`, `MAYA_ENV_FILE`. Never let tests write into
   `MAYA AI/memory/offline/`.
-- The real security store is currently absent (`security set-pin` has not been
-  run), so the session lock/guard is inactive until the user sets a PIN.
+- The real security store **exists** (`MAYA AI/memory/offline/security.json`),
+  so the session lock/guard is active. Tests must never point at it.
+- PyAV must stay `<19` (`av>=18,<19`): faster-whisper 1.2.1 calls
+  `av.open(metadata_errors=...)` and PyAV 19 removed it.
+- `voice.tts.engine` is `auto`: Tamil → Piper `ta_IN-rasa_female`, English →
+  Piper `en_US-amy`, SAPI only as fallback. Kuyil still needs the `kuyil`
+  extra (torch) and is skipped when absent.
 - `security` is both a click group and the manager singleton in `cli.py`; it is
   imported as `security_manager`. Keep that alias.
 - Lock guard: `LockedGroup` allows `security`, `biometrics`, `lock`, `version`

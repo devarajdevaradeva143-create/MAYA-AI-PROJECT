@@ -9,19 +9,23 @@
 |---|---|---|---|
 | 1 | Foundation: `pyproject.toml`, CLI bugs, persistence, tests | coder → tester → reviewer | ✅ Done |
 | 2 | OpenJarvis install + engine bridge | coder, debugger | ✅ Done |
-| 3 | Lemonade `qwen3.5-2b-FLM` + CPU/GPU/NPU config | coder, debugger | ✅ Done |
+| 3 | Lemonade + CPU/GPU/NPU backend selector (`maya engine`) | coder, debugger | ✅ Done |
 | 4 | Real chat wiring + persona + English teacher | coder, tester, reviewer | ✅ Done |
 | 5 | Tools hardening: monitor loop, knowledge index, assistant | coder, database, tester | ✅ Done |
 | 6 | Security: PIN (biometrics moved to Phase 11) | security, coder, tester | ✅ Done |
-| 7 | Voice: Piper TTS + STT + wake word | coder, tester | ✅ Done (Tamil awaits models) |
+| 7 | Voice: Piper TTS + STT + wake word | coder, tester | ✅ Done (Tamil TTS + STT working) |
 | 8 | OS layer: Windows tray, docs, final audit | coder, documentation, security, bug-hunter, reviewer | ✅ Done |
-| 9 | Cloud: Gemini as a separate, opt-in command | coder, security, tester | ✅ Done (live key pending) |
+| 9 | Cloud: Gemini as a separate, opt-in command | coder, security, tester | ✅ Done (live key configured) |
 | 10 | Knowledge RAG: BM25 + semantic embeddings | coder, tester, documentation | ✅ Done |
 | 11 | Biometrics: Hello face + voice phrase/voiceprint + session unlock | security, coder, tester | ✅ Done |
 | 12 | Multi-device: trusted pairing + HMAC-signed sync bundles | coder, security, tester, documentation | ✅ Done (manual transport) |
 | 13 | Session watchdog: idle/session auto-lock + optional voice re-check | security, coder, tester, documentation | ✅ Done |
 
 Legend: ⬜ pending · ⏳ running · ✅ done · ⚠️ blocked (user action needed)
+
+**Note (2026-12-04):** the per-phase test counts below are historical. The
+suite has grown since Phase 13 — run `pytest custom/tests --collect-only -q`
+for the current total, and see `docs/HANDOFF.md` for what is still pending.
 
 ---
 
@@ -57,9 +61,12 @@ Legend: ⬜ pending · ⏳ running · ✅ done · ⚠️ blocked (user action ne
 ## Phase 3 — Model (resolved without a download)
 
 - **Actual decision:** no Qwen download. The laptop already runs **AMD
-  Lemonade Server** (`http://localhost:13305`) with FLM models on the NPU.
-- Chosen model: `qwen3.5-2b-FLM`, fallback `qwen3-it-4b-FLM`
-- Backend config → `MAYA AI/config/settings.yaml` (`engine:` section)
+  Lemonade Server** (`http://localhost:13305`).
+- Default model: `Qwen3.5-2B-GGUF` on `llamacpp:vulkan` (GPU); NPU profile
+  uses `qwen3.5-2b-FLM` (`engine.npu_model`).
+- Backend config → `MAYA AI/config/settings.yaml` (`engine:` section);
+  `maya engine status | use | bench` selects and verifies CPU/GPU/NPU.
+  Implementation record: `docs/ENGINE-BACKENDS.md`, `docs/ENGINE-BACKENDS-PLAN.md`.
 - Details + model table + quality caveat → `docs/ENGINE-SETUP.md`
 
 **Exit criteria:** ✅ model reachable through the bridge · ✅ documented why the
@@ -123,13 +130,16 @@ it goes there and `engine.mode` stays `direct`.
   `vosk-en-in` (121 MB, no runtime downloads)
 - Offline wheels kept in `JARVIS/wheels/`
 - **English TTS + English/Indian-English STT both work today**
-- Tamil: TTS needs `piper-tts` + a `.onnx` voice; official Vosk has no Tamil
-  STT model — Maya reports both honestly instead of faking them
+- **Tamil (2026-12-04):** TTS via Piper `ta_IN-rasa_female`, STT via
+  `faster-whisper` `small` (int8) cached in `MAYA AI/Model/whisper/`. Both are
+  installed in `JARVIS/.venv`; `voice.tts.engine: auto` and
+  `voice.stt.engine: auto` route Tamil correctly. Kuyil TTS (Tanglish) still
+  needs the optional `kuyil` extra (torch).
 
 Details, commands and troubleshooting: `docs/VOICE.md`.
 
 **Exit criteria:** ✅ speak works · ✅ mic transcription works ·
-✅ clap pattern detected (logic verified) · ⬜ Tamil speech awaits models.
+✅ clap pattern detected (logic verified) · ✅ Tamil TTS + STT work.
 
 ---
 
@@ -152,7 +162,8 @@ Details, commands and troubleshooting: `docs/VOICE.md`.
 - English-only concern: this is a third-party service, so it stays opt-in
 
 **Exit criteria:** ✅ dry-run works · ✅ refuses without a key ·
-✅ declining the confirmation sends nothing · ⬜ live call needs the user's key.
+✅ declining the confirmation sends nothing · ✅ live key configured
+(`maya-cloud status`: model `gemini-3.5-flash-lite`).
 
 Details: `docs/CLOUD.md`.
 
@@ -268,6 +279,36 @@ the isolated store · ✅ 25 watchdog tests · ✅ full suite 333 passed (1 skip
 ✅ OpenJarvis clean.
 
 Details: `docs/BIOMETRICS.md` (session watchdog section).
+
+---
+
+---
+
+## Phase 14+ — Hardening, tooling, evals (2026-12-04)
+
+Post-roadmap work, done without changing the 13-phase scope:
+
+- **RAG prompt-injection guard** — retrieved text is untrusted; instruction-like
+  lines are neutralised (`sanitize_context`), context is wrapped in
+  `<context>`, and `rag-ask` reports how many lines were removed.
+- **Audit log** — `custom/tools/audit.py`, JSONL at
+  `memory/offline/audit.log`, secrets redacted; records device export/import,
+  PIN change, lock/unlock and re-index. CLI: `maya audit tail|status`.
+- **Confirm-gate tests** — declining the prompt aborts `devices revoke` and
+  `biometrics voice-reset`; cloud sends were already covered.
+- **`maya doctor`** — 13 read-only checks (config, engine, models, voice,
+  security, logs, disk); `--json`, `--no-network`, exit 1 on failures.
+- **Structured logs** — `custom/tools/jsonlog.py` → `logs/maya.jsonl`;
+  `maya logs tail|path`, plus one event per completed CLI command.
+- **Daily briefing** — `maya briefing [--json]` from to-dos, reminders,
+  schedule, CPU/RAM/battery and monitor alerts (offline, no model call).
+- **Expense tracker** — `maya expense add|list|summary`, offline JSON store,
+  month filters and per-category totals.
+- **Eval harness** — `python evals/run.py`; 12 Tamil/Tanglish cases, keyword
+  scoring, `evals/report.md`. Baseline 7/12 (58%), avg 4.1 s.
+
+**Exit criteria:** ✅ 560 passed, 1 skipped · ✅ `maya doctor` all green ·
+✅ eval baseline recorded · ✅ no cloud use added.
 
 ---
 

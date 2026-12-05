@@ -1,0 +1,137 @@
+{
+  "total": 10000,
+  "seed": 42,
+  "allocation": {
+    "english": 350,
+    "tanglish": 2000,
+    "friendly": 1000,
+    "daily": 1400,
+    "personality": 700,
+    "tool_calling": 600,
+    "logic": 300,
+    "coding": 400,
+    "technical": 400,
+    "general": 300,
+    "agentic": 300,
+    "automation": 300,
+    "website": 300,
+    "os_control": 400,
+    "security": 450,
+    "memory": 800
+  },
+  "split": {
+    "train": 8000,
+    "val": 1000,
+    "test": 1000
+  },
+  "per_skill": {
+    "english": {
+      "total": 350,
+      "train": 280,
+      "val": 35,
+      "test": 35
+    },
+    "tanglish": {
+      "total": 2000,
+      "train": 1600,
+      "val": 200,
+      "test": 200
+    },
+    "friendly": {
+      "total": 1000,
+      "train": 800,
+      "val": 100,
+      "test": 100
+    },
+    "daily": {
+      "total": 1400,
+      "train": 1120,
+      "val": 140,
+      "test": 140
+    },
+    "personality": {
+      "total": 700,
+      "train": 560,
+      "val": 70,
+      "test": 70
+    },
+    "tool_calling": {
+      "total": 600,
+      "train": 480,
+      "val": 60,
+      "test": 60
+    },
+    "logic": {
+      "total": 300,
+      "train": 240,
+      "val": 30,
+      "test": 30
+    },
+    "coding": {
+      "total": 400,
+      "train": 320,
+      "val": 40,
+      "test": 40
+    },
+    "technical": {
+      "total": 400,
+      "train": 320,
+      "val": 40,
+      "test": 40
+    },
+    "general": {
+      "total": 300,
+      "train": 240,
+      "val": 30,
+      "test": 30
+    },
+    "agentic": {
+      "total": 300,
+      "train": 240,
+      "val": 30,
+      "test": 30
+    },
+    "automation": {
+      "total": 300,
+      "train": 240,
+      "val": 30,
+      "test": 30
+    },
+    "website": {
+      "total": 300,
+      "train": 240,
+      "val": 30,
+      "test": 30
+    },
+    "os_control": {
+      "total": 400,
+      "train": 320,
+      "val": 40,
+      "test": 40
+    },
+    "security": {
+      "total": 450,
+      "train": 360,
+      "val": 45,
+      "test": 45
+    },
+    "memory": {
+      "total": 800,
+      "train": 640,
+      "val": 80,
+      "test": 80
+    }
+  },
+  "turn_counts": {
+    "2": 6647,
+    "4": 2843,
+    "6": 510
+  },
+  "tool_counts": {
+    "open_app": 490,
+    "open_website": 472,
+    "create_reminder": 300,
+    "web_search": 131,
+    "set_volume": 207
+  }
+}

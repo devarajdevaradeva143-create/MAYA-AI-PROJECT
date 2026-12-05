@@ -160,7 +160,7 @@ def test_peer_pinning_rejects_unknown_key(tmp_path: Path) -> None:
 
 
 def test_answer_must_match_offer_hash(tmp_path: Path) -> None:
-    caller = _identity(tmp_path, "caller.json")
+    _identity(tmp_path, "caller.json")
     callee = _identity(tmp_path, "callee.json")
     _, offer = _offer(tmp_path, "caller.json")
     payload, _ = p2p.build_signal(

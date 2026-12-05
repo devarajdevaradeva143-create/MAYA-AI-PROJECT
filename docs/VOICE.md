@@ -11,7 +11,7 @@
 | Tanglish TTS (Tamil + English words) | ✅ works | Kuyil `kuyil-20m` |
 | English STT (file) | ✅ works | Vosk `vosk-en` |
 | Indian English STT | ✅ works | Vosk `vosk-en-in` |
-| Tamil STT | ❌ not supported | official Vosk has no Tamil model |
+| Tamil STT | ✅ works | faster-whisper `small` (int8, CPU) — Vosk has no Tamil model |
 | Mic recording (STT) | ✅ works | Windows `waveIn` |
 | 3-clap wake detection | ✅ logic verified | pure Python + `waveIn` |
 | Wake phrase ("maya maya maya") | ✅ text check | `check_wake()` |
@@ -39,10 +39,11 @@ python -m custom.cli voice speak "Vanakkam" --lang tamil --engine piper
 ```powershell
 python -m custom.cli voice status              # honest status of everything
 python -m custom.cli voice speak "Hello da"    # English TTS
-python -m custom.cli voice speak "Vanakkam" --lang tamil   # reports missing model
+python -m custom.cli voice speak "Vanakkam" --lang tamil   # Piper ta_IN-rasa
 
 python -m custom.cli voice listen recording.wav            # file -> text
 python -m custom.cli voice listen recording.wav --lang en-in
+python -m custom.cli voice listen recording.wav --lang ta  # faster-whisper
 python -m custom.cli voice mic --seconds 6                 # mic -> text
 
 python -m custom.cli voice clap status         # tunables + self-test
@@ -72,7 +73,7 @@ Paths come from `MAYA AI/config/settings.yaml`:
 ```yaml
 voice:
   stt:
-    engine: vosk
+    engine: auto                              # auto -> Whisper for Tamil, Vosk for English
     model_root: MAYA AI/Model/models
     models: { en: vosk-en, en-in: vosk-en-in, ta: vosk-ta }
 ```
@@ -96,15 +97,30 @@ re-running the tone test.
   immediately**. No transcript is stored on disk.
 - Nothing is sent anywhere. No cloud STT, no cloud TTS.
 
-## Tamil voice — what is actually needed
+## Tamil voice — current state (2026-12-04)
 
-1. `uv pip install piper-tts`
-2. Put a Tamil voice (`.onnx` + `.onnx.json`) in `MAYA AI/voice/tamil/`
-3. Maya then uses Piper for Tamil automatically (`PiperTTS.is_available()`).
+Both directions work offline on this machine:
 
-Until that exists, `voice speak --lang tamil` returns a clear message instead of
-pretending to speak. Tamil **STT** is a separate problem: official Vosk has no
-Tamil model, so it needs a different recogniser.
+- **TTS** — `piper-tts` installed; `MAYA AI/voice/tamil/ta_IN-rasa_female-medium.onnx`
+  (+ `.onnx.json`) is loaded lazily. `voice.tts.engine: auto` picks it for Tamil
+  (Kuyil not installed yet — it needs torch, see the `kuyil` extra).
+- **STT** — `faster-whisper` installed with the `small` int8 model cached at
+  `MAYA AI/Model/whisper/`. `voice.listen --lang ta` and `voice mic --lang ta`
+  route to Whisper; `voice.stt.engine` must stay `auto` or `whisper` (not `vosk`).
+
+Verified round-trip (Piper Tamil WAV → Whisper `ta`):
+`"வணக்கம், நான் மாயா."` → `"வணக்கம் நாம் மாயா"`.
+
+Install (already done in `JARVIS/.venv`):
+
+```bash
+uv pip install ".[voice]"          # piper-tts + faster-whisper + av
+uv pip install wheels/vosk*.whl    # Vosk is a local wheel, not on PyPI for 3.13
+```
+
+Do **not** upgrade PyAV to 19.x: `av.open(metadata_errors=...)` was removed and
+faster-whisper 1.2.1 fails with `open() got an unexpected keyword argument
+'metadata_errors'`. The `voice` extra pins `av>=18,<19` for this reason.
 
 ## 3-clap wake tuning
 
@@ -121,7 +137,8 @@ It never launches anything on its own.
 |---|---|
 | `No mic signal (peak N)` | mic muted, or too far — check Windows input device |
 | `Could not open the microphone` | another app holds the mic; close it |
-| `No 'ta' STT model` | expected — Vosk has no Tamil model |
-| `Vosk is not installed` | `uv pip install --no-index --find-links wheels vosk` (wheel is in `JARVIS/wheels/`) |
+| `No 'ta' STT model` | Tamil uses Whisper, not Vosk — set `voice.stt.engine: auto` |
+| `Vosk is not installed` | `uv pip install wheels/vosk-0.3.45-py3-none-win_amd64.whl` (wheel is in `JARVIS/wheels/`) |
+| `metadata_errors` error | PyAV 19 is too new — `uv pip install "av>=18,<19"` |
 | Clap never triggers | quiet claps — lower `threshold`, or clap louder/closer |
 | Clap triggers randomly | raise `threshold`; check for keyboard/fan transients |

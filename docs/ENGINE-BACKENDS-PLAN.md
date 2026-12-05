@@ -3,7 +3,33 @@
 - Date: 2026-12-03
 - Scope: make `MAYA AI/Engine/backends/{cpu,gpu,npu}` real, selectable inference backends
 - Runtime: local Lemonade server (`http://localhost:13305`), no cloud fallback
-- Status: plan only — no code written yet
+- Status: **implemented** (Phases 0–4) — this file is kept as the design record.
+  Live behaviour is documented in `docs/ENGINE-BACKENDS.md`; current machine
+  state is reported by `maya engine status`.
+
+## 0. Implementation outcome (2026-12-04)
+
+All planned pieces exist and are wired:
+
+- `MAYA AI/Engine/` — `manager.py`, `hardware.py`, `lemonade.py`, `models.py`,
+  `backends/{cpu,gpu,npu}/backend.py`, `README.md`
+- `JARVIS/custom/engine/backend_manager.py` — locator (`MAYA_ENGINE_ROOT`,
+  PyInstaller `_MEIPASS`, project/source root) + manager proxy
+- `custom/engine/bridge.py` — `health()`/`chat()` go through the manager when
+  `engine.backend_control: true`; direct HTTP otherwise
+- CLI — `maya engine status | use <auto|cpu|gpu|npu> | bench`
+- Settings — `engine.hardware`, `engine.backend_control`, `engine.model`,
+  `engine.npu_model`, `engine.health_cache_seconds`
+- Tests — `JARVIS/custom/tests/test_engine.py` (fake CLI/HTTP: selection,
+  missing backend/model, busy, verification, fallback, no auto-download)
+- Lemonade `models_dir`/`extra_models_dir` point at the current project path
+  (old Desktop path fixed in Phase 0)
+
+Today's live status on this laptop (`maya engine status`): requested `auto` →
+selected **gpu**, `Qwen3.5-2B-GGUF`, `ready: true`, backend `b11393`. NPU and
+CPU currently report `installable` (they were installed and probe-verified
+earlier — see `docs/ENGINE-BACKENDS.md`); switch back with
+`lemonade backends install llamacpp:cpu` / `flm:npu` if needed.
 
 ## 1. What exists today
 

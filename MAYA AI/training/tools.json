@@ -1,0 +1,110 @@
+{
+  "open_app": {
+    "type": "function",
+    "function": {
+      "name": "open_app",
+      "description": "Open a desktop application by name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app_name": {
+            "type": "string",
+            "description": "Application name"
+          }
+        },
+        "required": [
+          "app_name"
+        ]
+      }
+    }
+  },
+  "open_website": {
+    "type": "function",
+    "function": {
+      "name": "open_website",
+      "description": "Open a website URL in the default browser.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Full URL to open"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    }
+  },
+  "create_reminder": {
+    "type": "function",
+    "function": {
+      "name": "create_reminder",
+      "description": "Create a reminder at a specific time, optionally repeating.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM 24-hour time"
+          },
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "none",
+              "daily",
+              "weekly",
+              "monthly"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "time"
+        ]
+      }
+    }
+  },
+  "web_search": {
+    "type": "function",
+    "function": {
+      "name": "web_search",
+      "description": "Search the web for a query.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  "set_volume": {
+    "type": "function",
+    "function": {
+      "name": "set_volume",
+      "description": "Set the system volume level from 0 to 100.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "level"
+        ]
+      }
+    }
+  }
+}

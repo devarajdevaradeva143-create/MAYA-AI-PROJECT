@@ -27,7 +27,7 @@ def test_bridge_reads_settings_from_yaml() -> None:
     """Bridge reads host/model/timeouts from settings.yaml — never hardcoded."""
     b = EngineBridge()
     assert b.host == "http://localhost:13305"
-    assert b.model == "Qwen3.5-2B-GGUF"
+    assert b.model == "qwen3.5-4b-FLM"
     assert b.fallback_model == "Qwen3.5-2B-GGUF"
     assert b.timeout == 60
     assert b.temperature == 0.7
