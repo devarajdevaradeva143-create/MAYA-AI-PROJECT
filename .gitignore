@@ -62,7 +62,17 @@ logs*.txt
 MAYA AI/config/backups/
 
 # PIN / security backups (personal) — never commit
-JARVIS/backups/security*
+JARVIS/backups/
+
+# Backup files
+*.bak
+
+# Generated training datasets / eval snapshots (rebuild with build_*.py / evals/run.py)
+MAYA AI/training/data_10k/*.jsonl
+MAYA AI/training/kaggle_upload/maya_dataset/*.jsonl
+MAYA AI/training/maya_16skills_*.jsonl
+evals/last_run.json
+evals/report.md
 
 # Vendored git repo (llama.cpp) — keep submodule-free
 MOBILE APP/app/src/main/cpp/llama.cpp/
