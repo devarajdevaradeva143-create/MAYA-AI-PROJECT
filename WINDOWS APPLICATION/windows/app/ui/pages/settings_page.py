@@ -6,13 +6,17 @@ ruamel round-trip write. The page never edits YAML itself.
 
 from __future__ import annotations
 
+import io
+import json
 import logging
+import socket
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -34,21 +38,19 @@ from app.services import autostart_service
 from app.services.bluetooth_remote_client import reset_bluetooth_client
 from app.services.cloud_service import CloudAdapter
 from app.services.engine_service import EngineAdapter
-from app.services.model_service import ModelService
-from app.services.phone_remote_client import reset_phone_remote_client
 from app.services.p2p_service import get_p2p_service
-import io
-import json
-import socket
-
+from app.services.phone_remote_client import reset_phone_remote_client
 from app.services.server_service import lan_ip, shared_server_service
 from app.services.wan_remote_client import reset_wan_client
 from app.settings_repository import SettingsError, SettingsRepository
 from app.ui.theme import MODES, ThemeManager
-from app.ui.widgets import ModelManager
 from app.ui.workers import ServerStartWorker
 
 logger = logging.getLogger("maya.ui.settings")
+
+# Pairing QR codes are single-use and expire server-side after 2 minutes.
+# The UI hides them at the same point and never keeps an expired QR on screen.
+QR_VISIBLE_SECONDS = 120
 
 
 def _flag(value: Any, default: bool = True) -> bool:
@@ -92,7 +94,6 @@ class SettingsPage(QScrollArea):
 
     # Engine probes run off the UI thread and report back through these.
     _engine_health = Signal(bool, str, str, str)  # ok, model, error, device
-    _engine_progress = Signal(dict)  # one pull chunk
     _engine_fix_done = Signal(bool)  # engine started?
     _engine_switch_done = Signal(bool, str)  # ok, message
     _p2p_helper_done = Signal(bool, str)  # ok, message
@@ -105,7 +106,6 @@ class SettingsPage(QScrollArea):
         server_factory: Callable[[], Any] | None = None,
         cloud: Any | None = None,
         engine: Any | None = None,
-        model_service: ModelService | None = None,
         probe_engine: bool = True,
     ) -> None:
         super().__init__()
@@ -114,12 +114,16 @@ class SettingsPage(QScrollArea):
         self._cloud = cloud or CloudAdapter()
         self._server_factory = server_factory or shared_server_service
         self._engine = engine
-        self._model_service = model_service
         self._probe_engine = probe_engine
         self._engine_health_running = False
         self._server_start_worker: ServerStartWorker | None = None
+        self._server_qr_timer = QTimer(self)
+        self._server_qr_timer.setSingleShot(True)
+        self._server_qr_timer.timeout.connect(self._expire_server_qr)
+        self._p2p_qr_timer = QTimer(self)
+        self._p2p_qr_timer.setSingleShot(True)
+        self._p2p_qr_timer.timeout.connect(self._expire_p2p_qr)
         self._engine_health.connect(self._apply_engine_health)
-        self._engine_progress.connect(self._apply_engine_progress)
         self._engine_fix_done.connect(self._apply_engine_fix_done)
         self._engine_switch_done.connect(self._apply_engine_switch_done)
         self.setWidgetResizable(True)
@@ -276,12 +280,6 @@ class SettingsPage(QScrollArea):
         action_row.setSpacing(8)
         action_row.addStretch(1)
 
-        self._engine_download_btn = QPushButton("Download")
-        self._engine_download_btn.setFixedHeight(32)
-        self._engine_download_btn.clicked.connect(self._on_engine_download)
-        self._engine_download_btn.setVisible(False)
-        action_row.addWidget(self._engine_download_btn)
-
         self._engine_fix_btn = QPushButton("Fix")
         self._engine_fix_btn.setFixedHeight(32)
         self._engine_fix_btn.clicked.connect(self._on_engine_fix)
@@ -289,13 +287,6 @@ class SettingsPage(QScrollArea):
         action_row.addWidget(self._engine_fix_btn)
 
         layout.addLayout(action_row)
-
-        # Model Manager
-        self._model_manager = ModelManager(
-            self._repository, model_service=self._model_service, parent=self
-        )
-        self._model_manager.model_changed.connect(self._on_model_changed)
-        layout.addWidget(self._model_manager)
 
         cloud_row = QHBoxLayout()
         cloud_row.setSpacing(12)
@@ -365,11 +356,6 @@ class SettingsPage(QScrollArea):
         self._sync_switch_hint()
         self.settings_saved.emit({"engine.enabled": bool(checked)})
 
-    def _on_model_changed(self, model_id: str) -> None:
-        """Called when user sets a new default model from ModelManager."""
-        self._refresh_engine_state()
-        self.settings_saved.emit({"engine.model": model_id})
-
     def _on_hardware_changed(self, index: int) -> None:
         """Save the hardware choice and switch the backend off the UI thread."""
         hardware = {0: "auto", 1: "cpu", 2: "gpu", 3: "npu"}.get(index, "auto")
@@ -430,7 +416,6 @@ class SettingsPage(QScrollArea):
         self._model_name_label.setText(f"Model: {model}" if model else "Model: —")
 
         if not enabled:
-            self._engine_download_btn.setVisible(False)
             self._engine_fix_btn.setVisible(False)
             self._backend_label.setText("Backend: —")
             if self._cloud_off():
@@ -481,7 +466,6 @@ class SettingsPage(QScrollArea):
         if not ok:
             self._engine_status.setText("Status: Engine offline")
             self._engine_fix_btn.setVisible(True)
-            self._engine_download_btn.setVisible(False)
             self._backend_label.setText("Backend: Unknown")
             return
 
@@ -494,56 +478,15 @@ class SettingsPage(QScrollArea):
         self._backend_label.setText(f"Backend: {backend}")
 
         if error:
-            self._engine_status.setText("Status: Model not downloaded")
-            self._engine_download_btn.setVisible(True)
+            self._engine_status.setText(
+                "Status: Model not downloaded — install it in Lemonade"
+            )
             self._engine_fix_btn.setVisible(False)
             return
 
         host = str(self._repository.get("engine.host", "") or "localhost")
         self._engine_status.setText(f"Status: Ready · {host}")
-        self._engine_download_btn.setVisible(False)
         self._engine_fix_btn.setVisible(False)
-
-    def _on_engine_download(self) -> None:
-        """Download the configured model in the background."""
-        model = str(self._repository.get("engine.model", "") or "")
-        if not model:
-            return
-        self._engine_download_btn.setEnabled(False)
-        self._engine_download_btn.setText("Downloading...")
-        self._engine_status.setText(f"Status: Downloading {model}...")
-
-        service = self._model_service
-        if service is None:
-            host = str(self._repository.get("engine.host", "http://localhost:13305"))
-            service = ModelService(host=host)
-
-        def worker() -> None:
-            try:
-                for chunk in service.pull(model):
-                    self._engine_progress.emit(chunk)
-            except Exception as exc:  # noqa: BLE001 - shown in the status label
-                self._engine_progress.emit({"status": "error", "message": str(exc)})
-
-        threading.Thread(target=worker, name="maya-model-download", daemon=True).start()
-
-    def _apply_engine_progress(self, chunk: dict[str, Any]) -> None:
-        """Render one download progress chunk (UI thread)."""
-        status = str(chunk.get("status", ""))
-        if status == "downloading":
-            message = str(chunk.get("message", "") or "").strip()
-            if message:
-                self._engine_status.setText(f"Status: {message}")
-        elif status == "completed":
-            self._engine_status.setText("Status: Download complete — checking...")
-            self._engine_download_btn.setEnabled(True)
-            self._engine_download_btn.setText("Download")
-            self._refresh_engine_state()
-        elif status in {"error", "cancelled"}:
-            message = str(chunk.get("message", status) or status)
-            self._engine_status.setText(f"Status: Download failed — {message}")
-            self._engine_download_btn.setEnabled(True)
-            self._engine_download_btn.setText("Download")
 
     def _on_engine_fix(self) -> None:
         """Start the local engine in the background."""
@@ -971,8 +914,11 @@ class SettingsPage(QScrollArea):
             return
         if not checked:
             get_p2p_service().close()
+            self._p2p_qr_timer.stop()
             self._p2p_qr_label.hide()
+            self._p2p_qr_label.clear()
             self._p2p_text.hide()
+            self._p2p_text.clear()
         self._refresh_p2p_state()
 
     def _refresh_p2p_state(self) -> None:
@@ -1010,6 +956,7 @@ class SettingsPage(QScrollArea):
             self._p2p_status.setText(f"Status: {state} ({mode}) — device {status.get('device_id', '')}")
 
     def _on_p2p_offer(self) -> None:
+        self._p2p_qr_timer.stop()
         result = get_p2p_service().create_offer()
         if not result.get("ok"):
             self._p2p_status.setText(f"Status: {result.get('error', result.get('code'))}")
@@ -1028,11 +975,13 @@ class SettingsPage(QScrollArea):
             )
             self._p2p_qr_label.show()
         except Exception as exc:  # noqa: BLE001 - QR is display-only
+            self._p2p_qr_timer.stop()
             self._p2p_qr_label.hide()
             self._p2p_status.setText(f"Status: QR error — {exc}")
         self._p2p_text.setPlainText(payload)
         self._p2p_text.show()
         self._p2p_status.setText("Status: offer ready — share QR/code with phone")
+        self._p2p_qr_timer.start(QR_VISIBLE_SECONDS * 1000)
 
     def _on_p2p_answer(self) -> None:
         text, ok = QInputDialog.getMultiLineText(self, "Maya P2P", "Paste the answer from phone:")
@@ -1159,8 +1108,27 @@ class SettingsPage(QScrollArea):
 
     def _on_p2p_close(self) -> None:
         get_p2p_service().close()
+        self._p2p_qr_timer.stop()
         self._p2p_qr_label.hide()
+        self._p2p_qr_label.clear()
         self._p2p_text.hide()
+        self._p2p_text.clear()
+        self._refresh_p2p_state()
+
+    def _expire_server_qr(self) -> None:
+        """Hide an expired pairing QR. Expiry is silent by design."""
+        self._server_qr_timer.stop()
+        self._server_qr_label.hide()
+        self._server_qr_label.clear()
+        self._server_qr_status.setText("")
+
+    def _expire_p2p_qr(self) -> None:
+        """Hide an expired P2P offer QR and its copyable payload."""
+        self._p2p_qr_timer.stop()
+        self._p2p_qr_label.hide()
+        self._p2p_qr_label.clear()
+        self._p2p_text.hide()
+        self._p2p_text.clear()
         self._refresh_p2p_state()
 
     # -- phone server -------------------------------------------------
@@ -1174,6 +1142,8 @@ class SettingsPage(QScrollArea):
 
     def shutdown(self) -> None:
         """Wait for a pending start before the page is destroyed (QThread safety)."""
+        self._server_qr_timer.stop()
+        self._p2p_qr_timer.stop()
         worker = self._server_start_worker
         if worker is not None and worker.isRunning():
             worker.wait(5000)
@@ -1208,6 +1178,10 @@ class SettingsPage(QScrollArea):
             self._server_stop_btn.setEnabled(False)
             self._server_pin_btn.setEnabled(False)
             self._server_qr_btn.setEnabled(False)
+            self._server_qr_timer.stop()
+            self._server_qr_label.hide()
+            self._server_qr_label.clear()
+            self._server_qr_status.setText("")
 
     def _on_server_auto_toggled(self, checked: bool) -> None:
         """Persist the checkbox immediately (no Start click required)."""
@@ -1302,6 +1276,7 @@ class SettingsPage(QScrollArea):
         self._server = None
         self._server_status.setText("Status: Stopped")
         self._server_pin_label.setText("Pairing PIN: —")
+        self._server_qr_timer.stop()
         self._server_qr_label.hide()
         self._server_qr_label.clear()
         self._server_qr_status.setText("")
@@ -1321,6 +1296,7 @@ class SettingsPage(QScrollArea):
             self._server_pin_label.setText(f"Pairing PIN: error — {exc}")
 
     def _on_server_qr(self) -> None:
+        self._server_qr_timer.stop()
         svc = self._server
         if svc is None or not svc.running:
             self._server_qr_status.setText("Start the phone server first.")
@@ -1343,10 +1319,18 @@ class SettingsPage(QScrollArea):
             )
             self._server_qr_label.show()
             self._server_qr_status.setText(
-                f"Scan this with the Maya phone app (Pairing → Scan QR). "
+                "Scan this with the Maya phone app (Pairing → Scan QR). "
                 "Valid ~2 min, single use."
             )
+            expires_at = svc.pairing.qr_expires_at()
+            ttl = (
+                QR_VISIBLE_SECONDS
+                if expires_at is None
+                else max(0.0, float(expires_at) - time.time())
+            )
+            self._server_qr_timer.start(max(1, int(ttl * 1000)))
         except Exception as exc:  # noqa: BLE001
+            self._server_qr_timer.stop()
             self._server_qr_label.hide()
             self._server_qr_status.setText(f"QR error — {exc}")
 
