@@ -5,13 +5,13 @@ import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -48,6 +48,27 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.min
+
+/** Left and right rails shown when fullscreen keys are expanded. */
+private val FULLSCREEN_LEFT_KEYS = listOf(
+    RemoteSideKey("↑ Up", "up"),
+    RemoteSideKey("Home", "home"),
+    RemoteSideKey("Del", "delete"),
+    RemoteSideKey("Cut", "ctrl+x"),
+    RemoteSideKey("Esc", "esc"),
+    RemoteSideKey("Bksp", "backspace"),
+    RemoteSideKey("Tab", "tab"),
+)
+
+private val FULLSCREEN_RIGHT_KEYS = listOf(
+    RemoteSideKey("↓ Down", "down"),
+    RemoteSideKey("End", "end"),
+    RemoteSideKey("Space", "space"),
+    RemoteSideKey("Undo", "ctrl+z"),
+    RemoteSideKey("Enter", "enter"),
+    RemoteSideKey("Hide keys"),
+    RemoteSideKey("F5", "f5"),
+)
 
 /**
  * Maps a touch inside [boxSize] to normalized image coordinates, accounting for
@@ -223,28 +244,41 @@ fun FullscreenScreenDialog(
                         FilledTonalButton(onClick = onClose) { Text("✕") }
                     }
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                    ) {
-                        if (keysExpanded) {
-                            RemoteKeypad(
-                                onKey = vm::sendKey,
-                                modifier = Modifier
-                                    .background(Color.Black.copy(alpha = 0.65f))
-                                    .padding(6.dp),
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { vm.sendKey("esc") }) { Text("Esc") }
-                            OutlinedButton(onClick = { vm.sendKey("enter") }) { Text("Enter") }
-                            OutlinedButton(onClick = { vm.sendKey("backspace") }) { Text("Bksp") }
-                            OutlinedButton(onClick = { vm.sendKey("tab") }) { Text("Tab") }
-                            TextButton(onClick = { keysExpanded = !keysExpanded }) {
-                                Text(if (keysExpanded) "Hide keys" else "Keys")
+                    if (keysExpanded) {
+                        RemoteSideRail(
+                            entries = FULLSCREEN_LEFT_KEYS,
+                            onKey = vm::sendKey,
+                            onHide = { keysExpanded = false },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .fillMaxHeight()
+                                .fillMaxWidth(0.115f)
+                                .padding(start = 8.dp, top = 64.dp, bottom = 8.dp),
+                        )
+                        RemoteSideRail(
+                            entries = FULLSCREEN_RIGHT_KEYS,
+                            onKey = vm::sendKey,
+                            onHide = { keysExpanded = false },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .fillMaxWidth(0.115f)
+                                .padding(end = 8.dp, top = 64.dp, bottom = 8.dp),
+                        )
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { vm.sendKey("esc") }) { Text("Esc") }
+                                OutlinedButton(onClick = { vm.sendKey("enter") }) { Text("Enter") }
+                                OutlinedButton(onClick = { vm.sendKey("backspace") }) { Text("Bksp") }
+                                OutlinedButton(onClick = { vm.sendKey("tab") }) { Text("Tab") }
+                                TextButton(onClick = { keysExpanded = true }) { Text("Keys") }
                             }
                         }
                     }

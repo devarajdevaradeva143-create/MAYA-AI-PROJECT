@@ -1,11 +1,15 @@
 package com.devaraj.maya.ui.laptop
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.devaraj.maya.ui.theme.MayaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,5 +53,30 @@ class RemoteKeypadTest {
             compose.onNodeWithText(label).performClick()
             assertEquals("label '$label' should send '$key'", key, clicked)
         }
+    }
+
+    @Test
+    fun fullscreenSideRailSendsKeysAndHides() {
+        var clicked: String? = null
+        var hidden = false
+        compose.setContent {
+            MayaTheme(darkTheme = false) {
+                RemoteSideRail(
+                    entries = listOf(
+                        RemoteSideKey("↑ Up", "up"),
+                        RemoteSideKey("Hide keys"),
+                    ),
+                    onKey = { clicked = it },
+                    onHide = { hidden = true },
+                    modifier = Modifier.height(160.dp),
+                )
+            }
+        }
+
+        compose.onNodeWithText("↑ Up").performClick()
+        assertEquals("up", clicked)
+
+        compose.onNodeWithText("Hide keys").performClick()
+        assertTrue(hidden)
     }
 }
