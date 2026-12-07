@@ -1,13 +1,10 @@
 # MAYA Project - Pending List
 
-Updated: 2026-12-05
+Updated: 2026-12-07
 
 ## In Progress
 
-- [ ] 4B LoRA training on Kaggle (`dev2370/maya-4b-lora-train`)
-  - Status: QUEUED for a GPU slot
-  - Config: QLoRA 4-bit, r=16, alpha=32, max_len=1024, 2 epochs, 9.5h time guard
-  - After completion: download the adapter, merge with Qwen3.5-4B, convert to GGUF Q4, test locally
+- (none)
 
 ## Pending - Needs Decisions / Info
 
@@ -47,6 +44,7 @@ Updated: 2026-12-05
   - All-drive disk check, SSD health and network-down alerts, alert cooldown (5 min)
   - Tests: `JARVIS/custom/tests/test_monitor.py`
 - [x] Persona updated: Maya, Deva's classmate and girlfriend (human persona)
-- [x] 10k Tanglish dataset built and validated (`MAYA AI/training/data_10k/`)
-- [x] Dataset uploaded to Kaggle (`dev2370/maya-10k-tanglish`, private)
+- [x] 10k Tanglish dataset built and validated (removed 2026-12-07)
+- [x] Dataset uploaded to Kaggle (removed 2026-12-07)
+- [x] Training pipeline, local data, Kaggle dataset + kernels removed (2026-12-07)
 - [x] Kaggle CLI installed and authenticated (OAuth, user `dev2370`)

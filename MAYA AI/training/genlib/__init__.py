@@ -1,1 +1,0 @@
-"""MAYA dataset generator library."""

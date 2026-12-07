@@ -55,7 +55,7 @@ Task runner from the project root:
 | Memory UX | `maya memory list/show/edit/delete/forget/clear/export/import` (AES-GCM export) |
 | Browser | `maya web open/search/fetch` |
 | Phone remote / P2P | implemented + token auth tests; real-network matrix pending (needs phone) |
-| 4B LoRA training | running on Kaggle (`dev2370/maya-4b-lora-train`) |
+| 4B LoRA training | removed 2026-12-07 (local data, Kaggle dataset + kernels deleted) |
 
 ## Known pending
 
