@@ -24,6 +24,9 @@ Updated: 2026-12-07
 
 ## Done
 
+- [x] MAYA 3.0.0 merged GGUF on NPU: converted to FLM q4nx (474 tensors, 2.562 GiB),
+  registered FLM tag `maya:4b` -> Lemonade `maya-4b-FLM`, `flm check` passes,
+  `settings.yaml` points to it; pendrive read-only.
 - [x] YouTube: `maya youtube open / search / play / pause / seek / close`
   - seek = focus the YouTube window + arrow keys (±5s per press); close asks permission
 - [x] Personal check-in: `maya checkin add / list / summary` (offline JSON)

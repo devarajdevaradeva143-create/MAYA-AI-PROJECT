@@ -40,12 +40,12 @@ engine:
   host: http://localhost:13305
   hardware: npu         # auto | cpu | gpu | npu (Engine backend selector)
   backend_control: true # true = load/verify the selected backend before chat
-  npu_model: qwen3.5-4b-FLM
+  npu_model: maya-4b-FLM
   ctx_size: 8192
   load_timeout: 300     # seconds to load a model
   verify_timeout: 240   # seconds to wait for backend_health=ready
   health_cache_seconds: 30
-  model: qwen3.5-4b-FLM                             # chat model (NPU FastFlowLM) — verified
+  model: maya-4b-FLM                                # chat model (NPU FastFlowLM, merged MAYA 3.0.0 weights)
   # NOTE: must be a chat/LLM model. Embedding models (e.g. nomic-embed-text-v1-GGUF)
   # are rejected by /v1/chat/completions with "does not support chat completion".
   fallback_model: Qwen3.5-2B-GGUF                    # CPU/GPU fallback (same model, other backend)

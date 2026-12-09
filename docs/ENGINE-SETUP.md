@@ -16,17 +16,29 @@ compatible chat completions. FLM models run on the Ryzen AI NPU (50 TOPS).
 
 | Setting | Value | Reason |
 |---|---|---|
-| `engine.model` | `qwen3.5-2b-FLM` | Small, fast, good for casual chat on this laptop |
-| `engine.fallback_model` | `qwen3-it-4b-FLM` | Better quality, used if the primary is unavailable |
+| `engine.model` | `maya-4b-FLM` | MAYA 3.0.0 merged weights, NPU via FLM tag `maya:4b` |
+| `engine.npu_model` | `maya-4b-FLM` | NPU backend selector |
+| `engine.fallback_model` | `Qwen3.5-2B-GGUF` | CPU/GPU fallback (Lemonade llama.cpp) |
 | `engine.host` | `http://localhost:13305` | Lemonade server endpoint |
 | `engine.mode` | `direct` | HTTP straight to Lemonade (default) |
 
-**Why qwen3.5-2b-FLM:** The HP OmniBook 5 (Ryzen AI 5 340) has limited
-VRAM/RAM. The 2B model loads quickly and responds fast enough for
-conversational use. The 4B and 8B models are available as fallbacks if
-higher quality is needed.
+**Why maya-4b-FLM:** the laptop NPU runs the Maya 3.0.0 merged 4B Q4_K model
+(converted to FLM q4nx). It loads in ~40 s and keeps 8k context. The generic
+Qwen models stay in the Lemonade catalog for A/B testing.
 
-**Do not download anything.** Lemonade already serves these FLM models.
+**Do not download anything.** The custom weights are already in
+`C:\Users\devar\.flm\models\Maya-4B-NPU2` and registered in FLM.
+
+## Custom NPU model (`maya:4b`)
+
+- Source: `E:\MAYA-3.0.0\maya-4b-Q4_K_M.gguf` (pendrive, read-only, never modified).
+- Converted with the official `ROCm/FLM_Q4NX_Converter` layout: 474 tensors,
+  2.562 GiB, names/shapes/dtypes match `Qwen3.5-4B-NPU2`.
+- FLM tag: `maya:4b` in `...\flm\npu\model_list.json`; Lemonade id:
+  `maya-4b-FLM` (discovered via `flm list --json` on server start).
+- Verify: `flm check maya:4b` -> all files present and compatible.
+- Registering a new FLM model needs a Lemonade Server restart before the id
+  appears in `GET /v1/models`.
 
 ## Configuration
 
@@ -39,9 +51,10 @@ engine:
   mode: direct          # direct | openjarvis
   type: lemonade        # lemonade backend
   host: http://localhost:13305
-  model: qwen3.5-2b-FLM
-  fallback_model: qwen3-it-4b-FLM
-  timeout: 30           # seconds
+  model: maya-4b-FLM
+  npu_model: maya-4b-FLM
+  fallback_model: Qwen3.5-2B-GGUF
+  timeout: 60           # seconds (NPU cold start is slow)
   temperature: 0.7
   max_tokens: 512
 ```
@@ -62,7 +75,7 @@ message — it never crashes.
 
 - `GET /v1/models` → 200 (lists available FLM models)
 - `GET /api/v1/health` → `{"status":"ok", ...}`
-- `POST /v1/chat/completions` → works with `qwen3.5-2b-FLM`
+- `POST /v1/chat/completions` → works with `maya-4b-FLM` (custom NPU model)
 
 ## Verified CLI
 

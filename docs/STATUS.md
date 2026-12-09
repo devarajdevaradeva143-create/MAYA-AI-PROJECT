@@ -2,6 +2,7 @@
 
 > **Single source of truth for the current state.**
 > Verified: 2026-12-05 on HP OmniBook 5 (Ryzen AI 5 340, Radeon 840M, 13.8 GB RAM)
+> NPU model verified: 2026-12-09 (custom `maya-4b-FLM`, FLM tag `maya:4b`)
 >
 > Historical docs (`HANDOFF.md`, `IMPROVEMENT-PLAN.md`, `ROADMAP.md`, `*-PLAN.md`,
 > test reports) are kept for reference and may be out of date.
@@ -18,6 +19,9 @@ script, no Tamil Unicode, no emoji.
 - Ruff: clean on `JARVIS/custom` + `MAYA INTELLIGENCE`
 - Real-hardware checks: `monitor hardware`, `monitor storage`, `radios status`,
   `cleanup scan` (425.6 MB reclaimable), `checkin`, `focus`, `web fetch`
+- Custom NPU model: `E:\MAYA-3.0.0\maya-4b-Q4_K_M.gguf` (read-only) converted to
+  FLM q4nx, registered as `maya:4b` -> Lemonade `maya-4b-FLM`; `flm check` passes,
+  EngineManager loads it on NPU (ctx 8192), Tanglish replies verified. Pendrive untouched.
 - `JARVIS/OpenJarvis` untouched
 
 ## How to run
@@ -45,7 +49,7 @@ Task runner from the project root:
 
 | Area | Status |
 |---|---|
-| Chat + persona (local engine) | working |
+| Chat + persona (local engine) | working - NPU `maya-4b-FLM` (MAYA 3.0.0 merged weights) |
 | Voice (TTS / STT / clap wake) | working in `JARVIS/.venv` (Tamil TTS + STT) |
 | System monitoring + alerts | CPU / GPU / NPU / RAM / temp / battery / network / SSD, threshold loop with cooldown |
 | Cleanup | `maya cleanup scan/delete` - allowlisted caches, 24h+ files, list + confirm |
