@@ -1,4 +1,4 @@
-"""Left navigation sidebar (logo, 7 sections, local-only footer)."""
+"""Left navigation sidebar (logo, 8 sections, version footer)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from app import __version__
-from app.ui.theme import SIDEBAR_WIDTH
+from app.ui.theme import NEON_CYAN, SIDEBAR_WIDTH
 
 NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("chat", "💬", "Chat"),
@@ -45,9 +45,16 @@ class Sidebar(QFrame):
         layout.setContentsMargins(14, 20, 14, 16)
         layout.setSpacing(4)
 
-        logo = QLabel("Maya")
+        # Two-tone wordmark: "MAYA" white + "AI" neon cyan (inline spans beat
+        # the QLabel#logo QSS colour, verified by offscreen snapshot).
+        logo = QLabel()
         logo.setObjectName("logo")
-        hint = QLabel("local · private · yours")
+        logo.setTextFormat(Qt.TextFormat.RichText)
+        logo.setText(
+            f'<span style="color:#FFFFFF">MAYA</span>'
+            f'<span style="color:{NEON_CYAN}"> AI</span>'
+        )
+        hint = QLabel("Your Intelligent Assistant")
         hint.setObjectName("logoHint")
         layout.addWidget(logo)
         layout.addWidget(hint)
@@ -66,7 +73,7 @@ class Sidebar(QFrame):
 
         layout.addStretch(1)
 
-        footer = QLabel(f"v{__version__} · LAN only")
+        footer = QLabel(f"v{__version__}")
         footer.setObjectName("logoHint")
         footer.setAlignment(Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(footer)

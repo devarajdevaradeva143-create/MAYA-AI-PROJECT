@@ -42,6 +42,11 @@ a = Analysis(
     datas=[
         (INTEL_ROOT, "MAYA INTELLIGENCE"),
         (ENGINE_ROOT, os.path.join("MAYA AI", "Engine")),
+        # UI assets (Voice/Chat background photo + icons).
+        (
+            os.path.join(SPECPATH, "app", "ui", "assets"),
+            os.path.join("app", "ui", "assets"),
+        ),
     ] + vosk_datas + cmudict_datas + uraikal_datas + onnx_datas \
       + faster_whisper_datas + piper_datas + soundfile_datas + scipy_datas \
       + aiortc_datas + av_datas + srtp_datas,

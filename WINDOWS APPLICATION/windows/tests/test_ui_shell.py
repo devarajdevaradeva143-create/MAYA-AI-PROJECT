@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QFrame, QLabel
 
+from app import __version__
 from app.services.chat_service import ChatService
 from app.settings_repository import SettingsError, SettingsRepository
 from app.single_instance import SingleInstance
@@ -70,11 +71,65 @@ def test_sidebar_click_navigates(qtbot, window: MayaMainWindow) -> None:
     assert window.current_page == "monitor"
 
 
+def test_voice_suggestion_opens_chat_prefilled(window: MayaMainWindow) -> None:
+    """A 'Try Saying' chip on Voice opens Chat with the text ready to send."""
+    voice = window.page("voice")
+    assert voice is not None
+
+    voice.suggested_prompt.emit("Open YouTube")
+
+    assert window.current_page == "chat"
+    chat = window.page("chat")
+    assert chat is not None
+    assert chat.composer.toPlainText() == "Open YouTube"
+
+
+def test_empty_voice_suggestion_does_not_navigate(window: MayaMainWindow) -> None:
+    voice = window.page("voice")
+    window.navigate("monitor")
+    assert voice is not None
+
+    voice.suggested_prompt.emit("")
+
+    assert window.current_page == "monitor"
+
+
 def test_status_chip_states(window: MayaMainWindow) -> None:
     window.set_status("Engine offline", "error")
 
     assert window.status_text == "Engine offline"
     assert window.status_state == "error"
+
+
+def test_sidebar_branding_copy(window: MayaMainWindow) -> None:
+    logo = window.sidebar.findChild(QLabel, "logo")
+    assert logo is not None
+    # Two-tone rich-text wordmark: white "MAYA" + cyan "AI".
+    assert logo.textFormat() == Qt.TextFormat.RichText
+    assert "#FFFFFF" in logo.text()
+    assert "MAYA" in logo.text()
+    assert "AI" in logo.text()
+
+    hints = window.sidebar.findChildren(QLabel, "logoHint")
+    assert [label.text() for label in hints] == [
+        "Your Intelligent Assistant",
+        f"v{__version__}",
+    ]
+    assert "LAN only" not in hints[1].text()
+
+
+def test_header_shows_clock_before_status_chip(window: MayaMainWindow) -> None:
+    header = window.findChild(QFrame, "header")
+    clock = window.findChild(QLabel, "clockLabel")
+    status = window.findChild(QLabel, "statusChip")
+    assert header is not None and clock is not None and status is not None
+
+    # Header stays 64px; the clock sits left of the status chip, no overflow.
+    assert header.height() == 64
+    assert clock.x() < status.x()
+    assert clock.width() <= 300
+    assert clock.height() <= 64
+    assert clock.x() + clock.width() <= header.width()
 
 
 def test_theme_switches_live(qtbot) -> None:

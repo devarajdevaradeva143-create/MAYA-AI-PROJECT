@@ -1,6 +1,16 @@
 # Maya Windows App - UI/UX Plan
 
 > Status: proposed (2026-12-05). No code changes yet.
+> **Design direction update (2026-12-11): the neon-glass mockups win.**
+> The Voice and Chat screens plus the shell (sidebar + header) are now built
+> to the blue-neon glassmorphism mockups (`58075.png`, `58032.png`): navy
+> immersive backgrounds, cyan (#00E5FF) glow, glass panels, gradient bubbles.
+> The Monitoring page follows the System Monitor v2.5 screenshot in the same
+> neon-glass family (stat cards, 60-second unified chart, status footer).
+> Tokens and QSS live in `theme.py` (`NEON_*`), reusable widgets in
+> `app/ui/widgets/glass.py`. Everything else in this plan — calm microcopy,
+> honest system state, accessibility, keyboard rules, the P0-P3 roadmap for
+> the remaining pages — still applies.
 > Scope: `WINDOWS APPLICATION/windows` only. Mobile app and voice/model quality are separate.
 > Audit basis: current PySide6 code (`app/ui/`), 31 Windows test files.
 

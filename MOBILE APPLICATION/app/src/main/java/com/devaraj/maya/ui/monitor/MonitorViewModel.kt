@@ -29,14 +29,24 @@ data class PhoneStats(
 
 data class MonitorUiState(
     val laptop: PcStatusDto? = null,
+    val laptopName: String? = null,
     val phone: PhoneStats = PhoneStats(),
     val laptopError: String? = null,
     val polling: Boolean = false,
     val cpuHistory: List<Float> = emptyList(),
     val ramHistory: List<Float> = emptyList(),
+    val storageHistory: List<Float> = emptyList(),
+    val gpuHistory: List<Float> = emptyList(),
+    val netHistory: List<Float> = emptyList(),
     val events: List<String> = emptyList(),
     val eventsConnected: Boolean = false,
 )
+
+private const val POLL_INTERVAL_MS = 2000L
+
+/** Both the 2 s poll and the WS status stream deliver snapshots; keep one
+ * sample per window so the 60 s chart holds ~30 points instead of double. */
+private const val HISTORY_MIN_GAP_NANOS = 1_500_000_000L
 
 class MonitorViewModel(
     private val appContext: Context,
@@ -51,6 +61,7 @@ class MonitorViewModel(
     private var pollJob: Job? = null
     private var eventsJob: Job? = null
     private var messagesJob: Job? = null
+    private var lastHistoryAtNanos = 0L
 
     fun start() {
         refreshPhone()
@@ -62,7 +73,7 @@ class MonitorViewModel(
                 refreshPhone()
                 fetchLaptop()
                 sendDeviceStatus()
-                delay(2000)
+                delay(POLL_INTERVAL_MS)
             }
         }
         eventsJob?.cancel()
@@ -78,16 +89,7 @@ class MonitorViewModel(
         messagesJob = viewModelScope.launch {
             eventsSocket.messages.collect { msg ->
                 when (msg) {
-                    is EventsMessage.Status -> {
-                        _state.update {
-                            it.copy(
-                                laptop = msg.data,
-                                laptopError = null,
-                                cpuHistory = (it.cpuHistory + (msg.data.cpu?.percent?.toFloat() ?: 0f)).takeLast(40),
-                                ramHistory = (it.ramHistory + (msg.data.ram?.percent?.toFloat() ?: 0f)).takeLast(40),
-                            )
-                        }
-                    }
+                    is EventsMessage.Status -> applyLaptop(msg.data)
                     is EventsMessage.Event -> {
                         _state.update { it.copy(events = (listOf(msg.text) + it.events).take(30)) }
                     }
@@ -108,28 +110,55 @@ class MonitorViewModel(
         messagesJob?.cancel()
         messagesJob = null
         eventsSocket.disconnect()
+        lastHistoryAtNanos = 0L
         _state.update { it.copy(polling = false, eventsConnected = false) }
     }
 
     private suspend fun fetchLaptop() {
         val conn = connectionRepository.state.value
         if (conn !is ConnectionState.Connected) {
-            _state.update { it.copy(laptop = null, laptopError = "Laptop not connected") }
+            _state.update {
+                it.copy(laptop = null, laptopName = null, laptopError = "Laptop not connected")
+            }
             return
         }
         try {
             val status = apiClient.api(conn.device.host, conn.device.port).pcStatus()
-            _state.update {
-                it.copy(
-                    laptop = status,
-                    laptopError = null,
-                    cpuHistory = (it.cpuHistory + (status.cpu?.percent?.toFloat() ?: 0f)).takeLast(40),
-                    ramHistory = (it.ramHistory + (status.ram?.percent?.toFloat() ?: 0f)).takeLast(40),
-                )
-            }
+            applyLaptop(status, conn.device.name)
         } catch (e: Exception) {
             _state.update { it.copy(laptopError = e.message ?: "Failed to load laptop status") }
         }
+    }
+
+    /** Apply a fresh laptop snapshot and sample the 60 s chart histories. */
+    private fun applyLaptop(status: PcStatusDto, name: String? = null) {
+        val record = shouldRecordHistory()
+        _state.update { current ->
+            val next = current.copy(
+                laptop = status,
+                laptopError = null,
+                laptopName = name ?: current.laptopName,
+            )
+            if (!record) {
+                next
+            } else {
+                next.copy(
+                    cpuHistory = appendSample(current.cpuHistory, status.cpu?.percent?.toFloat()),
+                    ramHistory = appendSample(current.ramHistory, status.ram?.percent?.toFloat()),
+                    storageHistory = appendSample(current.storageHistory, storagePercent(status)),
+                    gpuHistory = appendSample(current.gpuHistory, gpuPercent(status)),
+                    netHistory = appendSample(current.netHistory, netUtilPercent(status)),
+                )
+            }
+        }
+    }
+
+    private fun shouldRecordHistory(nowNanos: Long = System.nanoTime()): Boolean {
+        if (lastHistoryAtNanos != 0L && nowNanos - lastHistoryAtNanos < HISTORY_MIN_GAP_NANOS) {
+            return false
+        }
+        lastHistoryAtNanos = nowNanos
+        return true
     }
 
     private fun refreshPhone() {

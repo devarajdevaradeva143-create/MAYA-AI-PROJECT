@@ -76,6 +76,43 @@ LIGHT = Palette(
 )
 
 
+# ---------------------------------------------------------------------------
+# Neon glass tokens — Voice + Chat screens and the blue-glass shell
+# (mockup design). Only these areas use them; the palettes above stay
+# untouched for the other pages. Widgets must reference these constants,
+# never raw hex values.
+# ---------------------------------------------------------------------------
+
+NEON_CYAN = "#00E5FF"
+NEON_BLUE = "#2979FF"
+NEON_BLUE_DEEP = "#0D47A1"
+NEON_USER_GRADIENT = (
+    "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1E88E5, stop:1 #1565C0)"
+)
+NEON_SIDEBAR_GRADIENT = (
+    "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #071A33, stop:1 #04101F)"
+)
+NEON_TEXT_SOFT = "#CFE7FF"
+NEON_TEXT_DIM = "#9FC6EA"
+NEON_PANEL_BG = "rgba(7, 22, 44, 0.55)"
+NEON_PANEL_BORDER = "rgba(0, 229, 255, 0.30)"
+
+# System Monitor dashboard — per-metric accents sampled from the mockup.
+MONITOR_CPU = "#33C2E4"
+MONITOR_RAM = "#986AD7"
+MONITOR_STORAGE = "#E7A433"
+MONITOR_GPU = "#39A48A"
+MONITOR_NET = "#D0407B"
+MONITOR_CARD_BG = "rgba(15, 26, 48, 0.82)"
+MONITOR_CARD_BORDER = "rgba(255, 255, 255, 0.08)"
+
+
+def neon_rgba(hex_color: str, alpha: float) -> str:
+    """`rgba(r, g, b, a)` from a hex color, for translucent neon chips."""
+    color = QColor(hex_color)
+    return f"rgba({color.red()}, {color.green()}, {color.blue()}, {alpha:.2f})"
+
+
 def system_is_dark() -> bool:
     """Follow the OS colour scheme; default dark when unavailable."""
     hints = QGuiApplication.styleHints()
@@ -109,17 +146,17 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         background-color: {p.background};
     }}
     QFrame#sidebar {{
-        background-color: {p.surface};
-        border-right: 1px solid {p.border};
+        background-color: {NEON_SIDEBAR_GRADIENT};
+        border-right: 1px solid {neon_rgba(NEON_CYAN, 0.18)};
     }}
     QLabel#logo {{
-        color: {p.primary};
+        color: {NEON_CYAN};
         font-size: 21px;
         font-weight: 700;
         letter-spacing: 1px;
     }}
     QLabel#logoHint {{
-        color: {p.text_muted};
+        color: {neon_rgba(NEON_TEXT_DIM, 0.75)};
         font-size: 11px;
     }}
     QPushButton#navButton {{
@@ -128,26 +165,28 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 10px;
         padding: 10px 14px;
         text-align: left;
-        color: {p.text_muted};
+        color: {NEON_TEXT_DIM};
         font-size: {base_font_size}px;
     }}
     QPushButton#navButton:hover {{
-        background-color: {p.surface_high};
-        color: {p.text};
+        background-color: {neon_rgba(NEON_CYAN, 0.10)};
+        color: #FFFFFF;
     }}
     QPushButton#navButton:checked {{
-        background-color: {p.rgba("primary", 0.14)};
-        color: {p.primary};
+        background-color: {neon_rgba(NEON_CYAN, 0.14)};
+        color: {NEON_CYAN};
         font-weight: 600;
+        border-left: 3px solid {NEON_CYAN};
+        padding-left: 17px;
     }}
     QFrame#header {{
-        background-color: {p.background};
-        border-bottom: 1px solid {p.border};
+        background-color: {neon_rgba("#061224", 0.92)};
+        border-bottom: 1px solid {neon_rgba(NEON_CYAN, 0.25)};
     }}
     QLabel#pageTitle {{
         font-size: 22px;
         font-weight: 600;
-        color: {p.text};
+        color: #FFFFFF;
     }}
     QLabel#statusChip {{
         border-radius: 10px;
@@ -360,6 +399,414 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         color: {p.text_muted};
         font-size: 11px;
         font-weight: 600;
+    }}
+    /* ------------------------------------------------------------
+       Neon glass — Voice + Chat screens (mockup design)
+       ------------------------------------------------------------ */
+    QWidget#pageImmersive {{
+        background: transparent;
+    }}
+    QLabel#clockLabel {{
+        color: {NEON_TEXT_SOFT};
+        font-size: 13px;
+        font-weight: 600;
+    }}
+    QLabel#neonBrand {{
+        font-size: 34px;
+        font-weight: 700;
+        color: #FFFFFF;
+    }}
+    QLabel#neonTagline {{
+        font-size: 15px;
+        color: {NEON_TEXT_SOFT};
+    }}
+    QFrame#glassPanel {{
+        background-color: {NEON_PANEL_BG};
+        border: 1px solid {NEON_PANEL_BORDER};
+        border-radius: 18px;
+    }}
+    QLabel#glassCardTitle {{
+        font-size: 16px;
+        font-weight: 600;
+        color: #FFFFFF;
+    }}
+    QLabel#glassCardHint {{
+        font-size: 12px;
+        color: {NEON_TEXT_DIM};
+    }}
+    QPushButton#tryChip {{
+        background-color: {neon_rgba("#0A2342", 0.72)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.25)};
+        border-radius: 12px;
+        padding: 9px 14px;
+        text-align: left;
+        color: #D9EDFF;
+        font-size: 13px;
+    }}
+    QPushButton#tryChip:hover {{
+        background-color: {neon_rgba(NEON_CYAN, 0.14)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.75)};
+        color: #FFFFFF;
+    }}
+    QFrame#micPill {{
+        background-color: {neon_rgba(NEON_BLUE_DEEP, 0.55)};
+        border: 1px solid {NEON_CYAN};
+        border-radius: 22px;
+    }}
+    QLabel#micPillText {{
+        font-size: 15px;
+        font-weight: 600;
+        color: #FFFFFF;
+    }}
+    QLabel#micHint {{
+        font-size: 12px;
+        color: {NEON_TEXT_DIM};
+    }}
+    QFrame#controlBar {{
+        background-color: {neon_rgba("#07162C", 0.60)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.28)};
+        border-radius: 20px;
+    }}
+    QLabel#controlLabel {{
+        font-size: 12px;
+        color: #A9C8E8;
+    }}
+    QLabel#controlValue {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {NEON_CYAN};
+    }}
+    QPushButton#circleIcon {{
+        background-color: {neon_rgba(NEON_CYAN, 0.14)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.55)};
+        border-radius: 22px;
+        color: {NEON_CYAN};
+        font-size: 18px;
+    }}
+    QPushButton#circleIcon:hover {{
+        background-color: {neon_rgba(NEON_CYAN, 0.26)};
+    }}
+    QPushButton#circleIcon:checked {{
+        background-color: {NEON_CYAN};
+        color: #04101F;
+        font-weight: 700;
+    }}
+    QComboBox#neoCombo {{
+        background: transparent;
+        border: none;
+        padding: 0 4px;
+        color: {NEON_CYAN};
+        font-size: 13px;
+        font-weight: 600;
+    }}
+    QComboBox#neoCombo::drop-down {{
+        border: none;
+        width: 20px;
+    }}
+    QComboBox#neoCombo QAbstractItemView {{
+        background-color: #071A33;
+        color: {NEON_TEXT_SOFT};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
+        selection-background-color: {neon_rgba(NEON_CYAN, 0.20)};
+        selection-color: #FFFFFF;
+        outline: none;
+    }}
+    QSlider#neoSlider::groove:horizontal {{
+        height: 6px;
+        background: {neon_rgba(NEON_CYAN, 0.25)};
+        border-radius: 3px;
+    }}
+    QSlider#neoSlider::sub-page:horizontal {{
+        background: {NEON_CYAN};
+        border-radius: 3px;
+    }}
+    QSlider#neoSlider::handle:horizontal {{
+        width: 14px;
+        height: 14px;
+        margin: -4px 0;
+        background: #FFFFFF;
+        border: 2px solid {NEON_CYAN};
+        border-radius: 7px;
+    }}
+    QLabel#voiceTagline {{
+        font-size: 15px;
+        font-weight: 600;
+        color: #FFFFFF;
+    }}
+    QFrame#chatToolbar {{
+        background-color: {NEON_PANEL_BG};
+        border: 1px solid {NEON_PANEL_BORDER};
+        border-radius: 16px;
+    }}
+    QLabel#chatBrand {{
+        font-size: 18px;
+        font-weight: 700;
+        color: #FFFFFF;
+    }}
+    QLabel#neoChip {{
+        background-color: {neon_rgba("#FFFFFF", 0.08)};
+        border: 1px solid {NEON_PANEL_BORDER};
+        border-radius: 11px;
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        color: {NEON_TEXT_SOFT};
+    }}
+    QLabel#neoChip[state="ok"] {{
+        background-color: {neon_rgba("#4ADE80", 0.16)};
+        border: 1px solid {neon_rgba("#4ADE80", 0.45)};
+        color: #4ADE80;
+    }}
+    QLabel#neoChip[state="warn"] {{
+        background-color: {neon_rgba("#FBBF24", 0.16)};
+        border: 1px solid {neon_rgba("#FBBF24", 0.45)};
+        color: #FBBF24;
+    }}
+    QLabel#neoChip[state="error"] {{
+        background-color: {neon_rgba("#F87171", 0.16)};
+        border: 1px solid {neon_rgba("#F87171", 0.45)};
+        color: #F87171;
+    }}
+    QFrame#bubbleUserNeo {{
+        background-color: {NEON_USER_GRADIENT};
+        border: none;
+        border-radius: 16px;
+    }}
+    QFrame#bubbleAssistantNeo {{
+        background-color: {neon_rgba("#071830", 0.62)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
+        border-radius: 16px;
+    }}
+    QLabel#bubbleTime {{
+        font-size: 10px;
+        font-weight: 600;
+        color: {neon_rgba("#D2E8FF", 0.70)};
+    }}
+    QLabel#avatarNeo {{
+        background-color: {neon_rgba(NEON_CYAN, 0.16)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.55)};
+        border-radius: 16px;
+        color: {NEON_CYAN};
+        font-size: 13px;
+        font-weight: 700;
+    }}
+    QFrame#composerBar {{
+        background-color: {neon_rgba("#07162C", 0.62)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
+        border-radius: 24px;
+    }}
+    QPlainTextEdit#composerInput {{
+        background: transparent;
+        border: none;
+        padding: 8px 4px;
+        color: #EAF6FF;
+    }}
+    QPlainTextEdit#composerInput:focus {{
+        border: none;
+    }}
+    QPushButton#composerIcon {{
+        background-color: transparent;
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
+        border-radius: 18px;
+        color: #BFE3FF;
+        font-size: 16px;
+        padding: 6px;
+    }}
+    QPushButton#composerIcon:hover {{
+        background-color: {neon_rgba(NEON_CYAN, 0.16)};
+        color: #FFFFFF;
+    }}
+    QPushButton#composerIcon:disabled {{
+        color: {neon_rgba("#BFE3FF", 0.35)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.15)};
+        background: transparent;
+    }}
+    QPushButton#sendButton {{
+        background-color: {NEON_USER_GRADIENT};
+        border: none;
+        border-radius: 22px;
+        color: #FFFFFF;
+        font-size: 18px;
+        font-weight: 700;
+    }}
+    QPushButton#sendButton:hover {{
+        background-color: {NEON_BLUE};
+    }}
+    QPushButton#sendButton[state="stop"] {{
+        background-color: {neon_rgba("#E53935", 0.92)};
+    }}
+    QPushButton#sendButton:disabled {{
+        background-color: {neon_rgba(NEON_BLUE, 0.35)};
+        color: {neon_rgba("#FFFFFF", 0.50)};
+    }}
+    QComboBox#pillCombo {{
+        background-color: {NEON_PANEL_BG};
+        border: 1px solid {NEON_PANEL_BORDER};
+        border-radius: 14px;
+        padding: 6px 12px;
+        color: {NEON_TEXT_SOFT};
+        font-size: 13px;
+    }}
+    QComboBox#pillCombo:hover {{
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.65)};
+    }}
+    QComboBox#pillCombo::drop-down {{
+        border: none;
+        width: 22px;
+    }}
+    QComboBox#pillCombo QAbstractItemView {{
+        background-color: #071A33;
+        color: {NEON_TEXT_SOFT};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
+        selection-background-color: {neon_rgba(NEON_CYAN, 0.20)};
+        selection-color: #FFFFFF;
+        outline: none;
+    }}
+    QPushButton#ghostNeo {{
+        background: transparent;
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
+        border-radius: 12px;
+        color: #BFE3FF;
+        padding: 7px 14px;
+        font-size: 13px;
+    }}
+    QPushButton#ghostNeo:hover {{
+        background-color: {neon_rgba(NEON_CYAN, 0.14)};
+        color: #FFFFFF;
+    }}
+    /* ------------------------------------------------------------
+       System Monitor dashboard (Monitoring page, mockup design)
+       ------------------------------------------------------------ */
+    QLabel#monitorTitle {{
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: 1.5px;
+        color: #FFFFFF;
+    }}
+    QLabel#monitorHost {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {NEON_TEXT_DIM};
+    }}
+    QFrame#monitorBand {{
+        background-color: {neon_rgba("#0E1A30", 0.78)};
+        border: 1px solid {MONITOR_CARD_BORDER};
+        border-radius: 12px;
+    }}
+    QLabel#monitorBandText {{
+        font-size: 12px;
+        font-weight: 600;
+        color: {NEON_TEXT_SOFT};
+    }}
+    QFrame#monitorCard {{
+        background-color: {MONITOR_CARD_BG};
+        border: 1px solid {MONITOR_CARD_BORDER};
+        border-radius: 16px;
+    }}
+    QFrame#monitorCard[accent="cpu"] {{
+        border: 1px solid {neon_rgba(MONITOR_CPU, 0.32)};
+    }}
+    QFrame#monitorCard[accent="ram"] {{
+        border: 1px solid {neon_rgba(MONITOR_RAM, 0.32)};
+    }}
+    QFrame#monitorCard[accent="storage"] {{
+        border: 1px solid {neon_rgba(MONITOR_STORAGE, 0.32)};
+    }}
+    QFrame#monitorCard[accent="gpu"] {{
+        border: 1px solid {neon_rgba(MONITOR_GPU, 0.34)};
+    }}
+    QFrame#monitorCard[accent="net"] {{
+        border: 1px solid {neon_rgba(MONITOR_NET, 0.32)};
+    }}
+    QLabel#monitorCardDot {{
+        font-size: 13px;
+        color: {NEON_TEXT_DIM};
+    }}
+    QLabel#monitorCardDot[accent="cpu"] {{
+        color: {MONITOR_CPU};
+    }}
+    QLabel#monitorCardDot[accent="ram"] {{
+        color: {MONITOR_RAM};
+    }}
+    QLabel#monitorCardDot[accent="storage"] {{
+        color: {MONITOR_STORAGE};
+    }}
+    QLabel#monitorCardDot[accent="gpu"] {{
+        color: {MONITOR_GPU};
+    }}
+    QLabel#monitorCardDot[accent="net"] {{
+        color: {MONITOR_NET};
+    }}
+    QLabel#monitorCardTitle {{
+        font-size: 10px;
+        font-weight: 600;
+        color: {NEON_TEXT_SOFT};
+    }}
+    QLabel#monitorCardValue {{
+        font-size: 26px;
+        font-weight: 700;
+        color: #FFFFFF;
+    }}
+    QLabel#monitorCardValue[accent="cpu"] {{
+        color: {MONITOR_CPU};
+    }}
+    QLabel#monitorCardValue[accent="ram"] {{
+        color: {MONITOR_RAM};
+    }}
+    QLabel#monitorCardValue[accent="storage"] {{
+        color: {MONITOR_STORAGE};
+    }}
+    QLabel#monitorCardValue[accent="gpu"] {{
+        color: {MONITOR_GPU};
+    }}
+    QLabel#monitorCardValue[accent="net"] {{
+        color: {MONITOR_NET};
+    }}
+    QLabel#monitorCardDetail {{
+        font-size: 11px;
+        color: {NEON_TEXT_DIM};
+    }}
+    QFrame#monitorChartPanel {{
+        background-color: {MONITOR_CARD_BG};
+        border: 1px solid {MONITOR_CARD_BORDER};
+        border-radius: 16px;
+    }}
+    QLabel#monitorChartTitle {{
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: #E8F1FF;
+    }}
+    QFrame#monitorFooter {{
+        background-color: {neon_rgba("#0A1426", 0.78)};
+        border: 1px solid {MONITOR_CARD_BORDER};
+        border-radius: 12px;
+    }}
+    QLabel#monitorFooterText {{
+        font-size: 11px;
+        font-weight: 600;
+        color: {NEON_TEXT_DIM};
+    }}
+    QScrollArea#monitorScroll,
+    QScrollArea#monitorScroll > QWidget > QWidget {{
+        background: transparent;
+        border: none;
+    }}
+    QScrollArea#monitorScroll QScrollBar:vertical {{
+        background: transparent;
+        width: 8px;
+        margin: 2px;
+    }}
+    QScrollArea#monitorScroll QScrollBar::handle:vertical {{
+        background: {neon_rgba(NEON_CYAN, 0.35)};
+        border-radius: 4px;
+        min-height: 32px;
+    }}
+    QScrollArea#monitorScroll QScrollBar::handle:vertical:hover {{
+        background: {neon_rgba(NEON_CYAN, 0.65)};
+    }}
+    QLabel#monitorCardValue[compact="true"] {{
+        font-size: 20px;
     }}
     QToolTip {{
         background-color: {p.surface_high};

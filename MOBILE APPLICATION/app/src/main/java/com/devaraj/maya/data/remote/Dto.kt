@@ -163,6 +163,14 @@ data class PcStatusTemps(@SerialName("cpu_c") val cpuC: Double? = null)
 data class PcStatusDisk(val mount: String? = null, @SerialName("total_gb") val totalGb: Double? = null, @SerialName("used_gb") val usedGb: Double? = null, val percent: Double? = null)
 
 @Serializable
+data class PcStatusNetwork(
+    val adapter: String? = null,
+    @SerialName("down_mbps") val downMbps: Double? = null,
+    @SerialName("up_mbps") val upMbps: Double? = null,
+    @SerialName("link_mbps") val linkMbps: Double? = null,
+)
+
+@Serializable
 data class PcStatusDto(
     val ts: Long? = null,
     val cpu: PcStatusCpu? = null,
@@ -172,6 +180,7 @@ data class PcStatusDto(
     val battery: PcStatusBattery? = null,
     val temps: PcStatusTemps? = null,
     val disks: List<PcStatusDisk> = emptyList(),
+    val network: PcStatusNetwork? = null,
     @SerialName("uptime_s") val uptimeS: Long? = null,
 )
 

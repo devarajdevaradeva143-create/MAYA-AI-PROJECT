@@ -38,6 +38,7 @@ from app.ui.pages.voice_page import VoicePage
 from app.ui.sidebar import NAV_ITEMS, Sidebar
 from app.ui.theme import DEFAULT_MODE, HEADER_HEIGHT, ThemeManager
 from app.ui.widgets.empty_state import PlaceholderPage
+from app.ui.widgets.glass import ClockLabel
 
 MIN_WIDTH = 980
 MIN_HEIGHT = 640
@@ -209,6 +210,11 @@ class MayaMainWindow(QMainWindow):
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._status_label.setFixedHeight(28)
 
+        # Live clock sits left of the status chip (header stays 64px tall).
+        self._clock_label = ClockLabel()
+        self._clock_label.setFixedWidth(300)
+        self._clock_label.setMaximumHeight(28)
+
         gear = QPushButton("⚙")
         gear.setObjectName("iconButton")
         gear.setToolTip("Settings")
@@ -218,6 +224,7 @@ class MayaMainWindow(QMainWindow):
 
         layout.addWidget(self._title_label)
         layout.addStretch(1)
+        layout.addWidget(self._clock_label)
         layout.addWidget(self._status_label)
         layout.addWidget(gear)
         return header
@@ -245,6 +252,7 @@ class MayaMainWindow(QMainWindow):
                 chat=self._chat,
                 repository=self._repository,
             )
+            page.suggested_prompt.connect(self._on_suggested_prompt)
         elif key == "pc":
             page = PCPage(control=self._control)
         elif key == "monitor":
@@ -300,6 +308,16 @@ class MayaMainWindow(QMainWindow):
         self.sidebar.button(key).setChecked(True)
         self._title_label.setText(self._titles.get(key, ""))
         self.page_changed.emit(key)
+
+    def _on_suggested_prompt(self, text: str) -> None:
+        """Voice 'Try Saying' chip → open Chat with the text ready to send."""
+        if not text:
+            return
+        self.navigate("chat")
+        chat = self.page("chat")
+        prefill = getattr(chat, "prefill", None)
+        if callable(prefill):
+            prefill(text)
 
     def page(self, key: str) -> QWidget | None:
         """Widget registered for a nav key (tests / controller wiring)."""

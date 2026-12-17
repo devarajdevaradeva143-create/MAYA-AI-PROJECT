@@ -2,6 +2,45 @@
 
 Local-first PySide6 desktop app in `WINDOWS APPLICATION\windows\`.
 
+## UI — neon glass (Voice + Chat + Monitoring)
+
+The Voice and Chat screens and the shell follow the blue-neon glass mockups
+(`58075.png`, `58032.png` at the repo root); the Monitoring page follows the
+System Monitor v2.5 screenshot (`Downloads\image_912d0e51.jpg`) in the same
+neon-glass family:
+
+- **Shell**: navy-gradient sidebar with two-tone `MAYA AI` wordmark, cyan
+  active pill, version-only footer; header carries a live clock, honest
+  status chip and the settings gear.
+- **Voice page**: immersive background, animated waveform + glowing mic orb,
+  "Try Saying" suggestion chips (route into chat via `suggested_prompt` →
+  `ChatPage.prefill`), bottom control bar (Voice / Language / Volume / Mode)
+  wired to real settings, collapsible "Voice setup" drawer keeps the
+  transcript, wake and TTS controls.
+- **Chat page**: glass toolbar (orb badge + brand + honest Online/Offline
+  chip + persona pill), blue-gradient user bubbles with initial avatar,
+  glass assistant bubbles with crystal-orb avatar and timestamps, pill
+  composer with mic/image buttons and a circular send→stop button.
+- **Monitoring page**: "SYSTEM MONITOR // <host>" header, hardware summary
+  band, five live stat cards (CPU / RAM / Storage / GPU / Network) with
+  per-metric neon accents (`MONITOR_*` tokens), a unified 60-second
+  performance chart with filled series, inline legend chips and a live
+  "Now" marker, and a status footer (health, power, uptime, poll rate, 2 s).
+  Real telemetry only: GPU % comes from the Windows GPU counter, network
+  Mbps is diffed between polls (first poll shows `—`), missing readings show
+  an em dash. Paired phones appear in a panel only when phone stats exist.
+- **Design system**: tokens in `app/ui/theme.py` (`NEON_*`, `MONITOR_*`,
+  `neon_rgba()`) plus the QSS object names (`#glassPanel`, `#tryChip`,
+  `#bubbleUserNeo`, `#composerBar`, `#monitorCard`, `#monitorChartPanel`, …);
+  reusable widgets in `app/ui/widgets/glass.py` (`WaveformWidget`,
+  `MicOrbWidget`, `TrySayingCard`, `BackgroundWidget`, `ClockLabel`,
+  `OrbBadge`, `GlassPanel`); monitor widgets (`StatCard`,
+  `UnifiedChartWidget`, `ElidedLabel`) live in `monitor_page.py`.
+- **Background photo**: drop `bg_maya.png` into `app/ui/assets/` (see its
+  README) and the Voice/Chat/Monitoring pages load it; until then a painted
+  navy gradient with bokeh fallback is used. The assets folder is bundled by
+  `mayaai.spec`.
+
 ## Features
 
 - Chat: streaming, Stop, Retry, persona switch (Maya / English Teacher), history

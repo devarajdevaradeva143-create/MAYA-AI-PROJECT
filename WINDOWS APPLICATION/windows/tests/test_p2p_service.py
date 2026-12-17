@@ -5,9 +5,10 @@ from __future__ import annotations
 import sys
 from types import ModuleType, SimpleNamespace
 
+from custom.tools import p2p
+
 from app.services import p2p_service
 from app.settings_repository import _as_url, writable_keys
-from custom.tools import p2p
 
 
 class _FakeSession:

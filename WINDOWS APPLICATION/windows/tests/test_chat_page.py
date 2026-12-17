@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import getpass
+import re
 import threading
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel, QWidget
 
 from app.services.chat_service import ChatService
 from app.ui.pages.chat_page import ChatPage
+from app.ui.widgets.glass import BackgroundWidget
 from app.ui.widgets.message_bubble import MessageBubble
 from tests.fakes import FakeEngine
 
@@ -351,4 +355,148 @@ def test_history_loads_on_open(qtbot, tmp_path) -> None:
         ("user", "remember me"),
         ("assistant", "stored reply"),
     ]
+
+
+# -- neon glass look --------------------------------------------------
+
+
+def test_prefill_puts_text_without_sending(qtbot, tmp_path, monkeypatch) -> None:
+    page = _page(qtbot, tmp_path)
+    page.composer.setPlainText("old")
+    # Offscreen has no window activation, so record the focus request instead.
+    focused: list[bool] = []
+    monkeypatch.setattr(page.composer, "setFocus", lambda *args: focused.append(True))
+
+    page.prefill("Try this instead")
+
+    assert page.composer.toPlainText() == "Try this instead"
+    assert page.composer.textCursor().position() == len("Try this instead")
+    assert focused, "prefill must focus the composer"
+    assert page.bubbles() == []
+    assert not page.is_generating
+
+
+def test_prefill_replaces_and_moves_cursor_to_end(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path)
+
+    page.prefill("short")
+    page.composer.textCursor().setPosition(0)
+    page.prefill("a much longer prompt")
+
+    cursor = page.composer.textCursor()
+    assert cursor.position() == len("a much longer prompt")
+
+
+def test_bubbles_use_neon_object_names(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path)
+
+    page.composer.setPlainText("hi")
+    page.send()
+    qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
+
+    user = page._rows[0].findChild(MessageBubble)
+    assistant = page._rows[1].findChild(MessageBubble)
+    assert user.objectName() == "bubbleUserNeo"
+    assert assistant.objectName() == "bubbleAssistantNeo"
+
+
+def test_assistant_bubble_has_creation_timestamp(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path)
+
+    page.composer.setPlainText("hi")
+    page.send()
+    qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
+
+    assistant = page._rows[1].findChild(MessageBubble)
+    assert re.fullmatch(r"\d{1,2}:\d{2} [AP]M", assistant.time)
+    time_label = assistant.findChild(QLabel, "bubbleTime")
+    assert time_label is not None and time_label.text() == assistant.time
+
+
+def test_user_bubble_shows_username_avatar(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path)
+
+    page.composer.setPlainText("hi")
+    page.send()
+    qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
+
+    avatar = page._rows[0].findChild(QLabel, "avatarNeo")
+    assert avatar is not None
+    expected = (getpass.getuser().strip()[:1] or "U").upper()
+    assert avatar.text() == expected
+
+
+def test_send_button_morphs_to_stop_while_generating(qtbot, tmp_path) -> None:
+    engine = GatedEngine()
+    page = _page(qtbot, tmp_path, engine)
+
+    assert page.send_button.property("state") != "stop"
+    assert page.send_button.text() == "✈"
+
+    page.composer.setPlainText("hi")
+    page.send()
+    qtbot.waitUntil(lambda: page.is_generating, timeout=2000)
+
+    assert page.send_button.property("state") == "stop"
+    assert page.send_button.text() == "■"
+
+    engine.gate.set()
+    qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
+
+    assert page.send_button.property("state") != "stop"
+    assert page.send_button.text() == "✈"
+
+
+def test_status_chip_is_honest_about_health(qtbot, tmp_path) -> None:
+    engine = FakeEngine()
+    engine.health = lambda: {"ok": True, "models": ["qwen3.5-2b-FLM"]}
+    page = _page(qtbot, tmp_path, engine)
+
+    chip = page.findChild(QLabel, "neoChip")
+    qtbot.waitUntil(lambda: chip.text() == "Online", timeout=5000)
+    assert chip.property("state") == "ok"
+
+    engine.health = lambda: {"ok": False, "error": "Lemonade is not running"}
+    page.refresh_health()
+    qtbot.waitUntil(lambda: chip.text() == "Offline", timeout=5000)
+    assert chip.property("state") == "error"
+    assert "Lemonade is not running" in chip.toolTip()
+
+
+def test_status_chip_offline_when_engine_and_cloud_off(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path, settings=FakeSettings(**{"engine.enabled": False}))
+
+    chip = page.findChild(QLabel, "neoChip")
+    qtbot.waitUntil(lambda: chip.text() == "Offline", timeout=5000)
+    assert chip.property("state") == "error"
+
+
+def test_background_constructs_without_asset_file(qtbot, tmp_path, monkeypatch) -> None:
+    import app.ui.widgets.glass as glass
+
+    monkeypatch.setattr(
+        glass, "asset_path", lambda _name: tmp_path / "definitely-missing.png"
+    )
+
+    bg = BackgroundWidget(None)
+
+    assert not bg.has_photo()  # no photo: the painted navy fallback is used
+    page = _page(qtbot, tmp_path)
+    assert isinstance(page._bg, BackgroundWidget)
+
+
+def test_empty_state_visible_only_without_messages(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path)
+    empty = page.findChild(QWidget, "emptyNeo")
+
+    assert empty is not None and empty.isVisible()
+
+    page.composer.setPlainText("hi")
+    page.send()
+    qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
+
+    assert not empty.isVisible()
+
+    page.new_chat(ask=False)
+    assert empty.isVisible()
 

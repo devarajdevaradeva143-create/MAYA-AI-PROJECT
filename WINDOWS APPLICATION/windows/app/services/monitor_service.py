@@ -138,6 +138,12 @@ def _text(value: Any) -> str | None:
 class MonitorAdapter:
     """Builds the contract snapshot from existing local readings."""
 
+    def __init__(self) -> None:
+        # Previous NIC counters, so two consecutive snapshots give a real
+        # network throughput (Mbps). None until the first snapshot.
+        self._net_prev: dict[str, tuple[int, int]] | None = None
+        self._net_ts: float | None = None
+
     def snapshot(self) -> dict[str, Any]:
         cpu = monitor.get_cpu_usage()
         ram = monitor.get_ram_usage()
@@ -160,12 +166,14 @@ class MonitorAdapter:
             },
             "gpu": {
                 "name": _text(gpu.get("name")) or "Unknown GPU",
-                "percent": None,
+                # Real GPU engine load from the Windows counter when exposed;
+                # None otherwise (the UI shows an em dash, never a fake %).
+                "percent": _number(gpu.get("usage_percent")),
             },
             "npu": {
                 "name": _text(npu.get("model")) or "Unknown NPU",
                 "tops": _number(npu.get("tops")),
-                "percent": None,
+                "percent": _number(npu.get("usage_percent")),
             },
             "battery": {
                 "percent": _number(battery.get("percentage")),
@@ -182,6 +190,7 @@ class MonitorAdapter:
             "temps": {"cpu_c": self._cpu_temp_c(temperature)},
             "disks": self._disks(),
             "uptime_s": self._uptime(),
+            "network": self._network(),
         }
 
         # Include paired phone stats if available
@@ -190,6 +199,82 @@ class MonitorAdapter:
             snapshot["phone_devices"] = phone_stats
 
         return snapshot
+
+    def _network(self) -> dict[str, Any]:
+        """Throughput between the last two snapshots (Mbps) + active adapter.
+
+        `down_mbps` / `up_mbps` stay None on the very first snapshot (there is
+        no previous reading to diff against) — the card shows an em dash until
+        the next poll two seconds later.
+        """
+        result: dict[str, Any] = {
+            "adapter": None,
+            "down_mbps": None,
+            "up_mbps": None,
+            "link_mbps": None,
+        }
+        try:
+            counters = psutil.net_io_counters(pernic=True)
+        except Exception:  # noqa: BLE001 - telemetry is best effort
+            return result
+
+        now = time.monotonic()
+        current = {
+            str(name): (int(counter.bytes_recv), int(counter.bytes_sent))
+            for name, counter in counters.items()
+            if "loopback" not in str(name).casefold()
+        }
+        previous, previous_ts = self._net_prev, self._net_ts
+        self._net_prev, self._net_ts = current, now
+
+        try:
+            iface_stats = psutil.net_if_stats()
+        except Exception:  # noqa: BLE001 - telemetry is best effort
+            iface_stats = {}
+
+        def _speed(name: str) -> int | None:
+            stat = iface_stats.get(name) if hasattr(iface_stats, "get") else None
+            speed = getattr(stat, "speed", 0) or 0
+            return int(speed) if speed > 0 else None
+
+        def _is_up(name: str) -> bool:
+            stat = iface_stats.get(name) if hasattr(iface_stats, "get") else None
+            return bool(getattr(stat, "isup", False))
+
+        if previous is None or previous_ts is None or now - previous_ts <= 0:
+            # First reading: name the likely adapter, but no rate yet.
+            for name in current:
+                if _is_up(name):
+                    result["adapter"] = name
+                    result["link_mbps"] = _speed(name)
+                    break
+            return result
+
+        dt = now - previous_ts
+        down_bytes = 0
+        up_bytes = 0
+        busiest: str | None = None
+        busiest_delta = -1
+        for name, (recv, sent) in current.items():
+            old = previous.get(name)
+            if old is None:
+                continue
+            d_recv = max(0, recv - old[0])
+            d_sent = max(0, sent - old[1])
+            down_bytes += d_recv
+            up_bytes += d_sent
+            if d_recv + d_sent > busiest_delta:
+                busiest_delta = d_recv + d_sent
+                busiest = name
+        if busiest is None or busiest_delta == 0:
+            busiest = next((name for name in current if _is_up(name)), busiest)
+
+        result["down_mbps"] = round(down_bytes * 8.0 / dt / 1_000_000.0, 2)
+        result["up_mbps"] = round(up_bytes * 8.0 / dt / 1_000_000.0, 2)
+        if busiest:
+            result["adapter"] = busiest
+            result["link_mbps"] = _speed(busiest)
+        return result
 
     @staticmethod
     def _cpu_temp_c(fallback: dict[str, Any]) -> float | None:

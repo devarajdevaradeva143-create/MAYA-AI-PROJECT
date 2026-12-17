@@ -199,7 +199,7 @@ voice:
 
 # cloud — Gemini. SEPARATE command only: maya-cloud. Offline memory is never sent.
 cloud:
-  enabled: true             # false = maya-cloud refuses to send anything
+  enabled: false            # false = maya-cloud refuses to send anything
   provider: gemini
   model: gemini-3.5-flash-lite
   endpoint: https://generativelanguage.googleapis.com/v1beta

@@ -10,8 +10,9 @@ import asyncio
 import base64
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from custom.config import load_settings
 from custom.tools.p2p import (

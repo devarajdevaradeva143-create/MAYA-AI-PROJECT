@@ -471,11 +471,20 @@ Silence → `{ "text": "", "lang": "en-in" }` (error illa).
   "disks": [
     { "mount": "C:\\", "total_gb": 476.0, "used_gb": 210.0, "percent": 44.1 }
   ],
+  "network": {
+    "adapter": "Wi-Fi",
+    "down_mbps": 1.2,
+    "up_mbps": 0.1,
+    "link_mbps": 114
+  },
   "uptime_s": 12345
 }
 ```
 
-Unknown value = `null`. Client "—" kaattum.
+Unknown value = `null`. Client "—" kaattum. `network` is additive:
+`down_mbps` / `up_mbps` are `null` on the very first snapshot (no previous
+NIC counters to diff against) and `link_mbps` is the adapter's link speed
+(used to plot NET utilization on a 0–100% chart). Older clients ignore it.
 
 ### 9.2 `POST /pc/command`
 

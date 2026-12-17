@@ -102,7 +102,7 @@ def _spin_timer(interval: int = 20) -> tuple[QTimer, list[float]]:
 def test_first_paint_is_synchronous(monitor_page: MonitorPage, monitor: _FakeMonitor) -> None:
     assert monitor.calls == 1, "the page must paint once before the event loop runs"
     assert "42.0%" in monitor_page._cards["CPU"]._value.text()
-    assert "C:" in monitor_page._disk_view.toPlainText()
+    assert "C:" in monitor_page._cards["STORAGE"]._title.full_text()
 
 
 def test_public_refresh_stays_synchronous(monitor_page: MonitorPage, monitor: _FakeMonitor) -> None:

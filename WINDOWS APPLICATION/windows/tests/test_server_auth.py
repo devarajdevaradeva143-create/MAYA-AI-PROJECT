@@ -294,7 +294,7 @@ def test_missing_screen_scope_blocks_remote_start(tmp_path) -> None:
 
 def test_revoke_clears_active_remote_session(tmp_path) -> None:
     harness = make_harness(tmp_path)
-    token = pair_device(harness)
+    pair_device(harness)  # side effect: device is paired
     session_token, _ = harness.app.state.remote.create(DEVICE_ID)
     assert harness.app.state.remote.status(session_token, DEVICE_ID) is not None
 

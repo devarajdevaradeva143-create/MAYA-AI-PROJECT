@@ -1,4 +1,20 @@
-"""Voice page — push-to-talk, TTS, wake words, orb, and transcript log (Phase 4)."""
+"""Voice page — immersive neon home: orb, waveform, controls, setup drawer.
+
+Layout follows the 58075.png mockup: full-bleed background, centred hero
+(waveform + floating mic orb + status pill), the "Try Saying" card on the
+right, a bottom control bar (Voice / Language / Volume / Mode), the
+"Just Speak..." tagline, and a hidden "Voice setup" drawer that keeps the
+secondary controls (TTS engine, TTS test, wake status, transcript log)
+reachable without cluttering the hero.
+
+Control honesty:
+- Voice  → gates push-to-talk STT (session state; Off = the orb will not
+           record and says so in the transcript).
+- Mode   → real `wake.enabled` setting: Natural starts the wake adapter's
+           name-wake loop, Manual stops it (persisted for next launch).
+- Volume → real `voice.tts.volume` setting (settings repository), shown live.
+- Language / TTS engine → existing STT language + TTS engine handlers.
+"""
 
 from __future__ import annotations
 
@@ -6,14 +22,18 @@ import threading
 from collections import deque
 from typing import Any
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -22,6 +42,14 @@ from app.services.chat_service import ChatService
 from app.services.voice_service import VoiceAdapter, VoiceError
 from app.services.wake_service import WakeAdapter
 from app.settings_repository import SettingsRepository
+from app.ui.theme import NEON_CYAN, neon_rgba
+from app.ui.widgets.glass import (
+    BackgroundWidget,
+    GlassPanel,
+    MicOrbWidget,
+    TrySayingCard,
+    WaveformWidget,
+)
 
 _ENGINE_LABELS = (
     ("Auto (best)", "auto"),
@@ -30,11 +58,38 @@ _ENGINE_LABELS = (
     ("Windows SAPI", "sapi"),
 )
 
+# Small waveform glyph (brand line, mic pill, footer, Voice icon).
+_WAVE_GLYPH = "▁▃▅▇"
+
+_CIRCLE_SIZE = QSize(44, 44)
+
+
+class _CircleIconButton(QPushButton):
+    """44x44 circle icon button (Voice / Language / Volume / Mode).
+
+    Qt 6.8's first layout pass sizes a widget from its ``sizeHint``, which
+    for a glyph-only button is ~44x26 — that shrinks the fixed 44x44 box
+    and defeats the QSS ``border-radius`` (square icons in the control
+    bar).  Reporting the fixed size from ``sizeHint`` keeps the button a
+    perfect circle through show, resize and shrink.
+    """
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setFixedSize(_CIRCLE_SIZE)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt signature
+        return _CIRCLE_SIZE
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt signature
+        return _CIRCLE_SIZE
+
 
 class VoicePage(QWidget):
-    """Maya voice UI: orb, PTT, TTS toggle, wake status, last 10 transcripts, language selector."""
+    """Maya voice UI: immersive orb home, controls, wake status and transcript."""
 
     transcript_added = Signal(str, str)  # role, text
+    suggested_prompt = Signal(str)  # a "Try Saying" chip was picked (plain text)
     _listen_finished = Signal()  # emitted when a PTT listen cycle ends
 
     def __init__(self, voice: VoiceAdapter | None = None, wake: WakeAdapter | None = None,
@@ -48,11 +103,24 @@ class VoicePage(QWidget):
         self._engine = self._read_engine()
         self._listen_cancelled = False
         self._listening = False
+        self._stopping = False
+        self._voice_enabled = True
         self._chat_active = False
+        # Mode reflects the persisted `wake.enabled` setting; the wake
+        # listener itself only starts/stops on an explicit Mode change.
+        self._mode = "natural" if self._read_flag("wake.enabled", True) else "manual"
+        self._initial_volume = max(0, min(100, self._read_int("voice.tts.volume", 100)))
+        self._last_volume = self._initial_volume or 100
         self._listen_finished.connect(self._on_listen_finished)
 
         # Transcript log (last 10 entries, local only)
         self._transcripts: deque[tuple[str, str]] = deque(maxlen=10)
+
+        # Debounced write for the volume slider (drag → one settings write).
+        self._volume_timer = QTimer(self)
+        self._volume_timer.setSingleShot(True)
+        self._volume_timer.setInterval(400)
+        self._volume_timer.timeout.connect(self._commit_volume)
 
         # Wake-status polling timer
         self._wake_timer = QTimer(self)
@@ -69,29 +137,271 @@ class VoicePage(QWidget):
     # -- ui -----------------------------------------------------------
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        self.setObjectName("pageImmersive")
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(0)
 
-        # --- Top control row ---
-        top = QHBoxLayout()
-        top.setContentsMargins(24, 16, 24, 8)
-        top.setSpacing(12)
+        # Full-bleed background behind the floating content.
+        self._bg = BackgroundWidget(self)
+        grid.addWidget(self._bg, 0, 0)
 
-        # Language selector
+        content = QWidget()
+        content.setObjectName("pageImmersive")
+        grid.addWidget(content, 0, 0)  # same cell → stacked on top
+
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(24, 20, 24, 18)
+        layout.setSpacing(10)
+
+        # --- middle: centred hero + right "Try Saying" card ---
+        mid = QHBoxLayout()
+        mid.setSpacing(16)
+        mid.addStretch(1)
+        mid.addLayout(self._build_hero())
+        mid.addStretch(1)
+        mid.addLayout(self._build_suggestions())
+        layout.addLayout(mid, 1)
+
+        # --- bottom control bar ---
+        layout.addWidget(self._build_control_bar())
+
+        # --- footer: drawer toggle + bottom-right tagline ---
+        layout.addLayout(self._build_footer())
+
+        # --- hidden "Voice setup" drawer (floats above the bar when open) ---
+        self._drawer = GlassPanel(self)
+        self._build_drawer()
+        self._drawer.hide()
+
+        # Wire up transcript signals
+        self.transcript_added.connect(self._append_transcript_local)
+
+    def _build_hero(self) -> QVBoxLayout:
+        """Brand line, tagline, waveform+orb hero, mic pill and hint."""
+        hero = QVBoxLayout()
+        hero.setSpacing(6)
+        hero.addStretch(1)
+
+        self._brand = QLabel(
+            f'<span style="color:{NEON_CYAN}">{_WAVE_GLYPH}</span> '
+            f'MAYA <span style="color:{NEON_CYAN}">AI</span>'
+        )
+        self._brand.setObjectName("neonBrand")
+        self._brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._brand.setAccessibleName("MAYA AI")
+        hero.addWidget(self._brand)
+
+        self._tagline = QLabel("Speak naturally · Get instant answers")
+        self._tagline.setObjectName("neonTagline")
+        self._tagline.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hero.addWidget(self._tagline)
+
+        # Waveform with the mic orb floating centred on top of it.
+        hero_box = QWidget()
+        hero_grid = QGridLayout(hero_box)
+        hero_grid.setContentsMargins(0, 0, 0, 0)
+        hero_grid.setSpacing(0)
+        self._waveform = WaveformWidget()
+        self._waveform.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        self._orb = MicOrbWidget(size=176)
+        self._orb.clicked.connect(self._on_orb_clicked)
+        hero_grid.addWidget(self._waveform, 0, 0)
+        hero_grid.addWidget(self._orb, 0, 0, Qt.AlignmentFlag.AlignCenter)
+        hero_box.setMinimumHeight(184)
+        hero.addWidget(hero_box)
+
+        # Mic pill: glyph + live status ("Tap to speak" / "Listening…").
+        self._mic_pill = QFrame()
+        self._mic_pill.setObjectName("micPill")
+        self._mic_pill.setFixedHeight(48)
+        self._mic_pill.setFixedWidth(300)
+        pill_row = QHBoxLayout(self._mic_pill)
+        pill_row.setContentsMargins(24, 0, 24, 0)
+        pill_row.setSpacing(10)
+        pill_row.addStretch(1)
+        self._pill_icon = QLabel(_WAVE_GLYPH)
+        self._pill_icon.setStyleSheet(f"color: {NEON_CYAN}; font-size: 15px;")
+        pill_row.addWidget(self._pill_icon)
+        self._mic_text = QLabel("Tap to speak")
+        self._mic_text.setObjectName("micPillText")
+        pill_row.addWidget(self._mic_text)
+        pill_row.addStretch(1)
+        hero.addWidget(self._mic_pill, 0, Qt.AlignmentFlag.AlignCenter)
+
+        self._mic_hint = QLabel("Tap to stop")
+        self._mic_hint.setObjectName("micHint")
+        self._mic_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._mic_hint.hide()
+        hero.addWidget(self._mic_hint, 0, Qt.AlignmentFlag.AlignCenter)
+
+        hero.addStretch(1)
+        return hero
+
+    def _build_suggestions(self) -> QVBoxLayout:
+        """Right-hand column: the fixed 320px 'Try Saying' card.
+
+        Wrapped in a frameless scroll area so the column can shrink on
+        short windows instead of pushing the footer off the page; with
+        room to spare it shows at its natural height (no scrollbar).
+        """
+        column = QVBoxLayout()
+        column.addStretch(1)
+        self._try_card = TrySayingCard()
+        self._try_card.suggestion_chosen.connect(self.suggested_prompt.emit)
+        card_scroll = QScrollArea()
+        card_scroll.setWidgetResizable(True)
+        card_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        card_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        card_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        card_scroll.setWidget(self._try_card)
+        column.addWidget(card_scroll, 0, Qt.AlignmentFlag.AlignRight)
+        column.addStretch(1)
+        return column
+
+    def _build_control_bar(self) -> QFrame:
+        """Bottom bar: Voice / Language / Volume / Mode with separators."""
+        bar = QFrame()
+        bar.setObjectName("controlBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(20, 12, 20, 12)
+        row.setSpacing(12)
+
+        # 1. Voice — checkable toggle for push-to-talk (STT).
+        voice_group, voice_lay = self._control_group()
+        self._voice_button = self._circle_button(
+            _WAVE_GLYPH, "Turn the microphone (push-to-talk) on or off", "Voice"
+        )
+        self._voice_button.setCheckable(True)
+        self._voice_button.setChecked(True)
+        self._voice_button.clicked.connect(self._on_voice_toggled)
+        voice_lay.addWidget(self._voice_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        voice_lay.addWidget(self._control_label("Voice"), 0, Qt.AlignmentFlag.AlignHCenter)
+        self._voice_value = self._control_value("On")
+        voice_lay.addWidget(self._voice_value, 0, Qt.AlignmentFlag.AlignHCenter)
+        row.addWidget(voice_group, 1)
+        row.addWidget(self._control_separator())
+
+        # 2. Language — the existing STT language combo (adapter wiring kept).
+        lang_group, lang_lay = self._control_group()
+        lang_icon = self._circle_button(
+            "文A", "Choose the language Maya listens in", "Speech language"
+        )
+        lang_icon.clicked.connect(self._show_language_menu)
+        lang_lay.addWidget(lang_icon, 0, Qt.AlignmentFlag.AlignHCenter)
+        lang_lay.addWidget(self._control_label("Language"), 0, Qt.AlignmentFlag.AlignHCenter)
         self._lang_combo = QComboBox()
+        self._lang_combo.setObjectName("neoCombo")
         self._lang_combo.addItem("English", "en")
         self._lang_combo.addItem("Tamil", "ta")
         self._lang_combo.setFixedWidth(140)
-        self._lang_combo.currentIndexChanged.connect(self._on_lang_change)
+        self._lang_combo.setAccessibleName("Speech language")
+        self._lang_combo.setToolTip("Language Maya listens in (offline STT)")
         self._selected_lang = str(self._lang_combo.currentData() or "en")
+        self._lang_combo.currentIndexChanged.connect(self._on_lang_change)
+        lang_lay.addWidget(self._lang_combo, 0, Qt.AlignmentFlag.AlignHCenter)
+        row.addWidget(lang_group, 1)
+        row.addWidget(self._control_separator())
 
-        # Orb button (click-to-toggle listen/clap)
-        self._orb_button = QPushButton("🎤")
-        self._orb_button.setObjectName("orbButton")
-        self._orb_button.setFixedSize(64, 64)
-        self._orb_button.setCheckable(True)
-        self._orb_button.clicked.connect(self._on_orb_toggle)
+        # 3. Volume — speaker icon (mute), live % and the TTS volume slider.
+        volume_group, volume_lay = self._control_group()
+        self._volume_button = self._circle_button(
+            "🔊", "Mute or unmute Maya's voice", "Mute voice output"
+        )
+        self._volume_button.clicked.connect(self._on_volume_icon)
+        volume_lay.addWidget(self._volume_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        volume_lay.addWidget(self._control_label("Volume"), 0, Qt.AlignmentFlag.AlignHCenter)
+        self._volume_value = self._control_value(f"{self._initial_volume}%")
+        volume_lay.addWidget(self._volume_value, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._volume_slider = QSlider(Qt.Orientation.Horizontal)
+        self._volume_slider.setObjectName("neoSlider")
+        self._volume_slider.setRange(0, 100)
+        self._volume_slider.setValue(self._initial_volume)
+        self._volume_slider.setFixedWidth(150)
+        self._volume_slider.setAccessibleName("Text-to-speech volume")
+        self._volume_slider.setToolTip("Maya's speaking volume (saved as voice.tts.volume)")
+        self._volume_slider.valueChanged.connect(self._on_volume_changed)
+        self._volume_slider.sliderReleased.connect(self._commit_volume)
+        volume_lay.addWidget(self._volume_slider, 0, Qt.AlignmentFlag.AlignHCenter)
+        row.addWidget(volume_group, 1)
+        row.addWidget(self._control_separator())
+
+        # 4. Mode — Natural (wake active) vs Manual (tap-the-orb only).
+        mode_group, mode_lay = self._control_group()
+        self._mode_button = self._circle_button(
+            "🎙", "Toggle Natural / Manual listening", "Listening mode"
+        )
+        self._mode_button.setCheckable(True)
+        self._mode_button.setChecked(self._mode == "natural")
+        self._mode_button.clicked.connect(self._on_mode_button_clicked)
+        mode_lay.addWidget(self._mode_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        mode_lay.addWidget(self._control_label("Mode"), 0, Qt.AlignmentFlag.AlignHCenter)
+        self._mode_combo = QComboBox()
+        self._mode_combo.setObjectName("neoCombo")
+        self._mode_combo.addItem("Natural", "natural")
+        self._mode_combo.addItem("Manual", "manual")
+        self._mode_combo.setFixedWidth(140)
+        self._mode_combo.setCurrentIndex(0 if self._mode == "natural" else 1)
+        self._mode_combo.setAccessibleName("Listening mode")
+        self._mode_combo.setToolTip(
+            "Natural: wake word active. Manual: tap the orb only"
+        )
+        self._mode_combo.currentIndexChanged.connect(self._on_mode_change)
+        mode_lay.addWidget(self._mode_combo, 0, Qt.AlignmentFlag.AlignHCenter)
+        row.addWidget(mode_group, 1)
+
+        return bar
+
+    def _build_footer(self) -> QHBoxLayout:
+        """Drawer toggle (left) + 'Just Speak...' tagline (bottom right)."""
+        foot = QHBoxLayout()
+        foot.setContentsMargins(0, 4, 0, 0)
+        foot.setSpacing(8)
+
+        self._setup_button = QPushButton("⚙ Voice setup")
+        self._setup_button.setObjectName("ghostNeo")
+        self._setup_button.setCheckable(True)
+        self._setup_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._setup_button.setAccessibleName("Voice setup")
+        self._setup_button.setToolTip(
+            "Show or hide the TTS engine, wake status and transcript log"
+        )
+        self._setup_button.clicked.connect(self._toggle_drawer)
+        foot.addWidget(self._setup_button)
+
+        foot.addStretch(1)
+
+        tag_row = QHBoxLayout()
+        tag_row.setSpacing(8)
+        tag_glyph = QLabel(_WAVE_GLYPH)
+        tag_glyph.setStyleSheet(f"color: {NEON_CYAN}; font-size: 16px;")
+        tag_row.addWidget(tag_glyph)
+        self._voice_tagline = QLabel("Just Speak...\nI'm Here for You ♥")
+        self._voice_tagline.setObjectName("voiceTagline")
+        self._voice_tagline.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        tag_row.addWidget(self._voice_tagline)
+        foot.addLayout(tag_row)
+        return foot
+
+    def _build_drawer(self) -> None:
+        """Secondary controls: TTS engine + test, wake status, transcripts."""
+        panel = QVBoxLayout(self._drawer)
+        panel.setContentsMargins(16, 14, 16, 14)
+        panel.setSpacing(10)
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        engine_caption = QLabel("TTS engine:")
+        engine_caption.setObjectName("glassCardHint")
+        top.addWidget(engine_caption)
 
         # TTS engine selector (Kuyil / Piper / SAPI)
         self._engine_combo = QComboBox()
@@ -100,85 +410,179 @@ class VoicePage(QWidget):
         index = self._engine_combo.findData(self._engine)
         self._engine_combo.setCurrentIndex(index if index >= 0 else 0)
         self._engine_combo.setFixedWidth(210)
+        self._engine_combo.setAccessibleName("Text-to-speech engine")
+        self._engine_combo.setToolTip("Voice Maya speaks with")
         self._engine_combo.currentIndexChanged.connect(self._on_engine_change)
+        top.addWidget(self._engine_combo)
 
         # TTS test button
         self._tts_button = QPushButton("TTS Test")
         self._tts_button.setFixedSize(96, 32)
+        self._tts_button.setToolTip("Speak a test sentence in the selected language")
+        self._tts_button.setAccessibleName("Test text-to-speech")
         self._tts_button.clicked.connect(self._on_tts_test)
-
-        top.addWidget(QLabel("Language:"))
-        top.addWidget(self._lang_combo)
-        top.addWidget(QLabel("Voice:"))
-        top.addWidget(self._engine_combo)
-        top.addStretch(1)
-        top.addWidget(self._orb_button)
         top.addWidget(self._tts_button)
 
-        layout.addLayout(top)
+        top.addStretch(1)
 
-        # --- Live transcript ---
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setObjectName("chatScroll")
-        container = QWidget()
-        container.setObjectName("pageBody")
-        self._transcript_layout = QVBoxLayout(container)
-        self._transcript_layout.setContentsMargins(24, 8, 24, 8)
-        self._transcript_layout.setSpacing(6)
-        self._transcript_layout.addStretch(1)
-        self._scroll.setWidget(container)
-        layout.addWidget(self._scroll, 1)
-
-        # --- Last 10 transcripts ---
-        left = QVBoxLayout()
-        left.setContentsMargins(24, 0, 12, 0)
-        left.setSpacing(6)
-
-        self._transcript_label = QLabel("Last 10 transcripts")
-        self._transcript_label.setObjectName("emptyHint")
-        left.addWidget(self._transcript_label)
-
-        self._transcript_view = QPlainTextEdit()
-        self._transcript_view.setReadOnly(True)
-        self._transcript_view.setMaximumHeight(120)
-        self._transcript_view.setPlainText("")
-        left.addWidget(self._transcript_view)
-
-        # Wake status chip
+        # Wake status chip (polled from the wake adapter).
         self._wake_label = QLabel("Wake: clap enabled, name pending")
         self._wake_label.setObjectName("statusChip")
         self._wake_label.setFixedHeight(24)
-        left.addWidget(self._wake_label)
+        top.addWidget(self._wake_label)
+        panel.addLayout(top)
 
-        left.addStretch(1)
-        layout.addLayout(left, 0)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(10)
+        self._transcript_label = QLabel("Last 10 transcripts")
+        self._transcript_label.setObjectName("glassCardHint")
+        self._transcript_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
+        bottom.addWidget(self._transcript_label)
 
-        # Wire up transcript signals
-        self.transcript_added.connect(self._append_transcript_local)
+        self._transcript_view = QPlainTextEdit()
+        self._transcript_view.setReadOnly(True)
+        self._transcript_view.setMaximumHeight(96)
+        self._transcript_view.setPlainText("")
+        self._transcript_view.setAccessibleName("Last 10 transcripts")
+        bottom.addWidget(self._transcript_view, 1)
+        panel.addLayout(bottom)
+
+    # -- widget helpers ------------------------------------------------
+
+    @staticmethod
+    def _control_group() -> tuple[QWidget, QVBoxLayout]:
+        group = QWidget()
+        lay = QVBoxLayout(group)
+        lay.setContentsMargins(6, 4, 6, 4)
+        lay.setSpacing(4)
+        return group, lay
+
+    @staticmethod
+    def _control_label(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("controlLabel")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        return label
+
+    @staticmethod
+    def _control_value(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("controlValue")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        return label
+
+    @staticmethod
+    def _circle_button(text: str, tooltip: str, accessible: str) -> QPushButton:
+        button = _CircleIconButton(text)
+        button.setObjectName("circleIcon")
+        button.setStyleSheet("padding: 0px;")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setToolTip(tooltip)
+        button.setAccessibleName(accessible)
+        return button
+
+    @staticmethod
+    def _control_separator() -> QWidget:
+        separator = QWidget()
+        separator.setFixedWidth(1)
+        separator.setFixedHeight(84)
+        separator.setStyleSheet(f"background: {neon_rgba(NEON_CYAN, 0.25)};")
+        return separator
+
+    # -- drawer -------------------------------------------------------
+
+    def _toggle_drawer(self, checked: bool) -> None:
+        if checked:
+            self._setup_button.setText("⚙ Hide setup")
+            self._drawer.show()
+            self._drawer.raise_()
+            self._position_drawer()
+        else:
+            self._setup_button.setText("⚙ Voice setup")
+            self._drawer.hide()
+
+    def _position_drawer(self) -> None:
+        """Float the drawer just above the footer row (it is layout-free)."""
+        drawer = getattr(self, "_drawer", None)
+        if drawer is None or not drawer.isVisible():
+            return
+        if self._setup_button.width() == 0:  # layout not run yet
+            QTimer.singleShot(0, self._position_drawer)
+            return
+        margin = 24
+        gap = 10
+        width = self.width() - 2 * margin
+        if width <= 0:
+            return
+        height = drawer.sizeHint().height()
+        anchor = self._setup_button.mapTo(self, self._setup_button.rect().topLeft())
+        top = anchor.y() - gap - height
+        drawer.setGeometry(margin, max(0, top), width, height)
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
+        super().resizeEvent(event)
+        self._position_drawer()
 
     # -- behaviour ----------------------------------------------------
 
-    def _on_orb_toggle(self, checked: bool) -> None:
-        if checked:
-            if self._listening:
-                # Already recording/transcribing; ignore the extra click.
-                self._orb_button.blockSignals(True)
-                self._orb_button.setChecked(False)
-                self._orb_button.blockSignals(False)
-                self._orb_button.setText("🎤")
-                return
-            # Push-to-talk: record from the mic and transcribe (offline STT).
-            self._listening = True
-            self._listen_cancelled = False
-            self._orb_button.setText("Listening…")
-            threading.Thread(target=self._listen_worker, daemon=True, name="maya-ptt").start()
+    def _on_orb_clicked(self) -> None:
+        if not self._voice_enabled:
+            self.transcript_added.emit(
+                "system", "Voice is off — turn Voice on in the control bar."
+            )
+            return
+        if self._listening:
+            if not self._stopping:
+                self._cancel_listening()
+            # Still winding down: ignore the extra click (as before).
+            return
+        self._start_listening()
+
+    def _start_listening(self) -> None:
+        """Push-to-talk: record from the mic and transcribe (offline STT)."""
+        self._listening = True
+        self._stopping = False
+        self._listen_cancelled = False
+        self._refresh_mic_ui()
+        threading.Thread(target=self._listen_worker, daemon=True, name="maya-ptt").start()
+
+    def _cancel_listening(self) -> None:
+        """Stop the current recording or cancel an active chat stream."""
+        self._listen_cancelled = True
+        self._stopping = True
+        if self._chat_active and self._chat is not None:
+            self._chat.cancel()
+        self._refresh_mic_ui()
+
+    def _on_voice_toggled(self, checked: bool) -> None:
+        """Voice On/Off gates the push-to-talk microphone (STT)."""
+        self._voice_enabled = bool(checked)
+        if not self._voice_enabled and self._listening:
+            self._cancel_listening()
+        self._refresh_mic_ui()
+
+    def _refresh_mic_ui(self) -> None:
+        """Sync pill text, hint, orb glow and waveform with the live state."""
+        listening = self._voice_enabled and self._listening and not self._stopping
+        self._voice_value.setText("On" if self._voice_enabled else "Off")
+        if not self._voice_enabled:
+            text = "Voice off"
+        elif listening:
+            text = "Listening…"
         else:
-            # Stop the current recording or cancel an active chat stream.
-            self._listen_cancelled = True
-            if self._chat_active and self._chat is not None:
-                self._chat.cancel()
-            self._orb_button.setText("🎤")
+            text = "Tap to speak"
+        self._mic_text.setText(text)
+        self._mic_hint.setVisible(listening)
+        self._orb.set_listening(listening)
+        self._waveform.set_active(listening)
+        if not self._voice_enabled:
+            self._orb.setToolTip("Voice is off — turn Voice on in the control bar")
+        elif listening:
+            self._orb.setToolTip("Tap to stop listening")
+        else:
+            self._orb.setToolTip("Tap to start or stop listening")
 
     def _listen_worker(self) -> None:
         lang = getattr(self, "_selected_lang", "en") or "en"
@@ -243,10 +647,8 @@ class VoicePage(QWidget):
 
     def _on_listen_finished(self) -> None:
         self._listening = False
-        self._orb_button.blockSignals(True)
-        self._orb_button.setChecked(False)
-        self._orb_button.blockSignals(False)
-        self._orb_button.setText("🎤")
+        self._stopping = False
+        self._refresh_mic_ui()
 
     def _on_lang_change(self, index: int) -> None:
         lang = str(self._lang_combo.currentData())
@@ -262,6 +664,68 @@ class VoicePage(QWidget):
             note = "English" if lang != "ta" else "Tamil"
         self._wake_label.setText(f"Wake: clap enabled, STT {note}")
 
+    def _show_language_menu(self) -> None:
+        self._lang_combo.showPopup()
+
+    # -- control bar: volume -------------------------------------------
+
+    def _on_volume_changed(self, value: int) -> None:
+        self._volume_value.setText(f"{int(value)}%")
+        self._volume_timer.start()
+
+    def _commit_volume(self) -> None:
+        """Persist `voice.tts.volume` (debounced; also on slider release)."""
+        self._volume_timer.stop()
+        self._write_setting("voice.tts.volume", int(self._volume_slider.value()), "volume")
+
+    def _on_volume_icon(self) -> None:
+        current = int(self._volume_slider.value())
+        if current > 0:
+            self._last_volume = current
+            self._volume_slider.setValue(0)
+        else:
+            self._volume_slider.setValue(self._last_volume or 100)
+
+    # -- control bar: mode ---------------------------------------------
+
+    def _on_mode_change(self, index: int) -> None:
+        mode = str(self._mode_combo.currentData() or "natural")
+        self._mode = mode
+        natural = mode == "natural"
+        self._mode_button.setChecked(natural)
+        self._write_setting("wake.enabled", natural, "listening mode")
+        if natural:
+            self._start_wake()
+        else:
+            self._stop_wake()
+
+    def _on_mode_button_clicked(self, checked: bool) -> None:
+        desired = "natural" if checked else "manual"
+        index = self._mode_combo.findData(desired)
+        if index >= 0 and index != self._mode_combo.currentIndex():
+            self._mode_combo.setCurrentIndex(index)  # runs `_on_mode_change`
+
+    def _start_wake(self) -> None:
+        start = getattr(self._wake, "start_name_wake", None)
+        if not callable(start):
+            return  # adapter has no live wake control; the setting still persists
+        try:
+            start()
+        except Exception as exc:  # noqa: BLE001 - show, never crash the page
+            self.transcript_added.emit("system", f"Wake listener error: {exc}")
+
+    def _stop_wake(self) -> None:
+        for name in ("stop_name_wake", "stop"):
+            stop = getattr(self._wake, name, None)
+            if not callable(stop):
+                continue
+            try:
+                stop()
+            except Exception:  # noqa: BLE001 - best effort, status chip shows truth
+                pass
+
+    # -- settings ------------------------------------------------------
+
     def _read_engine(self) -> str:
         if self._repository is None:
             return "auto"
@@ -270,6 +734,30 @@ class VoicePage(QWidget):
         except Exception:
             return "auto"
         return value if value in {"auto", "kuyil", "piper", "sapi"} else "auto"
+
+    def _read_flag(self, key: str, default: bool) -> bool:
+        if self._repository is None:
+            return default
+        try:
+            return bool(self._repository.get(key, default))
+        except Exception:
+            return default
+
+    def _read_int(self, key: str, default: int) -> int:
+        if self._repository is None:
+            return default
+        try:
+            return int(self._repository.get(key, default))
+        except Exception:
+            return default
+
+    def _write_setting(self, key: str, value: Any, label: str) -> None:
+        if self._repository is None:
+            return
+        try:
+            self._repository.update({key: value})
+        except Exception as exc:  # noqa: BLE001 - show, never crash the page
+            self.transcript_added.emit("system", f"Could not save {label}: {exc}")
 
     def _on_engine_change(self, index: int) -> None:
         value = str(self._engine_combo.currentData() or "auto")
@@ -324,7 +812,7 @@ class VoicePage(QWidget):
         pass
 
     def _update_ui(self) -> None:
-        """Refresh the wake label from the current status."""
+        """Refresh the wake label and mic state from the current status."""
         try:
             st = self._wake.status()
             clap = "clap on" if st.get("clap") else "clap off"
@@ -332,3 +820,4 @@ class VoicePage(QWidget):
             self._wake_label.setText(f"Wake: {clap}, {name}")
         except Exception:
             pass
+        self._refresh_mic_ui()

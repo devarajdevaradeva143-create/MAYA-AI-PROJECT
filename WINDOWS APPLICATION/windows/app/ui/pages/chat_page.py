@@ -1,26 +1,56 @@
-"""Chat page — streaming replies, persona switch, local history (Phase 3)."""
+"""Chat page — neon glass streaming chat (mockup rebuild).
+
+Immersive look: full-bleed background, glass toolbar (orb + brand + honest
+status chip), gradient/glass bubbles with avatars and timestamps, and a pill
+composer. All behaviour (streaming, stop/retry, personas, history, health,
+cloud consent) is unchanged from the previous build.
+"""
 
 from __future__ import annotations
 
+import getpass
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from app.services.chat_service import MAX_INPUT_CHARS, PERSONA_LABELS, ChatService
+from app.ui.theme import (
+    DARK,
+    NEON_CYAN,
+    NEON_PANEL_BG,
+    NEON_PANEL_BORDER,
+    NEON_TEXT_DIM,
+    NEON_TEXT_SOFT,
+    neon_rgba,
+)
+from app.ui.widgets.glass import BackgroundWidget, OrbBadge
 from app.ui.widgets.message_bubble import MessageBubble
 from app.ui.workers import ChatStreamWorker, HealthWorker
+
+# Suggestion chips on the empty state (prefill the composer, never auto-send).
+SUGGESTIONS: tuple[str, ...] = (
+    "What can you do?",
+    "Explain something simply",
+    "Help me write a message",
+)
+
+AVATAR_SIZE = 32
+ORB_SIZE = 34
 
 
 class ChatPage(QWidget):
@@ -43,41 +73,36 @@ class ChatPage(QWidget):
         self._rows: list[QWidget] = []
         self._loading_combo = False
         self._banner_kind = ""
+        self._user_initial = _user_initial()
 
         self._build_ui()
         self._load_combo()
         self._load_history()
+        self._update_empty_state()
         QTimer.singleShot(0, self.refresh_health)
 
     # -- ui -----------------------------------------------------------
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        self.setObjectName("pageImmersive")
 
-        # top bar
-        top = QHBoxLayout()
-        top.setContentsMargins(24, 16, 24, 8)
-        top.setSpacing(10)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(0)
+        self._bg = BackgroundWidget(self)  # behind…
+        grid.addWidget(self._bg, 0, 0)
 
-        self._persona_combo = QComboBox()
-        self._persona_combo.setFixedWidth(190)
-        self._persona_combo.currentIndexChanged.connect(self._on_persona_index)
+        content = QWidget(self)  # …and the transparent content on top
+        content.setObjectName("pageImmersive")
+        grid.addWidget(content, 0, 0)
 
-        self._model_label = QLabel("")
-        self._model_label.setObjectName("emptyHint")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(24, 20, 24, 18)
+        layout.setSpacing(14)
 
-        self._new_chat_button = QPushButton("New chat")
-        self._new_chat_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._new_chat_button.clicked.connect(lambda: self.new_chat())
+        layout.addWidget(self._build_toolbar())
 
-        top.addWidget(self._persona_combo)
-        top.addWidget(self._model_label, 1)
-        top.addWidget(self._new_chat_button)
-        layout.addLayout(top)
-
-        # banner
+        # banner (engine / cloud consent notices — logic unchanged)
         self._banner = QFrame()
         self._banner.setObjectName("banner")
         self._banner.setProperty("state", "error")
@@ -93,60 +118,189 @@ class ChatPage(QWidget):
 
         banner_layout.addWidget(self._banner_label, 1)
         banner_layout.addWidget(self._banner_retry)
+        self._style_banner()
 
         banner_holder = QVBoxLayout()
-        banner_holder.setContentsMargins(24, 0, 24, 8)
+        banner_holder.setContentsMargins(0, 0, 0, 0)
         banner_holder.addWidget(self._banner)
         layout.addLayout(banner_holder)
         self._banner.hide()
 
-        # transcript
+        layout.addWidget(self._build_transcript())
+        layout.addWidget(self._build_composer())
+
+    def _build_toolbar(self) -> QFrame:
+        """Glass strip: orb + brand + honest status chip … persona/model/new chat."""
+        toolbar = QFrame()
+        toolbar.setObjectName("chatToolbar")
+        bar = QHBoxLayout(toolbar)
+        bar.setContentsMargins(16, 12, 16, 12)
+        bar.setSpacing(12)
+
+        orb = OrbBadge(toolbar, ORB_SIZE)
+
+        brand = QLabel(toolbar)
+        brand.setObjectName("chatBrand")
+        brand.setText(f'MAYA <span style="color: {NEON_CYAN};">AI</span>')
+
+        self._neo_chip = QLabel("…", toolbar)
+        self._neo_chip.setObjectName("neoChip")
+        self._neo_chip.setToolTip("Checking the engine…")
+
+        self._persona_combo = QComboBox(toolbar)
+        self._persona_combo.setObjectName("pillCombo")
+        self._persona_combo.setFixedWidth(190)
+        self._persona_combo.currentIndexChanged.connect(self._on_persona_index)
+
+        self._model_label = QLabel("", toolbar)
+        self._model_label.setObjectName("glassCardHint")
+
+        self._new_chat_button = QPushButton("New chat", toolbar)
+        self._new_chat_button.setObjectName("ghostNeo")
+        self._new_chat_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._new_chat_button.clicked.connect(lambda: self.new_chat())
+
+        bar.addWidget(orb)
+        bar.addWidget(brand)
+        bar.addWidget(self._neo_chip)
+        bar.addStretch(1)
+        bar.addWidget(self._persona_combo)
+        bar.addWidget(self._model_label)
+        bar.addWidget(self._new_chat_button)
+        return toolbar
+
+    def _build_transcript(self) -> QScrollArea:
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setObjectName("chatScroll")
         container = QWidget()
-        container.setObjectName("pageBody")
+        container.setObjectName("pageImmersive")  # transparent: the bg shows through
         self._messages_layout = QVBoxLayout(container)
-        self._messages_layout.setContentsMargins(24, 8, 24, 8)
-        self._messages_layout.setSpacing(10)
+        self._messages_layout.setContentsMargins(4, 6, 4, 6)
+        self._messages_layout.setSpacing(12)
+        self._empty_state = self._build_empty_state()
+        self._messages_layout.addWidget(self._empty_state)
         self._messages_layout.addStretch(1)
         self._scroll.setWidget(container)
-        layout.addWidget(self._scroll, 1)
+        return self._scroll
 
-        # composer
-        composer = QHBoxLayout()
-        composer.setContentsMargins(24, 10, 24, 6)
-        composer.setSpacing(10)
+    def _build_empty_state(self) -> QWidget:
+        """Greeting + keyboard hint + suggestion chips (shown with no messages)."""
+        box = QWidget()
+        box.setObjectName("emptyNeo")
+        vbox = QVBoxLayout(box)
+        vbox.setContentsMargins(0, 48, 0, 0)
+        vbox.setSpacing(10)
+        vbox.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        self._input = QPlainTextEdit()
-        self._input.setPlaceholderText("Type a message…")
-        self._input.setFixedHeight(84)
-        self._input.installEventFilter(self)
+        title = QLabel("Hi, I'm Maya")
+        # Explicit neon colours: the global empty* rules use palette colours
+        # that are unreadable on the dark immersive page in light theme.
+        title.setStyleSheet(
+            f"font-size: 20px; font-weight: 700; color: {NEON_TEXT_SOFT}; background: transparent;"
+        )
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        vbox.addWidget(title)
 
-        self._send_button = QPushButton("Send")
-        self._send_button.setObjectName("primaryButton")
-        self._send_button.setFixedSize(96, 40)
-        self._send_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._send_button.clicked.connect(self.send)
+        tagline = QLabel("Your offline AI — I answer from this laptop when Lemonade is on")
+        tagline.setObjectName("neonTagline")
+        tagline.setStyleSheet("background: transparent;")
+        tagline.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        vbox.addWidget(tagline)
+
+        hint = QLabel("Enter to send · Shift+Enter for a new line · Esc stops a reply")
+        hint.setObjectName("glassCardHint")
+        hint.setStyleSheet("background: transparent;")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        vbox.addWidget(hint)
+
+        chips = QHBoxLayout()
+        chips.setSpacing(10)
+        chips.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        for text in SUGGESTIONS:
+            chip = QPushButton(f"\u201c{text}\u201d")
+            chip.setObjectName("tryChip")
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setAccessibleName(f"Try saying: {text}")
+            chip.clicked.connect(lambda _checked=False, t=text: self.prefill(t))
+            chips.addWidget(chip)
+        vbox.addLayout(chips)
+
+        vbox.addStretch(1)
+        return box
+
+    def _build_composer(self) -> QFrame:
+        """Glass pill: mic · input · image · circular send/stop."""
+        bar = QFrame()
+        bar.setObjectName("composerBar")
+        # Preferred would split the page with the transcript; cap it at its
+        # size hint so the scroll area keeps all the leftover height.
+        bar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(14, 10, 14, 10)
+        row.setSpacing(10)
 
         self._mic_button = QPushButton("🎤")
-        self._mic_button.setFixedSize(44, 40)
+        self._mic_button.setObjectName("composerIcon")
+        self._mic_button.setFixedSize(36, 36)
         self._mic_button.setEnabled(False)
-        self._mic_button.setToolTip("Voice input arrives in Phase 4")
+        self._mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._mic_button.setAccessibleName("Voice input")
+        # Honest: the chat page has no STT input of its own — never a placeholder.
+        self._mic_button.setToolTip("Voice input is off — turn it on in the Voice page")
 
-        composer.addWidget(self._input, 1)
-        composer.addWidget(self._mic_button)
-        composer.addWidget(self._send_button)
-        layout.addLayout(composer)
+        self._input = QPlainTextEdit()
+        self._input.setObjectName("composerInput")
+        self._input.setPlaceholderText("Type a message…")
+        self._input.setFixedHeight(72)
+        self._input.setAccessibleName("Message")
+        self._input.installEventFilter(self)
 
-        hint = QLabel(
-            "Enter to send · Shift+Enter for a new line · Cloud is used only when Lemonade is off"
+        self._image_button = QPushButton("🖼")
+        self._image_button.setObjectName("composerIcon")
+        self._image_button.setFixedSize(36, 36)
+        self._image_button.setEnabled(False)
+        self._image_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._image_button.setAccessibleName("Attach image")
+        self._image_button.setToolTip("Local model reads text only")
+
+        self._send_button = QPushButton("✈")
+        self._send_button.setObjectName("sendButton")
+        self._send_button.setFixedSize(44, 44)
+        self._send_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._send_button.setAccessibleName("Send")
+        self._send_button.setToolTip("Send (Enter)")
+        self._send_button.clicked.connect(self.send)
+
+        row.addWidget(self._mic_button)
+        row.addWidget(self._input, 1)
+        row.addWidget(self._image_button)
+        row.addWidget(self._send_button)
+        return bar
+
+    def _style_banner(self) -> None:
+        """Neon banner colours: the palette rules are unreadable on the
+        always-dark immersive page when the app theme resolves to light."""
+        self._banner.setStyleSheet(
+            f"QFrame#banner {{ background: {neon_rgba(DARK.error, 0.12)};"
+            f" border: 1px solid {neon_rgba(DARK.error, 0.45)}; border-radius: 12px; }}"
+            f'QFrame#banner[state="info"] {{ background: {NEON_PANEL_BG};'
+            f" border: 1px solid {NEON_PANEL_BORDER}; border-radius: 12px; }}"
+            f"QLabel#bannerText {{ color: {DARK.error}; }}"
+            f'QFrame#banner[state="info"] QLabel#bannerText {{ color: {NEON_TEXT_DIM}; }}'
         )
-        hint.setObjectName("emptyHint")
-        hint.setContentsMargins(24, 0, 24, 12)
-        layout.addWidget(hint)
 
     # -- badge / health ----------------------------------------------
+
+    def _set_chip(self, ok: bool, detail: str) -> None:
+        """Honest online/offline chip driven by the same health logic."""
+        self._neo_chip.setText("Online" if ok else "Offline")
+        state = "ok" if ok else "error"
+        if self._neo_chip.property("state") != state:
+            self._neo_chip.setProperty("state", state)
+            self._neo_chip.style().unpolish(self._neo_chip)
+            self._neo_chip.style().polish(self._neo_chip)
+        self._neo_chip.setToolTip(detail)
 
     def refresh_health(self) -> None:
         if not self._chat.engine_enabled:
@@ -154,10 +308,13 @@ class ChatPage(QWidget):
                 self._hide_banner()
             if self._chat.cloud_available:
                 model = self._chat.cloud_model
-                self._model_label.setText(f"Gemini · cloud{f' ({model})' if model else ''}")
+                label = f"Gemini · cloud{f' ({model})' if model else ''}"
+                self._model_label.setText(label)
+                self._set_chip(True, f"Gemini cloud — {label}")
                 self.engine_status.emit("Gemini cloud", "ok")
             else:
                 self._model_label.setText("Lemonade off")
+                self._set_chip(False, "Lemonade is off and Gemini is not ready")
                 self.engine_status.emit("Lemonade off", "warn")
             return
         if self._health_worker is not None and self._health_worker.isRunning():
@@ -182,6 +339,7 @@ class ChatPage(QWidget):
                 self._hide_banner()
             label = model or self._chat.model or "Lemonade"
             self._model_label.setText(label)
+            self._set_chip(True, label)
             self.engine_status.emit("Engine ready", "ok")
         else:
             # Distinguish model-not-downloaded from other engine errors
@@ -193,6 +351,7 @@ class ChatPage(QWidget):
                 )
             else:
                 self._show_banner(f"Engine offline — {detail}", retry=False, kind="engine")
+            self._set_chip(False, detail)
             self.engine_status.emit("Engine offline", "error")
 
     def showEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
@@ -222,17 +381,30 @@ class ChatPage(QWidget):
         row = QWidget()
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(10)
         if role == "user":
             row_layout.addStretch(1)
             row_layout.addWidget(bubble)
+            avatar = QLabel(self._user_initial)
+            avatar.setObjectName("avatarNeo")
+            avatar.setFixedSize(AVATAR_SIZE, AVATAR_SIZE)
+            avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            avatar.setAccessibleName("You")
+            row_layout.addWidget(avatar)
         else:
+            orb = OrbBadge(row, ORB_SIZE)
+            row_layout.addWidget(orb)
             row_layout.addWidget(bubble)
             row_layout.addStretch(1)
         self._messages_layout.insertWidget(self._messages_layout.count() - 1, row)
         self._rows.append(row)
+        self._update_empty_state()
         if self._should_scroll():
             self._scroll_to_bottom()
         return bubble
+
+    def _update_empty_state(self) -> None:
+        self._empty_state.setVisible(not self._rows)
 
     def _clear_transcript(self) -> None:
         for row in self._rows:
@@ -240,6 +412,7 @@ class ChatPage(QWidget):
             row.deleteLater()
         self._rows.clear()
         self._reply_bubble = None
+        self._update_empty_state()
 
     def _load_history(self) -> None:
         for item in self._chat.messages():
@@ -453,6 +626,7 @@ class ChatPage(QWidget):
             row = self._rows.pop()
             row.setParent(None)
             row.deleteLater()
+            self._update_empty_state()
         self._reply_bubble = None
 
     def _drop_empty_reply(self) -> None:
@@ -472,7 +646,14 @@ class ChatPage(QWidget):
         self._start_stream(self._last_text, cloud=not self._chat.engine_enabled)
 
     def _set_generating(self, generating: bool) -> None:
-        self._send_button.setText("Stop" if generating else "Send")
+        # Circular send button morphs into a red stop square while streaming.
+        self._send_button.setText("■" if generating else "✈")
+        state = "stop" if generating else ""
+        if self._send_button.property("state") != state:
+            self._send_button.setProperty("state", state)
+            self._send_button.style().unpolish(self._send_button)
+            self._send_button.style().polish(self._send_button)
+        self._send_button.setAccessibleName("Stop reply" if generating else "Send")
         self._input.setEnabled(not generating)
         self._persona_combo.setEnabled(not generating)
         self._new_chat_button.setEnabled(not generating)
@@ -509,7 +690,18 @@ class ChatPage(QWidget):
             ):
                 self.send()
                 return True
+            if key_event.key() == Qt.Key.Key_Escape and self.is_generating:
+                self.stop()
+                return True
         return super().eventFilter(obj, event)
+
+    def prefill(self, text: str) -> None:
+        """Put `text` into the composer (no send) — voice chips route here."""
+        self._input.setPlainText(text)
+        self._input.setFocus()
+        cursor = self._input.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        self._input.setTextCursor(cursor)
 
     # -- test seams ---------------------------------------------------
 
@@ -544,6 +736,15 @@ class ChatPage(QWidget):
             if bubble is not None:
                 found.append((bubble.role, bubble.text()))
         return found
+
+
+def _user_initial() -> str:
+    """First letter of the Windows username ("U" when unavailable)."""
+    try:
+        name = getpass.getuser().strip()
+    except Exception:  # never let identity lookup break the UI
+        name = ""
+    return (name[:1] or "U").upper()
 
 
 def _friendly_error(error_type: str, message: str) -> str:

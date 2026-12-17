@@ -1,10 +1,15 @@
-"""Voice page transcript log keeps only the last 10 lines (no Qt sender crash)."""
+"""Voice page: transcript log, PTT wiring and the neon control bar."""
 
 from __future__ import annotations
 
+import threading
+
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QPushButton
 
 from app.ui.pages.voice_page import VoicePage
+from app.ui.widgets.glass import BackgroundWidget
 
 
 class FakeVoice:
@@ -22,12 +27,52 @@ class FakeVoice:
         self.spoken.append(text)
 
 
+class BlockingVoice(FakeVoice):
+    """Blocks in `listen_once` until the test releases the worker."""
+
+    def __init__(self, transcript: str = "hello Maya") -> None:
+        super().__init__(transcript)
+        self.release = threading.Event()
+
+    def listen_once(self, seconds: int, lang: str) -> str:
+        assert self.release.wait(timeout=5)
+        return self.transcript
+
+
 class FakeWake:
+    def __init__(self) -> None:
+        self.name_wake_started = False
+        self.name_wake_stopped = False
+        self.stopped = False
+
     def listen(self, seconds: int) -> None:
         pass
 
     def status(self) -> dict[str, bool]:
         return {"clap": True, "name": True}
+
+    def start_name_wake(self) -> None:
+        self.name_wake_started = True
+
+    def stop_name_wake(self) -> None:
+        self.name_wake_stopped = True
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+class FakeRepository:
+    def __init__(self, data: dict | None = None) -> None:
+        self.data = dict(data or {})
+        self.writes: list[dict] = []
+
+    def get(self, key: str, default=None):
+        return self.data.get(key, default)
+
+    def update(self, changes: dict):
+        self.writes.append(dict(changes))
+        self.data.update(changes)
+        return None
 
 
 class FakeChat:
@@ -97,3 +142,144 @@ def test_push_to_talk_uses_cloud_when_local_engine_is_off(qtbot) -> None:
     assert chat.local_messages == []
     assert chat.cloud_messages == ["hello Maya"]
     assert voice.spoken == ["Hello from cloud Maya"]
+    assert page._transcripts[-1] == ("assistant", "Hello from cloud Maya")
+
+
+def test_background_widget_paints_fallback_when_asset_missing(qtbot) -> None:
+    # No bg_maya.png bundled → BackgroundWidget still constructs and paints
+    # its navy-gradient fallback without raising.
+    voice = VoicePage(voice=FakeVoice(), wake=FakeWake())
+    qtbot.addWidget(voice)
+    voice.resize(900, 640)
+
+    assert isinstance(voice._bg, BackgroundWidget)
+    snapshot = voice.grab()
+    # Painted at least the requested size (test fonts can raise minimums).
+    assert not snapshot.isNull(), (
+        f"size={voice.size()} min={voice.minimumSize()} "
+        f"hint={voice.minimumSizeHint()} grabbed={snapshot.size()}"
+    )
+    assert snapshot.width() >= 900, (
+        f"size={voice.size()} min={voice.minimumSize()} "
+        f"hint={voice.minimumSizeHint()} grabbed={snapshot.size()}"
+    )
+
+
+def test_orb_click_starts_then_stops_listening(qtbot) -> None:
+    voice = BlockingVoice()
+    page = VoicePage(voice=voice, wake=FakeWake())
+    qtbot.addWidget(page)
+    page.show()
+
+    # First click (through the orb widget's own mouse handling) → listening.
+    qtbot.mouseClick(page._orb, Qt.MouseButton.LeftButton)
+    assert page._listening is True
+    assert page._mic_text.text() == "Listening…"
+    assert not page._mic_hint.isHidden()
+    assert page._orb.is_listening() is True
+
+    # Second click → stop request; the worker is released and winds down.
+    qtbot.mouseClick(page._orb, Qt.MouseButton.LeftButton)
+    assert page._listen_cancelled is True
+    assert page._mic_text.text() == "Tap to speak"
+    assert page._mic_hint.isHidden()
+    voice.release.set()
+    qtbot.waitUntil(lambda: page._listening is False, timeout=3000)
+    assert page._orb.is_listening() is False
+
+
+def test_voice_off_blocks_the_orb(qtbot) -> None:
+    page = VoicePage(voice=FakeVoice(), wake=FakeWake())
+    qtbot.addWidget(page)
+
+    page._voice_button.click()  # toggle Voice off
+    assert page._voice_enabled is False
+    assert page._voice_value.text() == "Off"
+    assert page._mic_text.text() == "Voice off"
+
+    page._on_orb_clicked()
+    assert page._listening is False
+    assert page._transcripts[-1] == (
+        "system",
+        "Voice is off — turn Voice on in the control bar.",
+    )
+
+    page._voice_button.click()  # back on
+    assert page._voice_enabled is True
+    assert page._voice_value.text() == "On"
+    assert page._mic_text.text() == "Tap to speak"
+
+
+def test_try_saying_chip_emits_suggested_prompt(qtbot) -> None:
+    page = VoicePage(voice=FakeVoice(), wake=FakeWake())
+    qtbot.addWidget(page)
+    emitted: list[str] = []
+    page.suggested_prompt.connect(emitted.append)
+
+    chips = page._try_card.findChildren(QPushButton)
+    assert len(chips) == len(page._try_card.DEFAULT_ITEMS)
+    chips[0].click()
+
+    # Plain text, no quotes — what main_window will feed into the chat.
+    assert emitted == ["What is the weather today?"]
+
+
+def test_volume_slider_round_trips_the_setting(qtbot) -> None:
+    repo = FakeRepository({"voice.tts.volume": 42})
+    page = VoicePage(voice=FakeVoice(), wake=FakeWake(), repository=repo)
+    qtbot.addWidget(page)
+
+    # Initial value read from the repository.
+    assert page._volume_slider.value() == 42
+    assert page._volume_value.text() == "42%"
+
+    # Dragging updates the % live…
+    page._volume_slider.setValue(70)
+    assert page._volume_value.text() == "70%"
+
+    # …and releasing the slider persists `voice.tts.volume`.
+    page._volume_slider.sliderReleased.emit()
+    assert repo.data["voice.tts.volume"] == 70
+    assert repo.writes[-1] == {"voice.tts.volume": 70}
+
+
+def test_mode_combo_writes_wake_enabled_and_drives_the_adapter(qtbot) -> None:
+    repo = FakeRepository({"wake.enabled": True})
+    wake = FakeWake()
+    page = VoicePage(voice=FakeVoice(), wake=wake, repository=repo)
+    qtbot.addWidget(page)
+
+    assert page._mode_combo.currentData() == "natural"
+    assert page._mode_button.isChecked() is True
+
+    # Manual → wake.enabled persisted as False, listener stopped.
+    page._mode_combo.setCurrentIndex(1)
+    assert page._mode_combo.currentData() == "manual"
+    assert repo.data["wake.enabled"] is False
+    assert wake.name_wake_stopped is True
+    assert wake.stopped is True
+    assert page._mode_button.isChecked() is False
+
+    # Natural → wake.enabled persisted as True, listener started.
+    page._mode_combo.setCurrentIndex(0)
+    assert repo.data["wake.enabled"] is True
+    assert wake.name_wake_started is True
+    assert page._mode_button.isChecked() is True
+
+
+def test_voice_setup_drawer_toggles_and_keeps_secondary_controls(qtbot) -> None:
+    page = VoicePage(voice=FakeVoice(), wake=FakeWake())
+    qtbot.addWidget(page)
+
+    assert page._drawer.isHidden()
+
+    page._setup_button.click()
+    assert not page._drawer.isHidden()
+    # Secondary controls survived the redesign.
+    assert page._engine_combo.count() == 4
+    assert page._tts_button is not None
+    assert page._wake_label is not None
+    assert page._transcript_view.isReadOnly()
+
+    page._setup_button.click()
+    assert page._drawer.isHidden()

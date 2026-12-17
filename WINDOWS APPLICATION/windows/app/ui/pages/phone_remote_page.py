@@ -78,7 +78,7 @@ def _describe_remote_error(exc: Exception, host: str | None) -> str:
     except Exception:  # pragma: no cover
         pass
 
-    if isinstance(exc, (ConnectionRefusedError, ConnectionResetError, BrokenPipeError)):
+    if isinstance(exc, ConnectionRefusedError | ConnectionResetError | BrokenPipeError):
         is_conn = True
     if isinstance(exc, TimeoutError):
         is_timeout = True
