@@ -210,6 +210,24 @@ def test_voice_off_blocks_the_orb(qtbot) -> None:
     assert page._mic_text.text() == "Tap to speak"
 
 
+def test_try_saying_card_stays_inside_the_page(qtbot) -> None:
+    from PySide6.QtCore import QPoint
+
+    from app.ui.widgets.glass import TrySayingCard
+
+    page = VoicePage(voice=FakeVoice(), wake=FakeWake())
+    qtbot.addWidget(page)
+    page.resize(1316, 850)
+    page.show()
+    qtbot.wait(20)
+
+    scroll = page._try_card.parentWidget().parentWidget()
+    assert scroll.width() == TrySayingCard.CARD_WIDTH
+    right_edge = scroll.mapTo(page, QPoint(scroll.width(), 0)).x()
+    assert right_edge <= page.width()
+    assert page._try_card.width() <= TrySayingCard.CARD_WIDTH
+
+
 def test_try_saying_chip_emits_suggested_prompt(qtbot) -> None:
     page = VoicePage(voice=FakeVoice(), wake=FakeWake())
     qtbot.addWidget(page)

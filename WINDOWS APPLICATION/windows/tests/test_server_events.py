@@ -61,6 +61,24 @@ def test_events_status_includes_phone_history(tmp_path) -> None:
     ]
 
 
+def test_events_status_includes_blank_phone_before_first_stats(tmp_path) -> None:
+    """A paired phone must appear immediately, with None stats (em dash)."""
+    harness = make_harness(tmp_path)
+    token = pair_device(harness)
+
+    with harness.client.websocket_connect(f"{EVENTS}?token={token}") as socket:
+        frame = socket.receive_json()
+
+    devices = frame["data"]["phone_devices"]
+    assert len(devices) == 1
+    assert devices[0]["device_id"] == DEVICE_ID
+    assert devices[0]["battery_percent"] is None
+    assert devices[0]["storage_used_percent"] is None
+    assert devices[0]["ram_used_percent"] is None
+    assert devices[0]["uptime_hours"] is None
+    assert devices[0]["history"] == []
+
+
 def test_events_forwards_wake_event(tmp_path) -> None:
     harness = make_harness(tmp_path)
     token = pair_device(harness)

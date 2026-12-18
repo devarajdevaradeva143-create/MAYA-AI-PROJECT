@@ -199,6 +199,29 @@ def test_phone_graph_replaces_history_without_duplicates(page: MonitorPage) -> N
     assert not chart.grab().isNull()
 
 
+def test_phone_chart_uses_a_tall_panel(page: MonitorPage) -> None:
+    snap = _FakeAdapter().snapshot()
+    snap["phone_devices"] = [
+        {
+            "device_id": "d1",
+            "name": "Test Phone",
+            "battery_percent": 55,
+            "storage_used_percent": 40,
+            "ram_used_percent": 30,
+            "uptime_hours": 2,
+            "updated": int(time.time()),
+            "history": [
+                {"battery_percent": 50, "storage_used_percent": 40, "ram_used_percent": 25},
+                {"battery_percent": 55, "storage_used_percent": 40, "ram_used_percent": 30},
+            ],
+        }
+    ]
+    page._apply_snapshot(snap)
+    chart = page._phone_cards["d1"]["chart"]
+    assert chart.minimumHeight() >= 220
+    assert chart.height() >= 220
+
+
 def test_phone_history_extraction_ignores_bad_samples() -> None:
     from app.ui.pages.monitor_page import _history_values
 

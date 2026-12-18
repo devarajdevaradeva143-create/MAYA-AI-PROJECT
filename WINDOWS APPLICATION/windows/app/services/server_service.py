@@ -283,19 +283,17 @@ class ServerService:
                 devices = tokens.list_active()
                 phone_stats = []
                 for d in devices:
-                    if d.phone_battery_percent is not None or d.phone_storage_used_percent is not None \
-                       or d.phone_ram_used_percent is not None or d.phone_uptime_hours is not None:
-                        phone_stats.append({
-                            "device_id": d.device_id,
-                            "name": d.name,
-                            "battery_percent": d.phone_battery_percent,
-                            "storage_used_percent": d.phone_storage_used_percent,
-                            "ram_used_percent": d.phone_ram_used_percent,
-                            "uptime_hours": d.phone_uptime_hours,
-                            "updated": d.phone_stats_updated,
-                            "last_seen": d.last_seen,
-                            "history": tokens.phone_history(d.device_id),
-                        })
+                    phone_stats.append({
+                        "device_id": d.device_id,
+                        "name": d.name,
+                        "battery_percent": d.phone_battery_percent,
+                        "storage_used_percent": d.phone_storage_used_percent,
+                        "ram_used_percent": d.phone_ram_used_percent,
+                        "uptime_hours": d.phone_uptime_hours,
+                        "updated": d.phone_stats_updated,
+                        "last_seen": d.last_seen,
+                        "history": tokens.phone_history(d.device_id),
+                    })
                 return phone_stats
             except Exception:  # noqa: BLE001
                 return []
@@ -510,24 +508,19 @@ def register_token_store_phone_stats() -> None:
             devices = TokenStore().list_active()
             phone_stats: list[dict[str, Any]] = []
             for d in devices:
-                if (
-                    d.phone_battery_percent is not None
-                    or d.phone_storage_used_percent is not None
-                    or d.phone_ram_used_percent is not None
-                    or d.phone_uptime_hours is not None
-                ):
-                    phone_stats.append(
-                        {
-                            "device_id": d.device_id,
-                            "name": d.name,
-                            "battery_percent": d.phone_battery_percent,
-                            "storage_used_percent": d.phone_storage_used_percent,
-                            "ram_used_percent": d.phone_ram_used_percent,
-                            "uptime_hours": d.phone_uptime_hours,
-                            "updated": d.phone_stats_updated,
-                            "last_seen": d.last_seen,
-                        }
-                    )
+                phone_stats.append(
+                    {
+                        "device_id": d.device_id,
+                        "name": d.name,
+                        "battery_percent": d.phone_battery_percent,
+                        "storage_used_percent": d.phone_storage_used_percent,
+                        "ram_used_percent": d.phone_ram_used_percent,
+                        "uptime_hours": d.phone_uptime_hours,
+                        "updated": d.phone_stats_updated,
+                        "last_seen": d.last_seen,
+                        "history": [],
+                    }
+                )
             return phone_stats
         except Exception:  # noqa: BLE001 - never break the monitor poll
             return []

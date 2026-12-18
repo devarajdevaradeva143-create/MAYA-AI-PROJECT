@@ -539,27 +539,43 @@ class UnifiedChartWidget(QWidget):
         plot_bottom: float,
         width: float,
     ) -> None:
-        if not rendered:
-            return
         gap = 24.0
-        top_limit = plot_top + 10.0
-        bottom_limit = plot_bottom - 10.0
+        top_limit = plot_top + 16.0
+        bottom_limit = plot_bottom - 14.0
 
-        placed: list[list[Any]] = []
-        for _key, last, _points, entry in sorted(rendered, key=lambda item: item[1].y()):
-            target_y = min(max(last.y(), top_limit), bottom_limit)
-            if placed and target_y < placed[-1][0] + gap:
-                target_y = placed[-1][0] + gap
-            placed.append([target_y, entry])
+        if rendered:
+            placed: list[list[Any]] = []
+            for _key, last, _points, entry in sorted(rendered, key=lambda item: item[1].y()):
+                target_y = min(max(last.y(), top_limit), bottom_limit)
+                if placed and target_y < placed[-1][0] + gap:
+                    target_y = placed[-1][0] + gap
+                placed.append([target_y, entry])
 
-        # Pull overflowing stacks back up so chips stay inside the plot band.
-        placed[-1][0] = min(placed[-1][0], bottom_limit)
-        for index in range(len(placed) - 2, -1, -1):
-            placed[index][0] = min(placed[index][0], placed[index + 1][0] - gap)
-        shift = top_limit - placed[0][0]
-        if shift > 0:
-            for item in placed:
-                item[0] += shift
+            # Pull overflowing stacks back up so chips stay inside the plot band.
+            placed[-1][0] = min(placed[-1][0], bottom_limit)
+            for index in range(len(placed) - 2, -1, -1):
+                placed[index][0] = min(placed[index][0], placed[index + 1][0] - gap)
+            shift = top_limit - placed[0][0]
+            if shift > 0:
+                for item in placed:
+                    item[0] += shift
+        else:
+            # No samples yet: keep the live legend visible in the gutter
+            # (phone stats can be known before the 60 s history fills).
+            entries = list(self._series.values())
+            if not entries:
+                return
+            empty_gap = 26.0
+            total = (len(entries) - 1) * empty_gap
+            mid = (plot_top + plot_bottom) / 2.0
+            start = min(
+                max(mid - total / 2.0, top_limit),
+                max(top_limit, bottom_limit - total),
+            )
+            placed = [
+                [start + index * empty_gap, entry]
+                for index, entry in enumerate(entries)
+            ]
 
         chip_x = plot_right + 12.0
         avail = max(48.0, width - chip_x - 10.0)
@@ -626,7 +642,8 @@ class MonitorPage(QWidget):
         ("RAM", MONITOR_RAM, "RAM"),
         ("STORAGE", MONITOR_STORAGE, "Storage"),
     )
-    PHONE_CHART_HEIGHT = 150
+    PHONE_CHART_HEIGHT = 230
+    MAIN_CHART_MIN_HEIGHT = 180
 
     def __init__(
         self,
@@ -682,8 +699,8 @@ class MonitorPage(QWidget):
         self._scroll.setWidget(content)
 
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(24, 16, 24, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 12, 24, 10)
+        layout.setSpacing(8)
 
         # --- header strip: title + hostname ---
         header = QHBoxLayout()
@@ -730,6 +747,7 @@ class MonitorPage(QWidget):
         chart_title.setObjectName("monitorChartTitle")
         chart_layout.addWidget(chart_title)
         self._chart = UnifiedChartWidget(series=self.CHART_SERIES)
+        self._chart.setMinimumHeight(self.MAIN_CHART_MIN_HEIGHT)
         self._chart.setToolTip(
             "Network is plotted as a share of the adapter link speed; "
             "the label shows real Mbps."
@@ -741,8 +759,8 @@ class MonitorPage(QWidget):
         self._phone_panel = QFrame()
         self._phone_panel.setObjectName("monitorChartPanel")
         phone_layout = QVBoxLayout(self._phone_panel)
-        phone_layout.setContentsMargins(16, 10, 16, 12)
-        phone_layout.setSpacing(8)
+        phone_layout.setContentsMargins(16, 8, 16, 10)
+        phone_layout.setSpacing(6)
         self._phone_label = QLabel("PAIRED PHONES")
         self._phone_label.setObjectName("monitorChartTitle")
         phone_layout.addWidget(self._phone_label)

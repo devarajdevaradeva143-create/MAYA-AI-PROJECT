@@ -378,6 +378,7 @@ class TrySayingCard(QFrame):
     """Right-hand 'Try Saying' card; emits `suggestion_chosen(text)`."""
 
     suggestion_chosen = Signal(str)
+    CARD_WIDTH = 320
 
     DEFAULT_ITEMS: tuple[str, ...] = (
         "What is the weather today?",
@@ -396,7 +397,10 @@ class TrySayingCard(QFrame):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("glassPanel")
-        self.setFixedWidth(320)
+        # Max, not fixed: inside the scroll area the card shrinks to the
+        # viewport width when a vertical scrollbar appears instead of
+        # clipping its right edge.
+        self.setMaximumWidth(self.CARD_WIDTH)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 16)

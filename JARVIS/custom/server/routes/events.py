@@ -23,19 +23,17 @@ def _build_phone_stats(devices: list, tokens: object | None = None) -> list[dict
     """Extract phone stats (and last-60 s graph history) from active devices."""
     phone_stats = []
     for d in devices:
-        if d.phone_battery_percent is not None or d.phone_storage_used_percent is not None \
-           or d.phone_ram_used_percent is not None or d.phone_uptime_hours is not None:
-            history = tokens.phone_history(d.device_id) if tokens is not None else []
-            phone_stats.append({
-                "device_id": d.device_id,
-                "name": d.name,
-                "battery_percent": d.phone_battery_percent,
-                "storage_used_percent": d.phone_storage_used_percent,
-                "ram_used_percent": d.phone_ram_used_percent,
-                "uptime_hours": d.phone_uptime_hours,
-                "updated": d.phone_stats_updated,
-                "history": history,
-            })
+        history = tokens.phone_history(d.device_id) if tokens is not None else []
+        phone_stats.append({
+            "device_id": d.device_id,
+            "name": d.name,
+            "battery_percent": d.phone_battery_percent,
+            "storage_used_percent": d.phone_storage_used_percent,
+            "ram_used_percent": d.phone_ram_used_percent,
+            "uptime_hours": d.phone_uptime_hours,
+            "updated": d.phone_stats_updated,
+            "history": history,
+        })
     return phone_stats
 
 

@@ -253,6 +253,7 @@ class VoicePage(QWidget):
         self._try_card.suggestion_chosen.connect(self.suggested_prompt.emit)
         card_scroll = QScrollArea()
         card_scroll.setWidgetResizable(True)
+        card_scroll.setFixedWidth(TrySayingCard.CARD_WIDTH)
         card_scroll.setFrameShape(QFrame.Shape.NoFrame)
         card_scroll.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff

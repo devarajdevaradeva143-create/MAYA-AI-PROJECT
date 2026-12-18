@@ -299,6 +299,82 @@ def test_server_service_phone_provider_includes_history(tmp_path) -> None:
         service.stop()
 
 
+def test_server_service_phone_provider_prefers_newest_blank_record(tmp_path) -> None:
+    """A fresh re-pair with no stats yet must win over stale old stats."""
+    import time
+
+    from app.services.monitor_service import get_phone_stats
+    from tests.fakes import OTHER_DEVICE_ID
+
+    harness = make_harness(tmp_path)
+    harness.services.host = "127.0.0.1"
+    service = ServerService(
+        harness.services,
+        host="127.0.0.1",
+        port=0,
+        token_store=harness.tokens,
+        limiter=harness.limiter,
+        pairing=harness.pairing,
+        confirm_store=harness.confirm,
+    )
+
+    service.start()
+    try:
+        base = f"http://127.0.0.1:{service.bound_port}/api/v1"
+        pin, _ = service.pairing.generate_pin()
+        claim = httpx.post(
+            f"{base}/pair/claim",
+            json={
+                "device_id": DEVICE_ID,
+                "device_name": "Test Phone",
+                "pin": pin,
+                "app_version": "0.1.0",
+                "api": 1,
+            },
+            timeout=5,
+        )
+        assert claim.status_code == 200
+        old_token = claim.json()["token"]
+
+        posted = httpx.post(
+            f"{base}/pc/device/status",
+            json={
+                "device_id": DEVICE_ID,
+                "stats": {
+                    "battery_percent": 61,
+                    "storage_used_percent": 21,
+                    "ram_used_percent": 57,
+                    "uptime_hours": 111,
+                },
+            },
+            headers=auth(old_token),
+            timeout=5,
+        )
+        assert posted.status_code == 200
+
+        # Same handset re-paired later; it has not sent stats yet.
+        later = time.time() + 60
+        harness.tokens.add(
+            device_id=OTHER_DEVICE_ID,
+            name="Test Phone",
+            token_hash="new-pair-hash",
+            expires_at=int(later) + 3600,
+            app_version="0.2.0",
+            now=later,
+        )
+
+        devices = get_phone_stats()
+        assert len(devices) == 1
+        assert devices[0]["device_id"] == OTHER_DEVICE_ID
+        assert devices[0]["battery_percent"] is None
+        assert devices[0]["storage_used_percent"] is None
+        assert devices[0]["ram_used_percent"] is None
+        assert devices[0]["uptime_hours"] is None
+        assert devices[0]["history"] == []
+    finally:
+        service.stop()
+
+
 def test_server_service_public_client_is_blocked(tmp_path) -> None:
     """Loopback is fine; a forged public client tuple is not (middleware unit)."""
     from custom.server.lan import is_allowed_client
