@@ -38,6 +38,9 @@ data class MonitorUiState(
     val storageHistory: List<Float> = emptyList(),
     val gpuHistory: List<Float> = emptyList(),
     val netHistory: List<Float> = emptyList(),
+    val phoneBatteryHistory: List<Float> = emptyList(),
+    val phoneStorageHistory: List<Float> = emptyList(),
+    val phoneRamHistory: List<Float> = emptyList(),
     val events: List<String> = emptyList(),
     val eventsConnected: Boolean = false,
 )
@@ -62,6 +65,7 @@ class MonitorViewModel(
     private var eventsJob: Job? = null
     private var messagesJob: Job? = null
     private var lastHistoryAtNanos = 0L
+    private var lastPhoneHistoryAtNanos = 0L
 
     fun start() {
         refreshPhone()
@@ -111,6 +115,7 @@ class MonitorViewModel(
         messagesJob = null
         eventsSocket.disconnect()
         lastHistoryAtNanos = 0L
+        lastPhoneHistoryAtNanos = 0L
         _state.update { it.copy(polling = false, eventsConnected = false) }
     }
 
@@ -163,16 +168,42 @@ class MonitorViewModel(
 
     private fun refreshPhone() {
         val stats = PhoneStatsReporter.snapshot(appContext)
-        _state.update {
-            it.copy(
+        val record = shouldRecordPhoneHistory()
+        _state.update { current ->
+            current.copy(
                 phone = PhoneStats(
                     batteryPercent = stats.batteryPercent,
                     storageUsedPercent = stats.storageUsedPercent,
                     ramUsedPercent = stats.ramUsedPercent,
                     uptimeHours = stats.uptimeHours?.toLong(),
                 ),
+                phoneBatteryHistory = if (record) {
+                    appendSample(current.phoneBatteryHistory, stats.batteryPercent?.toFloat())
+                } else {
+                    current.phoneBatteryHistory
+                },
+                phoneStorageHistory = if (record) {
+                    appendSample(current.phoneStorageHistory, stats.storageUsedPercent?.toFloat())
+                } else {
+                    current.phoneStorageHistory
+                },
+                phoneRamHistory = if (record) {
+                    appendSample(current.phoneRamHistory, stats.ramUsedPercent?.toFloat())
+                } else {
+                    current.phoneRamHistory
+                },
             )
         }
+    }
+
+    private fun shouldRecordPhoneHistory(nowNanos: Long = System.nanoTime()): Boolean {
+        if (lastPhoneHistoryAtNanos != 0L &&
+            nowNanos - lastPhoneHistoryAtNanos < HISTORY_MIN_GAP_NANOS
+        ) {
+            return false
+        }
+        lastPhoneHistoryAtNanos = nowNanos
+        return true
     }
 
     private suspend fun sendDeviceStatus() {

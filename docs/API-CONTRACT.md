@@ -486,6 +486,50 @@ Unknown value = `null`. Client "—" kaattum. `network` is additive:
 NIC counters to diff against) and `link_mbps` is the adapter's link speed
 (used to plot NET utilization on a 0–100% chart). Older clients ignore it.
 
+### 9.1.1 Paired phone stats (additive)
+
+**`POST /pc/device/status`** (phone → laptop, auth: `monitor` scope)
+
+```json
+{
+  "device_id": "a1b2c3d4e5f6...",
+  "stats": {
+    "battery_percent": 70,
+    "storage_used_percent": 20,
+    "ram_used_percent": 61,
+    "uptime_hours": 26
+  }
+}
+```
+
+→ `{ "status": "ok" }`. Values are real Android readings (`null` when unknown).
+
+**`GET /pc/status`** and **`WS /ws/events`** status frames may include a
+`phone_devices` array (only when paired phones have reported stats). Each
+entry is additive:
+
+```json
+{
+  "device_id": "a1b2c3d4e5f6...",
+  "name": "Infinix X6857B",
+  "battery_percent": 70,
+  "storage_used_percent": 20,
+  "ram_used_percent": 61,
+  "uptime_hours": 26,
+  "updated": 1760100000,
+  "history": [
+    { "battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61 }
+  ]
+}
+```
+
+- `history`: oldest → newest samples from the last 60 s (max 30 samples,
+  one per 2 s poll; `< 1.5 s` repeats are skipped). In-memory only — never
+  written to `api_tokens.json`, cleared on server restart or device revoke.
+  The laptop's Monitoring page plots these as the PAIRED PHONES 60 s graph.
+- Phone CPU % is not reported: Android 8+ (SELinux) blocks `/proc/stat` for
+  normal apps, so there is no fake CPU series.
+
 ### 9.2 `POST /pc/command`
 
 ```json

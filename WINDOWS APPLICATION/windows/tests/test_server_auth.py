@@ -330,3 +330,60 @@ def test_error_envelope_for_unknown_route(tmp_path) -> None:
 
     assert response.status_code == 404
     assert error_code(response) == 2004
+
+
+def test_token_store_phone_history_window_cap_and_gap(tmp_path) -> None:
+    from custom.server.auth import (
+        PHONE_HISTORY_MAX,
+        PHONE_HISTORY_WINDOW_S,
+        TokenStore,
+    )
+
+    store = TokenStore(tmp_path / "tokens.json")
+    base = 1_760_100_000.0
+    store.add(
+        device_id="d1",
+        name="Phone",
+        token_hash="h",
+        expires_at=int(base + 9999),
+        now=base,
+    )
+
+    # 40 samples at 2 s intervals (80 s span): only the last 60 s / 30 survive.
+    for i in range(40):
+        store.update_phone_stats(
+            "d1",
+            {
+                "battery_percent": 50 + i,
+                "storage_used_percent": 20,
+                "ram_used_percent": 60 + i,
+            },
+            now=base + i * 2.0,
+        )
+
+    history = store.phone_history("d1", now=base + 39 * 2.0)
+    assert len(history) == PHONE_HISTORY_MAX
+    assert history[0]["battery_percent"] == 50 + (40 - PHONE_HISTORY_MAX)
+    assert history[-1]["battery_percent"] == 89
+
+    # Repeats under 1.5 s are skipped (poll + WS can deliver same snapshot).
+    endpoint = base + 39 * 2.0
+    store.update_phone_stats("d1", {"battery_percent": 99}, now=endpoint + 0.5)
+    assert store.phone_history("d1", now=endpoint + 0.5)[-1]["battery_percent"] == 89
+    store.update_phone_stats("d1", {"battery_percent": 99}, now=endpoint + 2.0)
+    assert store.phone_history("d1", now=endpoint + 2.0)[-1]["battery_percent"] == 99
+
+    # Samples older than the 60 s window age out.
+    later = endpoint + 2.0 + PHONE_HISTORY_WINDOW_S + 1.0
+    assert store.phone_history("d1", now=later) == []
+
+    # History is memory-only: never written to the token file.
+    raw = (tmp_path / "tokens.json").read_text(encoding="utf-8")
+    assert '"history"' not in raw
+    assert '"battery_percent"' not in raw
+
+    # Revoking a device drops its history too.
+    store.update_phone_stats("d1", {"battery_percent": 77}, now=later + 1.0)
+    assert store.phone_history("d1", now=later + 1.0)
+    store.revoke("d1")
+    assert store.phone_history("d1", now=later + 1.0) == []

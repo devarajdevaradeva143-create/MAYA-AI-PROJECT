@@ -239,6 +239,66 @@ def test_server_service_serves_health_pair_and_chat(tmp_path) -> None:
     assert not service.running
 
 
+def test_server_service_phone_provider_includes_history(tmp_path) -> None:
+    from app.services.monitor_service import get_phone_stats
+
+    harness = make_harness(tmp_path)
+    harness.services.host = "127.0.0.1"
+    service = ServerService(
+        harness.services,
+        host="127.0.0.1",
+        port=0,
+        token_store=harness.tokens,
+        limiter=harness.limiter,
+        pairing=harness.pairing,
+        confirm_store=harness.confirm,
+    )
+
+    service.start()
+    try:
+        base = f"http://127.0.0.1:{service.bound_port}/api/v1"
+        pin, _ = service.pairing.generate_pin()
+        claim = httpx.post(
+            f"{base}/pair/claim",
+            json={
+                "device_id": DEVICE_ID,
+                "device_name": "Test Phone",
+                "pin": pin,
+                "app_version": "0.1.0",
+                "api": 1,
+            },
+            timeout=5,
+        )
+        assert claim.status_code == 200
+        token = claim.json()["token"]
+
+        posted = httpx.post(
+            f"{base}/pc/device/status",
+            json={
+                "device_id": DEVICE_ID,
+                "stats": {
+                    "battery_percent": 70,
+                    "storage_used_percent": 20,
+                    "ram_used_percent": 61,
+                    "uptime_hours": 26,
+                },
+            },
+            headers=auth(token),
+            timeout=5,
+        )
+        assert posted.status_code == 200
+
+        devices = get_phone_stats()
+        assert len(devices) == 1
+        assert devices[0]["device_id"] == DEVICE_ID
+        assert devices[0]["battery_percent"] == 70
+        assert devices[0]["history"] == [
+            {"battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61}
+        ]
+    finally:
+        service.stop()
+
+
 def test_server_service_public_client_is_blocked(tmp_path) -> None:
     """Loopback is fine; a forged public client tuple is not (middleware unit)."""
     from custom.server.lan import is_allowed_client

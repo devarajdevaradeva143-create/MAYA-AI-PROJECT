@@ -107,6 +107,15 @@ class MonitorFormatTest {
     }
 
     @Test
+    fun phoneLegend_showsLiveValuesAndEmDashWhenUnknown() {
+        assertEquals("70%", fmtPhonePercent(70))
+        assertEquals("—", fmtPhonePercent(null))
+        assertEquals("Battery: 70%", phoneLegend("Battery", 70))
+        assertEquals("RAM: —", phoneLegend("RAM", null))
+        assertEquals("Storage: 20%", phoneLegend("Storage", 20))
+    }
+
+    @Test
     fun dto_parsesNetworkAndIgnoresUnknownFields() {
         val json = Json { ignoreUnknownKeys = true }
         val dto = json.decodeFromString(

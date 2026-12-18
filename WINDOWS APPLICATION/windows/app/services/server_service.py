@@ -294,6 +294,7 @@ class ServerService:
                             "uptime_hours": d.phone_uptime_hours,
                             "updated": d.phone_stats_updated,
                             "last_seen": d.last_seen,
+                            "history": tokens.phone_history(d.device_id),
                         })
                 return phone_stats
             except Exception:  # noqa: BLE001

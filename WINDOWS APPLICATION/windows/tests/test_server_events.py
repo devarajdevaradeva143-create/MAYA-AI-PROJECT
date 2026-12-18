@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-from tests.fakes import auth, make_harness, pair_device
+from tests.fakes import DEVICE_ID, auth, make_harness, pair_device
 
 EVENTS = "/api/v1/ws/events"
 
@@ -30,6 +30,35 @@ def test_events_sends_monitor_status_first(tmp_path) -> None:
     assert frame["type"] == "status"
     assert frame["data"]["cpu"]["percent"] == 12.5
     assert frame["data"]["battery"]["plugged"] is True
+
+
+def test_events_status_includes_phone_history(tmp_path) -> None:
+    harness = make_harness(tmp_path)
+    token = pair_device(harness)
+    response = harness.client.post(
+        "/api/v1/pc/device/status",
+        json={
+            "device_id": DEVICE_ID,
+            "stats": {
+                "battery_percent": 70,
+                "storage_used_percent": 20,
+                "ram_used_percent": 61,
+                "uptime_hours": 26,
+            },
+        },
+        headers=auth(token),
+    )
+    assert response.status_code == 200
+
+    with harness.client.websocket_connect(f"{EVENTS}?token={token}") as socket:
+        frame = socket.receive_json()
+
+    devices = frame["data"]["phone_devices"]
+    assert len(devices) == 1
+    assert devices[0]["battery_percent"] == 70
+    assert devices[0]["history"] == [
+        {"battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61}
+    ]
 
 
 def test_events_forwards_wake_event(tmp_path) -> None:

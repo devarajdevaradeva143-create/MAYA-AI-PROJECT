@@ -7,6 +7,7 @@ from custom.server import policy
 from custom.server.errors import ApiError
 
 from tests.fakes import (
+    DEVICE_ID,
     OTHER_DEVICE_ID,
     auth,
     error_code,
@@ -344,6 +345,49 @@ def test_device_id_not_applicable_but_token_still_checked(harness) -> None:
 
     assert response.status_code == 401
     assert error_code(response) == 1001
+
+
+def test_device_status_stores_stats_and_history(harness) -> None:
+    token = pair_device(harness)
+
+    response = harness.client.post(
+        f"{PC}/device/status",
+        json={
+            "device_id": DEVICE_ID,
+            "stats": {
+                "battery_percent": 70,
+                "storage_used_percent": 20,
+                "ram_used_percent": 61,
+                "uptime_hours": 26,
+            },
+        },
+        headers=auth(token),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    record = harness.tokens.get(DEVICE_ID)
+    assert record.phone_battery_percent == 70
+    assert record.phone_storage_used_percent == 20
+    assert record.phone_ram_used_percent == 61
+    assert record.phone_uptime_hours == 26
+    assert harness.tokens.phone_history(DEVICE_ID) == [
+        {"battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61}
+    ]
+
+
+def test_device_status_rejects_mismatched_device_id(harness) -> None:
+    token = pair_device(harness)
+
+    response = harness.client.post(
+        f"{PC}/device/status",
+        json={"device_id": OTHER_DEVICE_ID, "stats": {"battery_percent": 50}},
+        headers=auth(token),
+    )
+
+    assert response.status_code == 403
+    assert error_code(response) == 4002
+    assert harness.tokens.phone_history(OTHER_DEVICE_ID) == []
 
 
 def test_policy_units_for_paths(tmp_path, monkeypatch) -> None:

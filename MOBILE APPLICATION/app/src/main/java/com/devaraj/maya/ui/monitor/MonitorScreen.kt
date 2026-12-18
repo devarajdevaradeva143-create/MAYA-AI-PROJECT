@@ -346,19 +346,19 @@ fun MonitorScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PhoneStatCard(
                         title = "Battery",
-                        value = phone.batteryPercent?.let { "$it%" } ?: "—",
+                        value = fmtPhonePercent(phone.batteryPercent),
                         accent = MonitorCpu,
                         modifier = Modifier.weight(1f),
                     )
                     PhoneStatCard(
                         title = "Storage",
-                        value = phone.storageUsedPercent?.let { "$it%" } ?: "—",
+                        value = fmtPhonePercent(phone.storageUsedPercent),
                         accent = MonitorStorage,
                         modifier = Modifier.weight(1f),
                     )
                     PhoneStatCard(
                         title = "RAM",
-                        value = phone.ramUsedPercent?.let { "$it%" } ?: "—",
+                        value = fmtPhonePercent(phone.ramUsedPercent),
                         accent = MonitorRam,
                         modifier = Modifier.weight(1f),
                     )
@@ -368,6 +368,38 @@ fun MonitorScreen(
                         accent = MonitorGpu,
                         modifier = Modifier.weight(1f),
                     )
+                }
+
+                // Same 60 s unified chart style, for this phone's own history.
+                val hasPhoneChart = state.phoneBatteryHistory.isNotEmpty() ||
+                    state.phoneRamHistory.isNotEmpty() ||
+                    state.phoneStorageHistory.isNotEmpty()
+                Spacer(Modifier.height(10.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    UnifiedChart(
+                        series = listOf(
+                            ChartSeries(state.phoneBatteryHistory, MonitorCpu),
+                            ChartSeries(state.phoneRamHistory, MonitorRam),
+                            ChartSeries(state.phoneStorageHistory, MonitorStorage),
+                        ),
+                        height = 150.dp,
+                    )
+                    if (!hasPhoneChart) {
+                        Text(
+                            text = "Collecting phone history…",
+                            color = MonitorAxis,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LegendChip(MonitorCpu, phoneLegend("Battery", phone.batteryPercent))
+                    LegendChip(MonitorRam, phoneLegend("RAM", phone.ramUsedPercent))
+                    LegendChip(MonitorStorage, phoneLegend("Storage", phone.storageUsedPercent))
                 }
             }
 
@@ -581,6 +613,7 @@ private data class ChartSeries(val values: List<Float>, val color: Color)
 private fun UnifiedChart(
     series: List<ChartSeries>,
     modifier: Modifier = Modifier,
+    height: Dp = 200.dp,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val axisStyle = remember {
@@ -589,7 +622,7 @@ private fun UnifiedChart(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(200.dp),
+            .height(height),
     ) {
         val plotLeft = 34.dp.toPx()
         val plotRight = size.width - 5.dp.toPx()

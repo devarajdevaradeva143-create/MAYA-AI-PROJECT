@@ -91,6 +91,24 @@ def _updated_text(updated: Any) -> str:
     return f"Updated {age // 86400} d ago"
 
 
+def _history_values(history: Any, field: str) -> list[float]:
+    """Extract one numeric series from a phone `history` snapshot."""
+    if not isinstance(history, list):
+        return []
+    values: list[float] = []
+    for sample in history:
+        if not isinstance(sample, dict):
+            continue
+        raw = sample.get(field)
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            values.append(float(raw))
+        except (TypeError, ValueError):
+            continue
+    return values
+
+
 @lru_cache(maxsize=1)
 def _hostname() -> str:
     return socket.gethostname() or platform.node() or "PC"
@@ -307,6 +325,7 @@ class UnifiedChartWidget(QWidget):
         super().__init__(parent)
         self.setMinimumHeight(220)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._placeholder = ""
         self._series: dict[str, dict[str, Any]] = {}
         for key, color, label in series or ():
             self._series[key] = {
@@ -328,6 +347,30 @@ class UnifiedChartWidget(QWidget):
             return
         entry["values"].append(clamped)
         self.update()
+
+    def set_history(self, key: str, values: list[float]) -> None:
+        """Replace one series with a fresh snapshot (phone graph refresh)."""
+        entry = self._series.get(key)
+        if entry is None:
+            return
+        entry["values"].clear()
+        for value in values:
+            if value is None or isinstance(value, bool):
+                continue
+            try:
+                clamped = max(0.0, min(100.0, float(value)))
+            except (TypeError, ValueError):
+                continue
+            entry["values"].append(clamped)
+        self.update()
+
+    def set_placeholder(self, text: str) -> None:
+        """Centered message shown while no series has samples yet."""
+        self._placeholder = str(text)
+        self.update()
+
+    def placeholder_text(self) -> str:
+        return self._placeholder
 
     def set_legend(self, key: str, text: str) -> None:
         entry = self._series.get(key)
@@ -437,6 +480,15 @@ class UnifiedChartWidget(QWidget):
                 y = plot_bottom - (value / 100.0) * plot_h
                 points.append(QPointF(x, y))
             rendered.append((key, points[-1], points, entry))
+
+        # Empty-state message while no series has any samples yet.
+        if not rendered and self._placeholder:
+            painter.setPen(axis_text)
+            painter.drawText(
+                QRectF(plot_left, plot_top, plot_w, plot_h),
+                Qt.AlignmentFlag.AlignCenter,
+                self._placeholder,
+            )
 
         # Filled areas first (subtle gradient), then crisp lines on top.
         for _key, _last, points, entry in rendered:
@@ -567,6 +619,14 @@ class MonitorPage(QWidget):
         ("CPU", MONITOR_CPU, "CPU"),
         ("NET", MONITOR_NET, "NET"),
     )
+
+    # Per-phone history graph inside the PAIRED PHONES panel (0-100% scale).
+    PHONE_CHART_SERIES: tuple[tuple[str, str, str], ...] = (
+        ("BATTERY", MONITOR_CPU, "Battery"),
+        ("RAM", MONITOR_RAM, "RAM"),
+        ("STORAGE", MONITOR_STORAGE, "Storage"),
+    )
+    PHONE_CHART_HEIGHT = 150
 
     def __init__(
         self,
@@ -963,7 +1023,7 @@ class MonitorPage(QWidget):
         self._update_phone_cards(phone_devices)
 
     def _update_phone_cards(self, phone_devices: list[dict]) -> None:
-        """Update or create cards for paired phone devices."""
+        """Update or create cards + 60 s history graph for paired phones."""
         has_phones = len(phone_devices) > 0
         self._phone_panel.setVisible(has_phones)
 
@@ -989,6 +1049,11 @@ class MonitorPage(QWidget):
             ram = device.get("ram_used_percent")
             uptime_hours = device.get("uptime_hours")
             updated = device.get("updated") or device.get("last_seen")
+            history = device.get("history")
+            battery_text = f"{battery}%" if battery is not None else "—"
+            storage_text = f"{storage}%" if storage is not None else "—"
+            ram_text = f"{ram}%" if ram is not None else "—"
+            uptime_text = f"{uptime_hours}h" if uptime_hours is not None else "—"
 
             if device_id not in self._phone_cards:
                 device_widget = QWidget()
@@ -1012,49 +1077,53 @@ class MonitorPage(QWidget):
                 stats_row.setContentsMargins(0, 0, 0, 0)
                 stats_row.setSpacing(8)
 
-                card_data = [
-                    ("Battery", f"{battery}%" if battery is not None else "—"),
-                    ("Storage", f"{storage}%" if storage is not None else "—"),
-                    ("RAM", f"{ram}%" if ram is not None else "—"),
-                    ("Uptime", f"{uptime_hours}h" if uptime_hours is not None else "—"),
-                ]
-
                 device_cards: dict[str, StatCard] = {}
-                for title, value in card_data:
+                for title in ("Battery", "Storage", "RAM", "Uptime"):
                     card = StatCard(
                         title, phone_accents.get(title, "cpu"), compact=True
                     )
-                    card.set_value(value)
                     stats_row.addWidget(card, 1)
                     device_cards[title] = card
 
                 device_layout.addLayout(stats_row)
+
+                phone_chart = UnifiedChartWidget(series=self.PHONE_CHART_SERIES)
+                phone_chart.setMinimumHeight(self.PHONE_CHART_HEIGHT)
+                phone_chart.setSizePolicy(
+                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+                )
+                phone_chart.set_placeholder("Waiting for phone telemetry…")
+                phone_chart.setToolTip(
+                    "Paired phone history: last 60 seconds (battery, RAM, storage)."
+                )
+                device_layout.addWidget(phone_chart)
+
                 self._phone_cards_layout.addWidget(device_widget, i, 0)
                 self._phone_cards[device_id] = {
                     "widget": device_widget,
                     "cards": device_cards,
+                    "chart": phone_chart,
                     "name_label": name_label,
                     "updated_label": updated_label,
                 }
-            else:
-                device_info = self._phone_cards[device_id]
-                device_info["name_label"].setText(name)
-                device_info["updated_label"].setText(_updated_text(updated))
-                cards = device_info["cards"]
-                if "Battery" in cards:
-                    cards["Battery"].set_value(
-                        f"{battery}%" if battery is not None else "—"
-                    )
-                if "Storage" in cards:
-                    cards["Storage"].set_value(
-                        f"{storage}%" if storage is not None else "—"
-                    )
-                if "RAM" in cards:
-                    cards["RAM"].set_value(f"{ram}%" if ram is not None else "—")
-                if "Uptime" in cards:
-                    cards["Uptime"].set_value(
-                        f"{uptime_hours}h" if uptime_hours is not None else "—"
-                    )
+
+            device_info = self._phone_cards[device_id]
+            device_info["name_label"].setText(name)
+            device_info["updated_label"].setText(_updated_text(updated))
+
+            cards = device_info["cards"]
+            cards["Battery"].set_value(battery_text)
+            cards["Storage"].set_value(storage_text)
+            cards["RAM"].set_value(ram_text)
+            cards["Uptime"].set_value(uptime_text)
+
+            chart = device_info["chart"]
+            chart.set_history("BATTERY", _history_values(history, "battery_percent"))
+            chart.set_history("RAM", _history_values(history, "ram_used_percent"))
+            chart.set_history("STORAGE", _history_values(history, "storage_used_percent"))
+            chart.set_legend("BATTERY", f"Battery: {battery_text}")
+            chart.set_legend("RAM", f"RAM: {ram_text}")
+            chart.set_legend("STORAGE", f"Storage: {storage_text}")
 
         # Remove cards for devices no longer present
         for device_id in existing_devices - current_devices:

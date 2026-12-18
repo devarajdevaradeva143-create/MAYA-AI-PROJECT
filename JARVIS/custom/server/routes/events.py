@@ -19,12 +19,13 @@ PING_INTERVAL_S = 25.0
 POLL_INTERVAL_S = 0.25
 
 
-def _build_phone_stats(devices: list) -> list[dict]:
-    """Extract phone stats from active paired devices."""
+def _build_phone_stats(devices: list, tokens: object | None = None) -> list[dict]:
+    """Extract phone stats (and last-60 s graph history) from active devices."""
     phone_stats = []
     for d in devices:
         if d.phone_battery_percent is not None or d.phone_storage_used_percent is not None \
            or d.phone_ram_used_percent is not None or d.phone_uptime_hours is not None:
+            history = tokens.phone_history(d.device_id) if tokens is not None else []
             phone_stats.append({
                 "device_id": d.device_id,
                 "name": d.name,
@@ -33,6 +34,7 @@ def _build_phone_stats(devices: list) -> list[dict]:
                 "ram_used_percent": d.phone_ram_used_percent,
                 "uptime_hours": d.phone_uptime_hours,
                 "updated": d.phone_stats_updated,
+                "history": history,
             })
     return phone_stats
 
@@ -75,7 +77,9 @@ async def events_socket(websocket: WebSocket) -> None:
                 try:
                     snapshot = await asyncio.to_thread(state.services.monitor.snapshot)
                     # Include paired phone stats
-                    phone_stats = _build_phone_stats(state.tokens.list_active())
+                    phone_stats = _build_phone_stats(
+                        state.tokens.list_active(), state.tokens
+                    )
                     if phone_stats:
                         snapshot["phone_devices"] = phone_stats
                     await websocket.send_json({"type": "status", "data": snapshot})

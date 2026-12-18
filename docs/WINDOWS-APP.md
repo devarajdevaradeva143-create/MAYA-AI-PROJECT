@@ -28,7 +28,10 @@ neon-glass family:
   "Now" marker, and a status footer (health, power, uptime, poll rate, 2 s).
   Real telemetry only: GPU % comes from the Windows GPU counter, network
   Mbps is diffed between polls (first poll shows `—`), missing readings show
-  an em dash. Paired phones appear in a panel only when phone stats exist.
+  an em dash. Paired phones appear in a panel only when phone stats exist;
+  each phone gets compact Battery / Storage / RAM / Uptime cards plus its own
+  neon 60-second graph (battery / RAM / storage, from `phone_devices[].history`)
+  and shows "Waiting for phone telemetry…" when no fresh samples exist.
 - **Design system**: tokens in `app/ui/theme.py` (`NEON_*`, `MONITOR_*`,
   `neon_rgba()`) plus the QSS object names (`#glassPanel`, `#tryChip`,
   `#bubbleUserNeo`, `#composerBar`, `#monitorCard`, `#monitorChartPanel`, …);

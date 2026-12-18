@@ -26,6 +26,10 @@ from custom.server.errors import ApiError
 TOKEN_PREFIX = "maya_"
 TOKEN_BYTES = 32
 LAST_SEEN_THROTTLE_S = 60
+# Paired-phone live graph window: one sample per 2 s poll, 60 s total.
+PHONE_HISTORY_MAX = 30
+PHONE_HISTORY_WINDOW_S = 60.0
+PHONE_HISTORY_MIN_GAP_S = 1.5
 
 # Per-device permissions. ``admin`` is intentionally not granted by default.
 SCOPES = ("chat", "monitor", "screen", "input", "files", "admin")
@@ -122,6 +126,10 @@ class TokenStore:
         self._devices: dict[str, DeviceRecord] = {}
         self._loaded = False
         self._revoke_listeners: list[Callable[[str], None]] = []
+        # In-memory phone graph history (never written to api_tokens.json):
+        # device_id -> deque[(monotonic-safe wall ts, sample dict)].
+        self._phone_history: dict[str, deque[tuple[float, dict[str, Any]]]] = {}
+        self._phone_history_sampled: dict[str, float] = {}
 
     def add_revoke_listener(self, listener: Callable[[str], None]) -> None:
         """Register a callback run after a device is revoked."""
@@ -228,6 +236,8 @@ class TokenStore:
             changed = not record.revoked
             if changed:
                 record.revoked = True
+                self._phone_history.pop(device_id, None)
+                self._phone_history_sampled.pop(device_id, None)
                 self._save()
             listeners = list(self._revoke_listeners)
         # Callbacks run outside the lock so they can tear down sessions.
@@ -291,20 +301,63 @@ class TokenStore:
             self._save()
             return record
 
-    def update_phone_stats(self, device_id: str, stats: dict) -> None:
-        """Store phone-reported stats (battery, storage, RAM, uptime)."""
+    def update_phone_stats(
+        self, device_id: str, stats: dict, *, now: float | None = None
+    ) -> None:
+        """Store phone-reported stats (battery, storage, RAM, uptime).
+
+        Also appends an in-memory graph sample (last 60 s, max 30 samples)
+        used by the Monitoring page's paired-phone charts. History is not
+        persisted to the token file and clears on restart/revoke.
+        """
         with self._lock:
             self._load()
             record = self._devices.get(device_id)
             if record is None:
                 return
-            stamp = int(time.time())
+            stamp_f = float(time.time() if now is None else now)
+            stamp = int(stamp_f)
             record.phone_battery_percent = stats.get("battery_percent")
             record.phone_storage_used_percent = stats.get("storage_used_percent")
             record.phone_ram_used_percent = stats.get("ram_used_percent")
             record.phone_uptime_hours = stats.get("uptime_hours")
             record.phone_stats_updated = stamp
+            self._record_phone_history(device_id, record, stamp_f)
             self._save()
+
+    def _record_phone_history(
+        self, device_id: str, record: DeviceRecord, now: float
+    ) -> None:
+        sample = {
+            "battery_percent": record.phone_battery_percent,
+            "storage_used_percent": record.phone_storage_used_percent,
+            "ram_used_percent": record.phone_ram_used_percent,
+        }
+        if all(value is None for value in sample.values()):
+            return
+        last = self._phone_history_sampled.get(device_id)
+        if last is not None and now - last < PHONE_HISTORY_MIN_GAP_S:
+            return
+        samples = self._phone_history.get(device_id)
+        if samples is None:
+            samples = deque(maxlen=PHONE_HISTORY_MAX)
+            self._phone_history[device_id] = samples
+        cutoff = now - PHONE_HISTORY_WINDOW_S
+        while samples and samples[0][0] < cutoff:
+            samples.popleft()
+        samples.append((now, sample))
+        self._phone_history_sampled[device_id] = now
+
+    def phone_history(self, device_id: str, *, now: float | None = None) -> list[dict[str, Any]]:
+        """Recent graph samples for one device (oldest -> newest, last 60 s)."""
+        with self._lock:
+            samples = self._phone_history.get(device_id)
+            if not samples:
+                return []
+            cutoff = float(time.time() if now is None else now) - PHONE_HISTORY_WINDOW_S
+            while samples and samples[0][0] < cutoff:
+                samples.popleft()
+            return [dict(sample) for _ts, sample in samples]
 
 
 class RateLimiter:

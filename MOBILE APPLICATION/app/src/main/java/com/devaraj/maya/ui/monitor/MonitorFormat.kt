@@ -139,3 +139,11 @@ internal fun fmtPower(battery: PcStatusBattery?): String {
         null -> "—"
     }
 }
+
+/** Phone stat value as shown on cards/legends: e.g. "70%" or em dash. */
+internal fun fmtPhonePercent(value: Int?): String =
+    if (value == null) "—" else "$value%"
+
+/** Legend chip text for the THIS PHONE 60 s graph. */
+internal fun phoneLegend(label: String, value: Int?): String =
+    "$label: ${fmtPhonePercent(value)}"
