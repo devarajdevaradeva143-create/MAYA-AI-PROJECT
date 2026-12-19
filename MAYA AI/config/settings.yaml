@@ -21,7 +21,7 @@ runtime:
 
 # wake up
 wake:
-  enabled: true
+  enabled: false
   name: Maya
   name_repeat: 3       # "Maya" 3 times
   clap_count: 3        # 3 clap
