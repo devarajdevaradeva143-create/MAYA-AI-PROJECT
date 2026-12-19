@@ -885,6 +885,109 @@ def web_fetch(url: str) -> None:
     _echo(browser_control.fetch_page(url))
 
 
+@web.command(name="fill")
+@click.argument("url")
+@click.option(
+    "--field",
+    "fields",
+    multiple=True,
+    help="Field TARGET=VALUE (repeatable). TARGET is a label, placeholder, name/id, CSS or css=/xpath=/name=/id=/label= selector.",
+)
+@click.option(
+    "--fields-json",
+    "fields_json",
+    default=None,
+    help="JSON object {target: value} (or [[target, value], ...]); use this when a target itself contains '='.",
+)
+@click.option("--click", "clicks", multiple=True, help="Button/link/selector to click after filling (repeatable).")
+@click.option("--submit", is_flag=True, help="Click the form's submit button after filling.")
+@click.option("--screenshot", "screenshot", default=None, help="Save a full-page screenshot to this path.")
+@click.option("--headless", is_flag=True, help="Run the browser invisibly (default: visible window).")
+@click.option("--keep-open", is_flag=True, help="Keep the visible browser open until Enter is pressed.")
+@click.option("--wait-ms", default=0, show_default=True, type=int, help="Extra wait after actions (ms).")
+@click.option("--timeout-ms", default=30000, show_default=True, type=int, help="Action timeout (ms).")
+@click.option(
+    "--browser",
+    type=click.Choice(["auto", "edge", "chrome", "chromium"]),
+    default="auto",
+    show_default=True,
+    help="Browser to drive with Playwright.",
+)
+@click.option("--profile-dir", default=None, help="Optional persistent browser profile folder (reuses logins).")
+def web_fill(
+    url: str,
+    fields: tuple,
+    fields_json: str | None,
+    clicks: tuple,
+    submit: bool,
+    screenshot: str | None,
+    headless: bool,
+    keep_open: bool,
+    wait_ms: int,
+    timeout_ms: int,
+    browser: str,
+    profile_dir: str | None,
+) -> None:
+    """Open a URL, fill form fields, optionally click/submit (asks permission)."""
+    parsed_fields: list[tuple[str, str]] = []
+    if fields_json:
+        try:
+            data = json.loads(fields_json)
+        except ValueError as exc:
+            raise click.ClickException(f"--fields-json is not valid JSON: {exc}") from exc
+        if isinstance(data, dict):
+            raw_items = list(data.items())
+        elif isinstance(data, list) and all(
+            isinstance(item, (list, tuple)) and len(item) == 2 for item in data
+        ):
+            raw_items = list(data)
+        else:
+            raise click.ClickException(
+                "--fields-json must be a JSON object or a list of [target, value] pairs."
+            )
+        for target, value in raw_items:
+            target_text = str(target).strip()
+            if not target_text:
+                raise click.ClickException("--fields-json has an empty target.")
+            parsed_fields.append((target_text, str(value)))
+    for item in fields:
+        if "=" not in item:
+            raise click.ClickException(f"--field must be TARGET=VALUE, got: {item!r}")
+        target, value = item.split("=", 1)
+        target = target.strip()
+        if not target:
+            raise click.ClickException(f"--field target is empty: {item!r}")
+        parsed_fields.append((target, value))
+    result = browser_control.fill_form(
+        url,
+        fields=parsed_fields,
+        clicks=list(clicks),
+        submit=submit,
+        screenshot=screenshot,
+        headless=headless,
+        keep_open=keep_open,
+        browser=browser,
+        timeout_ms=timeout_ms,
+        wait_ms=wait_ms,
+        profile_dir=profile_dir,
+    )
+    if result.get("cancelled"):
+        _echo("Cancelled")
+        return
+    if not result.get("ok"):
+        raise click.ClickException(str(result.get("error") or "Browser action failed"))
+    _echo(f"Opened: {result['url']}")
+    if result["filled"]:
+        filled = ", ".join(
+            f"{item['target']} ({item['status']})" for item in result["filled"]
+        )
+        _echo(f"Filled: {filled}")
+    if result["clicked"]:
+        _echo("Clicked: " + ", ".join(result["clicked"]))
+    if result["screenshot"]:
+        _echo(f"Screenshot: {result['screenshot']}")
+
+
 @main.group()
 def ocr() -> None:
     """Read text from images using built-in Windows OCR (offline)."""

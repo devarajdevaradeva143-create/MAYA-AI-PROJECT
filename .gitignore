@@ -11,6 +11,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# Node (local browser driver dependency; install with npm install --prefix ...)
+JARVIS/custom/tools/browser_driver/node_modules/
+
 # Local runtime data (personal)
 MAYA AI/logs/
 MAYA AI/memory/

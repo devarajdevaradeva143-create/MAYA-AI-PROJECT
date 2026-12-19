@@ -17,8 +17,9 @@ script, no Tamil Unicode, no emoji.
 ## Verified today
 
 - Core test suite: `619 passed, 5 failed, 1 skipped` on 2026-12-19
-  (16 new OCR tests all pass; the 5 failures are `test_cloud.py` cases blocked
-  by local runtime `cloud.enabled: false` in `settings.yaml`, not code regressions).
+  (16 OCR tests + 19 browser tests all pass, incl. real headless Edge form
+  fill/submit; the 5 failures are `test_cloud.py` cases blocked by local
+  runtime `cloud.enabled: false` in `settings.yaml`, not code regressions).
   With cloud enabled the same suite was `608 passed, 1 skipped` on 2026-12-05.
 - Ruff: clean on `JARVIS/custom` + `MAYA INTELLIGENCE`
 - Real-hardware checks: `monitor hardware`, `monitor storage`, `radios status`,
@@ -62,7 +63,7 @@ Task runner from the project root:
 | Radios | `maya radios status/wifi/bluetooth/airplane/location` (admin rights for some) |
 | Check-in / focus | `maya checkin add/list/summary`, `maya focus start/status/stop/stats` |
 | Memory UX | `maya memory list/show/edit/delete/forget/clear/export/import` (AES-GCM export) |
-| Browser | `maya web open/search/fetch` |
+| Browser | `maya web open/search/fetch`; `maya web fill` fills forms/clicks/submits via Playwright-core Node driver + installed Edge/Chrome (permission first, no values logged) |
 | OCR | `maya ocr read <image> [--lang]` / `maya ocr languages` - built-in Windows OCR (offline; installed language packs, here `en-GB`/`en-US`) |
 | Phone remote / P2P | implemented + token auth tests; real-network matrix pending (needs phone) |
 | 4B LoRA training | removed 2026-12-07 (local data, Kaggle dataset + kernels deleted) |

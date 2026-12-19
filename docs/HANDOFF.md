@@ -153,7 +153,9 @@ Later work (after Phase 13): **engine backend selector**
 **phone remote / P2P** over LAN + internet (`fc7032e`, 61 P2P tests),
 **World Explorer** (`84a743c` + Cesium fix `a12852f`), **Tamil voice**
 (Piper `ta_IN-rasa_female` TTS + faster-whisper `small` STT, verified
-round-trip), and **built-in Windows OCR** (`maya ocr read/languages`).
+round-trip), **built-in Windows OCR** (`maya ocr read/languages`), and
+**browser form fill** (`maya web fill` via Playwright-core Node driver +
+installed Edge/Chrome).
 
 Verified: real model reply through the bridge (GPU ready today), `maya chat`
 produces answers, PIN set/unlock/change flows correct, English + Tamil

@@ -28,7 +28,9 @@ custom/
 │  ├─ voice_stt.py    ← offline Vosk STT (file + microphone)
 │  ├─ voice_clap.py   ← 3-clap wake detection
 │  ├─ ocr.py          ← built-in Windows OCR (read text from images, offline)
+│  ├─ browser_control.py ← web open/search/fetch + form fill (Playwright-core Node driver)
 │  └─ store.py        ← offline JSON store helper
+├─ tools/browser_driver/ ← `npm install` deps (playwright-core) + driver.js
 ├─ plugins/        ← future OpenJarvis plugins
 ├─ wheels/         ← offline wheels (vosk, comtypes, ...)
 ├─ tests/          ← pytest tests
@@ -72,6 +74,14 @@ uv run maya devices export phone --source "..\docs" --out "D:\maya\bundle.json"
 uv run maya devices import "D:\maya\bundle.json" --dest "D:\MayaInbox"
 uv run maya ocr languages            # installed Windows OCR languages
 uv run maya ocr read "C:\path\image.png" [--lang en-US] [--json]
+uv run maya web fill "https://example.com/form" --field "Name=Deva" --field "Email=deva@example.com" --submit
+uv run maya web fill "https://example.com/form" --field "Name=Deva" --keep-open
+```
+
+`web fill` uses the local Node driver in `custom/tools/browser_driver/` (`playwright-core` + installed Edge/Chrome). Fresh clone-la ondhu thadava:
+
+```powershell
+npm install --prefix custom/tools/browser_driver
 ```
 
 Cloud is a separate command (never mixed with offline memory):

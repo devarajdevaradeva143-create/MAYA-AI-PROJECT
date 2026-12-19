@@ -1,0 +1,10 @@
+{
+  "name": "maya-browser-driver",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Maya AI local browser driver: Playwright-core driving installed Edge/Chrome.",
+  "main": "driver.js",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

@@ -23,6 +23,20 @@ Updated: 2026-12-19
 
 ## Done
 
+- [x] Browser form fill via Playwright: `maya web fill <url> --field "Label=value" ...`
+  - `--click`, `--submit`, `--screenshot`, `--keep-open`, `--headless`,
+    `--wait-ms`, `--timeout-ms`, `--browser auto|edge|chrome|chromium`,
+    `--profile-dir` for persistent logins.
+  - Fields match by label, placeholder, name/id, ARIA label or selector
+    (`css=`/`xpath=`/`name=`/`id=`/`label=`/`placeholder=`/`text=`/`role=`).
+    Handles text inputs, textarea, select, checkbox/radio, file; permission
+    prompt shows field names only (never values); visible browser by default.
+  - Node driver `JARVIS/custom/tools/browser_driver/` uses `playwright-core`
+    (npm) + installed Edge/Chrome; no Python dependency. After a fresh clone:
+    `npm install --prefix JARVIS/custom/tools/browser_driver` (no browser
+    download needed when Edge/Chrome is installed).
+  - Tests: `JARVIS/custom/tests/test_browser_control.py` (19 tests incl.
+    real headless Edge form fill + submit; `node_modules` is gitignored)
 - [x] OCR: `maya ocr read <image> [--lang en-US]` / `maya ocr languages`
   - Built-in Windows OCR (`Windows.Media.Ocr` via Windows PowerShell), offline,
     no tesseract/Python dependency. Reads PNG/JPEG/BMP/TIFF/GIF; large images
