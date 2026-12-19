@@ -62,6 +62,7 @@ from .tools import radio_control
 from .tools import window_control
 from .tools import checkin as checkin_tool
 from .tools import focus as focus_tool
+from .tools import ocr as ocr_tool
 from .tools import memory_tools
 from .tools import rag
 from .tools import audit as audit_trail
@@ -882,6 +883,48 @@ def web_search(query: tuple) -> None:
 def web_fetch(url: str) -> None:
     """Fetch a page and print its text (read-only, no permission)."""
     _echo(browser_control.fetch_page(url))
+
+
+@main.group()
+def ocr() -> None:
+    """Read text from images using built-in Windows OCR (offline)."""
+
+
+@ocr.command(name="languages")
+def ocr_languages() -> None:
+    """List languages installed for Windows OCR."""
+    try:
+        languages = ocr_tool.available_languages()
+    except ocr_tool.OcrError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not languages:
+        _echo("No Windows OCR languages installed.")
+        return
+    _echo("Windows OCR languages: " + ", ".join(languages))
+
+
+@ocr.command(name="read")
+@click.argument("image", type=click.Path(exists=True, dir_okay=False, path_type=str))
+@click.option(
+    "--lang",
+    "language",
+    default=None,
+    help="OCR language tag (for example en-US or ta-IN).",
+)
+@click.option("--json", "as_json", is_flag=True, help="Print the full result as JSON.")
+def ocr_read(image: str, language: str | None, as_json: bool) -> None:
+    """Extract text from an image file (PNG/JPEG/BMP/TIFF/GIF)."""
+    try:
+        result = ocr_tool.ocr_image(image, language=language)
+    except ocr_tool.OcrError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if as_json:
+        _echo(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+    if not result["text"]:
+        _echo("(no text found)")
+        return
+    _echo(result["text"])
 
 
 @main.group()

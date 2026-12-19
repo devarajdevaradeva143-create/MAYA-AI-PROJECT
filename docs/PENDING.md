@@ -1,6 +1,6 @@
 # MAYA Project - Pending List
 
-Updated: 2026-12-07
+Updated: 2026-12-19
 
 ## In Progress
 
@@ -16,7 +16,6 @@ Updated: 2026-12-07
 
 - [ ] Connect laptop to phone
 - [ ] Pair Bluetooth earbuds (adapter on/off is done)
-- [ ] OCR (needs an OCR engine - tesseract not installed; Windows OCR evaluate pannanum)
 
 ## Deferred
 
@@ -24,6 +23,14 @@ Updated: 2026-12-07
 
 ## Done
 
+- [x] OCR: `maya ocr read <image> [--lang en-US]` / `maya ocr languages`
+  - Built-in Windows OCR (`Windows.Media.Ocr` via Windows PowerShell), offline,
+    no tesseract/Python dependency. Reads PNG/JPEG/BMP/TIFF/GIF; large images
+    downscaled to the OCR limit automatically. Clear error when the language
+    pack is missing (available languages listed).
+  - On this laptop OCR languages: `en-GB`, `en-US` (Tamil needs the Windows
+    Tamil OCR language feature installed).
+  - Tests: `JARVIS/custom/tests/test_ocr.py` (16 tests incl. a real Windows OCR render test)
 - [x] MAYA 3.0.0 merged GGUF on NPU: converted to FLM q4nx (474 tensors, 2.562 GiB),
   registered FLM tag `maya:4b` -> Lemonade `maya-4b-FLM`, `flm check` passes,
   `settings.yaml` points to it; pendrive read-only.

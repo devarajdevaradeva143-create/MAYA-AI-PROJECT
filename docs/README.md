@@ -9,7 +9,7 @@ Maya AI notes and guides.
 |---|---|
 | `STATUS.md` | current state, capability map, how to run |
 | `PENDING.md` | live pending list |
-| `UI-UX-PLAN.md` | Windows app UI/UX audit + redesign plan (proposed) |
+| `UI-UX-PLAN.md` | Windows app UI/UX audit + redesign plan (neon shell/Chat/Voice/Monitor done; remaining pages listed inside) |
 | `ENGINE-SETUP.md` | Lemonade / OpenJarvis engine, models, troubleshooting |
 | `ENGINE-BACKENDS.md` | CPU/GPU/NPU backend selector (Engine package, CLI, fallback) |
 | `WORLD-EXPLORER.md` | 3D Earth module: Google tiles, 3D Tiles, Street View, voice, gestures |

@@ -1,7 +1,8 @@
 # Maya AI - Project Status
 
 > **Single source of truth for the current state.**
-> Verified: 2026-12-05 on HP OmniBook 5 (Ryzen AI 5 340, Radeon 840M, 13.8 GB RAM)
+> Verified: 2026-12-05 on HP OmniBook 5 (Ryzen AI 5 340, Radeon 840M, 13.8 GB RAM);
+> OCR + docs updated 2026-12-19.
 > NPU model verified: 2026-12-09 (custom `maya-4b-FLM`, FLM tag `maya:4b`)
 >
 > Historical docs (`HANDOFF.md`, `IMPROVEMENT-PLAN.md`, `ROADMAP.md`, `*-PLAN.md`,
@@ -15,10 +16,14 @@ script, no Tamil Unicode, no emoji.
 
 ## Verified today
 
-- Core test suite: `608 passed, 1 skipped` (see `scripts/dev.ps1 test`)
+- Core test suite: `619 passed, 5 failed, 1 skipped` on 2026-12-19
+  (16 new OCR tests all pass; the 5 failures are `test_cloud.py` cases blocked
+  by local runtime `cloud.enabled: false` in `settings.yaml`, not code regressions).
+  With cloud enabled the same suite was `608 passed, 1 skipped` on 2026-12-05.
 - Ruff: clean on `JARVIS/custom` + `MAYA INTELLIGENCE`
 - Real-hardware checks: `monitor hardware`, `monitor storage`, `radios status`,
-  `cleanup scan` (425.6 MB reclaimable), `checkin`, `focus`, `web fetch`
+  `cleanup scan` (425.6 MB reclaimable), `checkin`, `focus`, `web fetch`,
+  `ocr languages` (`en-GB, en-US`) and `ocr read` on a rendered PNG (2026-12-19)
 - Custom NPU model: `E:\MAYA-3.0.0\maya-4b-Q4_K_M.gguf` (read-only) converted to
   FLM q4nx, registered as `maya:4b` -> Lemonade `maya-4b-FLM`; `flm check` passes,
   EngineManager loads it on NPU (ctx 8192), Tanglish replies verified. Pendrive untouched.
@@ -58,6 +63,7 @@ Task runner from the project root:
 | Check-in / focus | `maya checkin add/list/summary`, `maya focus start/status/stop/stats` |
 | Memory UX | `maya memory list/show/edit/delete/forget/clear/export/import` (AES-GCM export) |
 | Browser | `maya web open/search/fetch` |
+| OCR | `maya ocr read <image> [--lang]` / `maya ocr languages` - built-in Windows OCR (offline; installed language packs, here `en-GB`/`en-US`) |
 | Phone remote / P2P | implemented + token auth tests; real-network matrix pending (needs phone) |
 | 4B LoRA training | removed 2026-12-07 (local data, Kaggle dataset + kernels deleted) |
 

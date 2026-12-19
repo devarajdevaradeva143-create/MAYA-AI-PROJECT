@@ -151,9 +151,9 @@ re-check).
 Later work (after Phase 13): **engine backend selector**
 (`maya engine status/use/bench`, GPU verified, fallback to `Qwen3.5-2B-GGUF`),
 **phone remote / P2P** over LAN + internet (`fc7032e`, 61 P2P tests),
-**World Explorer** (`84a743c` + Cesium fix `a12852f`), and **Tamil voice**
+**World Explorer** (`84a743c` + Cesium fix `a12852f`), **Tamil voice**
 (Piper `ta_IN-rasa_female` TTS + faster-whisper `small` STT, verified
-round-trip).
+round-trip), and **built-in Windows OCR** (`maya ocr read/languages`).
 
 Verified: real model reply through the bridge (GPU ready today), `maya chat`
 produces answers, PIN set/unlock/change flows correct, English + Tamil
@@ -208,10 +208,11 @@ corrupt-store preservation, sensitive-file deny-list and `--ask-code`.
    fallback) and transliteration. Quality is bounded by the 2B model; the eval
    harness is the way to show any change. Treat it as best-effort.
 
-4. **Extra features — remaining designs**
-   OCR, focus mode, media control and PC cleanup are still design-only
-   (destructive cleanup needs explicit permission). Daily briefing and the
-   expense tracker are implemented (`maya briefing`, `maya expense`).
+4. **Extra features - done**
+   OCR is implemented (2026-12-19): `maya ocr read <image> [--lang]` and
+   `maya ocr languages` use built-in Windows OCR (offline, no tesseract).
+   Focus mode, media control and PC cleanup were also completed earlier - see
+   `docs/PENDING.md` for the live list. No remaining design-only extras here.
 
 5. **Release**
    A signed release APK (`MOBILE APPLICATION/`) still needs a keystore and

@@ -27,6 +27,7 @@ custom/
 │  ├─ voice.py        ← TTS (Piper → Windows SAPI), wake phrase
 │  ├─ voice_stt.py    ← offline Vosk STT (file + microphone)
 │  ├─ voice_clap.py   ← 3-clap wake detection
+│  ├─ ocr.py          ← built-in Windows OCR (read text from images, offline)
 │  └─ store.py        ← offline JSON store helper
 ├─ plugins/        ← future OpenJarvis plugins
 ├─ wheels/         ← offline wheels (vosk, comtypes, ...)
@@ -69,6 +70,8 @@ uv run maya devices pair phone
 uv run maya devices list
 uv run maya devices export phone --source "..\docs" --out "D:\maya\bundle.json"
 uv run maya devices import "D:\maya\bundle.json" --dest "D:\MayaInbox"
+uv run maya ocr languages            # installed Windows OCR languages
+uv run maya ocr read "C:\path\image.png" [--lang en-US] [--json]
 ```
 
 Cloud is a separate command (never mixed with offline memory):

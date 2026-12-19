@@ -1,16 +1,21 @@
 # Maya Windows App - UI/UX Plan
 
-> Status: proposed (2026-12-05). No code changes yet.
-> **Design direction update (2026-12-11): the neon-glass mockups win.**
-> The Voice and Chat screens plus the shell (sidebar + header) are now built
-> to the blue-neon glassmorphism mockups (`58075.png`, `58032.png`): navy
-> immersive backgrounds, cyan (#00E5FF) glow, glass panels, gradient bubbles.
-> The Monitoring page follows the System Monitor v2.5 screenshot in the same
-> neon-glass family (stat cards, 60-second unified chart, status footer).
-> Tokens and QSS live in `theme.py` (`NEON_*`), reusable widgets in
-> `app/ui/widgets/glass.py`. Everything else in this plan — calm microcopy,
-> honest system state, accessibility, keyboard rules, the P0-P3 roadmap for
-> the remaining pages — still applies.
+> Status: partly implemented (updated 2026-12-19).
+>
+> **Done (neon-glass redesign, 2026-12-11 -> 2026-12-19):** the shell
+> (sidebar + header), Chat, Voice and Monitoring pages are built to the
+> blue-neon glassmorphism mockups (`58075.png`, `58032.png`) and the System
+> Monitor v2.5 layout: navy immersive backgrounds, cyan (#00E5FF) glow, glass
+> panels, gradient bubbles, 60-second neon charts. Tokens and QSS live in
+> `theme.py` (`NEON_*`), reusable widgets in `app/ui/widgets/glass.py`.
+> **Still in the older style:** PC Control, Phone Remote, English Teacher,
+> Security and Settings pages.
+> **Still open from this plan (P2/P3):** UI scale 100/115/130%, sidebar
+> collapse (`Ctrl+B`), command palette (`Ctrl+K`), Settings label search,
+> motion/contrast polish and a manual real-screen visual pass.
+> Everything else in this plan - calm microcopy, honest system state,
+> accessibility, keyboard rules - still applies. Sections below are the
+> 2026-12-05 audit snapshot, kept for reference.
 > Scope: `WINDOWS APPLICATION/windows` only. Mobile app and voice/model quality are separate.
 > Audit basis: current PySide6 code (`app/ui/`), 31 Windows test files.
 
