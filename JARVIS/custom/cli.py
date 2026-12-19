@@ -68,6 +68,19 @@ from .tools import rag
 from .tools import audit as audit_trail
 from .tools import briefing as briefing_tool
 from .tools import expenses
+from .tools import habits as habits_tool
+from .tools import birthdays as birthdays_tool
+from .tools import clipboard as clipboard_tool
+from .tools import shortcuts as shortcuts_tool
+from .tools import disk_analyzer as disk_analyzer_tool
+from .tools import battery_saver as battery_saver_tool
+from .tools import network_monitor as network_monitor_tool
+from .tools import file_organizer as file_organizer_tool
+from .tools import weather as weather_tool
+from .tools import notifications as notifications_tool
+from .tools import emergency as emergency_tool
+from .tools import password_vault as vault_tool
+from .tools import clipboard_autoclear as clipboard_autoclear_tool
 from .tools import doctor as doctor_tool
 from .tools import jsonlog
 from .tools import biometrics
@@ -739,6 +752,123 @@ def monitor_storage() -> None:
         _echo("  no storage info")
 
 
+@monitor.command(name="bigfiles")
+@click.argument("path", required=False, default=None)
+@click.option(
+    "--min-mb",
+    default=disk_analyzer_tool.DEFAULT_MIN_MB,
+    show_default=True,
+    type=float,
+    help="Only show files at least this many MB.",
+)
+@click.option(
+    "--top",
+    default=disk_analyzer_tool.DEFAULT_TOP,
+    show_default=True,
+    type=int,
+    help="How many results to show.",
+)
+@click.option("--folders", is_flag=True, help="Show top-level folder totals instead of large files.")
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def monitor_bigfiles(
+    path: str | None,
+    min_mb: float,
+    top: int,
+    folders: bool,
+    as_json: bool,
+) -> None:
+    """Find large files or top-level folder sizes (read-only, never deletes)."""
+    try:
+        if folders:
+            data = disk_analyzer_tool.scan_folder_totals(path, top=top)
+        else:
+            data = disk_analyzer_tool.scan_large_files(path, min_mb=min_mb, top=top)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if as_json:
+        _echo(json.dumps(data, indent=2, ensure_ascii=False))
+        return
+    root_path = Path(data["root"])
+    if root_path.parent == root_path:
+        _echo("Note: scanning a whole drive can take a while.")
+    if folders:
+        _echo(f"Folder totals in {data['root']}:")
+        if not data["folders"]:
+            _echo("  (no subfolders)")
+        for item in data["folders"]:
+            _echo(f"  {item['size']:>10}  {item['files']} file(s)  {item['name']}")
+        _echo(f"Loose files: {data['loose_files']} ({data['loose_size']})")
+        _echo(f"Total: {data['total_files']} file(s), {data['total_size']}")
+        if data["errors"]:
+            _echo(f"Skipped {data['errors']} unreadable item(s).")
+        return
+    _echo(f"Large files in {data['root']} (>= {data['min_mb']:g} MB):")
+    if not data["matches"]:
+        _echo(f"  (none; scanned {data['scanned_files']} files)")
+    else:
+        for item in data["matches"]:
+            _echo(f"  {item['size']:>10}  {item['path']}")
+        if data["match_count"] > data["shown"]:
+            _echo(f"  ... {data['match_count'] - data['shown']} more")
+        _echo(
+            f"Matched {data['match_count']} file(s), total "
+            f"{cleanup_tool.format_size(data['matched_bytes'])}"
+        )
+    if data["errors"]:
+        _echo(f"Skipped {data['errors']} unreadable item(s).")
+
+
+@monitor.command(name="network")
+@click.option("--sample", default=2.0, show_default=True, type=float, help="Seconds to sample current rates.")
+@click.option(
+    "--speedtest",
+    is_flag=True,
+    help="Run a ~5 MB download speed test (asks permission; uses internet).",
+)
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def monitor_network(sample: float, speedtest: bool, as_json: bool) -> None:
+    """Show network rates/totals (local); optional speed test uses internet."""
+    try:
+        report = network_monitor_tool.network_report(sample)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    speed = network_monitor_tool.speed_test() if speedtest else None
+    if as_json:
+        payload = report if speed is None else {"report": report, "speedtest": speed}
+        _echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+    if "error" in report:
+        _echo(f"Network monitor error: {report['error']}")
+    else:
+        _echo("Network monitor (local only):")
+        _echo(f"  Download now: {report['down_kbps']} KB/s")
+        _echo(f"  Upload now: {report['up_kbps']} KB/s")
+        _echo(
+            f"  Since boot: sent {report['sent']}, received {report['received']} "
+            f"(total {report['total']})"
+        )
+        interfaces = report.get("interfaces") or []
+        if interfaces:
+            names = ", ".join(
+                f"{item['name']}"
+                + (f" ({item['speed_mbps']} Mbps)" if item.get("speed_mbps") else "")
+                for item in interfaces
+            )
+            _echo(f"  Active interfaces: {names}")
+        else:
+            _echo("  Active interfaces: none detected")
+    if speed is not None:
+        if speed.get("cancelled"):
+            _echo("Speed test: Cancelled.")
+        elif not speed.get("ok"):
+            _echo(f"Speed test: {speed.get('error', 'failed')}")
+        else:
+            _echo(
+                f"Speed test: {speed['mbps']} Mbps download "
+                f"({speed['megabytes']} MB in {speed['seconds']} s)"
+            )
+
+
 @monitor.command(name="start")
 def monitor_start() -> None:
     """Start the background monitor loop (prints alerts as they fire)."""
@@ -763,6 +893,62 @@ def monitor_stop() -> None:
     """Stop the background monitor loop."""
     monitor_loop.stop()
     _echo("Monitor loop stopped.")
+
+
+@main.group()
+def battery() -> None:
+    """Battery: status, saver tips, and Windows power plan switch."""
+
+
+@battery.command(name="status")
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def battery_status(as_json: bool) -> None:
+    """Show battery level, charging state, time left and power plan."""
+    report = battery_saver_tool.battery_report()
+    if as_json:
+        _echo(json.dumps(report, indent=2, ensure_ascii=False))
+        return
+    suffix = ""
+    if report["charging"] is True:
+        suffix = " (charging)"
+    elif report["charging"] is False:
+        suffix = " (on battery)"
+    _echo(f"Battery: {report['percentage_text']}{suffix}")
+    if report.get("time_left"):
+        _echo(f"Time left: {report['time_left']}")
+    scheme = report.get("power_scheme")
+    _echo(f"Power plan: {scheme['name'] if scheme else 'unknown'}")
+    if report.get("note") and report.get("percentage") is None:
+        _echo(f"Note: {report['note']}")
+
+
+@battery.command(name="tips")
+def battery_tips() -> None:
+    """Show battery saving tips based on the current charge."""
+    report = battery_saver_tool.battery_report()
+    _echo("Battery tips:")
+    for line in battery_saver_tool.battery_tips(report):
+        _echo(f"- {line}")
+
+
+@battery.command(name="saver")
+@click.argument("state", type=click.Choice(["on", "off"]))
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def battery_saver(state: str, yes: bool) -> None:
+    """Switch the Windows power plan (Power saver on / Balanced off)."""
+    label = "Power saver" if state == "on" else "Balanced"
+    if not yes and not click.confirm(
+        f"Switch Windows power plan to {label}?", default=False
+    ):
+        _echo("Cancelled.")
+        return
+    result = battery_saver_tool.set_power_scheme(state, ask_permission=False)
+    if result.get("cancelled"):
+        _echo("Cancelled.")
+        return
+    if not result.get("ok"):
+        raise click.ClickException(result.get("error") or "could not change power plan")
+    _echo(result.get("message") or f"Power plan set to {label}.")
 
 
 @main.group()
@@ -857,6 +1043,118 @@ def cleanup_delete(categories: tuple, yes: bool) -> None:
     )
     if result["errors"]:
         _echo(f"Skipped {result['errors']} files (locked / permission).")
+
+
+@main.group()
+def organize() -> None:
+    """Smart file organizer: plan (dry-run), apply, undo, last."""
+
+
+def _print_organize_plan(plan: dict) -> None:
+    _echo(f"Organize plan for {plan['folder']}:")
+    if not plan["moves"]:
+        _echo("  Nothing to organize.")
+    for item in plan["moves"][:50]:
+        _echo(f"  {item['category']:<10} {item['name']}")
+    if plan["total_files"] > 50:
+        _echo(f"  ... {plan['total_files'] - 50} more")
+    if plan["counts"]:
+        summary = ", ".join(f"{name}={count}" for name, count in plan["counts"].items())
+        _echo(
+            f"Total: {plan['total_files']} file(s), "
+            f"{cleanup_tool.format_size(plan['total_bytes'])} ({summary})"
+        )
+    if plan["skipped"]:
+        skipped = ", ".join(f"{reason}={count}" for reason, count in plan["skipped"].items())
+        _echo(f"Skipped: {skipped}")
+
+
+@organize.command(name="plan")
+@click.argument("folder")
+def organize_plan(folder: str) -> None:
+    """Show what would move where (dry-run, changes nothing)."""
+    try:
+        plan = file_organizer_tool.build_organize_plan(folder)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _print_organize_plan(plan)
+
+
+@organize.command(name="apply")
+@click.argument("folder")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def organize_apply(folder: str, yes: bool) -> None:
+    """Move top-level files into category folders after confirmation."""
+    try:
+        plan = file_organizer_tool.build_organize_plan(folder)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _print_organize_plan(plan)
+    if plan["total_files"] == 0:
+        _echo("Nothing to organize.")
+        return
+    if not yes and not click.confirm(
+        f"Move {plan['total_files']} file(s) into category folders?", default=False
+    ):
+        _echo("Cancelled.")
+        return
+    result = file_organizer_tool.apply_organize_plan(folder)
+    _echo(
+        f"Moved {result['count']} file(s) "
+        f"({cleanup_tool.format_size(result['total_bytes'])}) into category folders."
+    )
+    if result["failed"]:
+        _echo(f"Failed: {len(result['failed'])} file(s)")
+        for item in result["failed"][:5]:
+            _echo(f"  {item['src']}: {item['error']}")
+    if not result["undo_saved"]:
+        _echo("Warning: the undo log could not be saved.")
+
+
+@organize.command(name="undo")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def organize_undo(yes: bool) -> None:
+    """Reverse the most recent organize run where safe."""
+    run = file_organizer_tool.last_organize_run()
+    if run is None:
+        _echo("No organize run to undo.")
+        return
+    _echo(
+        f"Last run {run['id']} ({run['applied_at']}) moved "
+        f"{len(run['moved'])} file(s) in {run['folder']}."
+    )
+    if not yes and not click.confirm("Undo this organize run?", default=False):
+        _echo("Cancelled.")
+        return
+    result = file_organizer_tool.undo_last_organize()
+    if not result.get("ok"):
+        _echo(result.get("error") or "Could not undo the last run.")
+        return
+    _echo(f"Restored {result['count']} file(s).")
+    if result["skipped_count"]:
+        _echo(f"Skipped {result['skipped_count']} file(s):")
+        for item in result["skipped"][:5]:
+            _echo(f"  {item['src']}: {item['reason']}")
+        if result["remaining"]:
+            _echo(f"{result['remaining']} item(s) remain in the undo log.")
+    if not result["undo_saved"]:
+        _echo("Warning: the undo log could not be updated.")
+
+
+@organize.command(name="last")
+def organize_last() -> None:
+    """Show the most recent organize run and its moves."""
+    run = file_organizer_tool.last_organize_run()
+    if run is None:
+        _echo("No organize runs recorded.")
+        return
+    _echo(f"Last organize run: {run['id']} ({run['applied_at']})")
+    _echo(f"Folder: {run['folder']}")
+    _echo(f"Moved: {len(run['moved'])} file(s)")
+    for item in run["moved"][:20]:
+        _echo(f"  {Path(item['src']).name} -> {item['dest']}")
+    if len(run["moved"]) > 20:
+        _echo(f"  ... {len(run['moved']) - 20} more")
 
 
 @main.group()
@@ -2112,6 +2410,861 @@ def expense_summary(month: str | None) -> None:
     for category, total in data["by_category"].items():
         share = (total / data["total"] * 100) if data["total"] else 0
         _echo(f"  {category:<12} {total:>10.2f}  ({share:.0f}%)")
+
+
+@main.group()
+def habit() -> None:
+    """Habit tracker (offline): add, list, done, undo, stats, remove."""
+
+
+@habit.command(name="add")
+@click.argument("name")
+def habit_add(name: str) -> None:
+    """Add a habit to track."""
+    try:
+        entry = habits_tool.add_habit(name)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Habit added: {entry['name']}")
+
+
+@habit.command(name="list")
+def habit_list() -> None:
+    """List habits with streaks."""
+    items = habits_tool.list_habits()
+    if not items:
+        _echo("No habits yet. Add one: maya habit add \"Workout\"")
+        return
+    for item in items:
+        box = "[x]" if item["done_today"] else "[ ]"
+        _echo(
+            f"  {box} {item['name']}  streak {item['streak']}  "
+            f"best {item['best_streak']}  done {item['done_count']}"
+        )
+
+
+@habit.command(name="done")
+@click.argument("name")
+@click.option("--date", "day", default=None, help="Date YYYY-MM-DD (default: today)")
+def habit_done(name: str, day: str | None) -> None:
+    """Mark a habit done for a day."""
+    try:
+        result = habits_tool.mark_done(name, day)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if result["added"]:
+        _echo(
+            f"Marked '{result['name']}' done on {result['date']} "
+            f"(streak {result['streak']})."
+        )
+    else:
+        _echo(
+            f"'{result['name']}' was already done on {result['date']} "
+            f"(streak {result['streak']})."
+        )
+
+
+@habit.command(name="undo")
+@click.argument("name")
+@click.option("--date", "day", default=None, help="Date YYYY-MM-DD (default: today)")
+def habit_undo(name: str, day: str | None) -> None:
+    """Remove a done mark for a day."""
+    try:
+        result = habits_tool.undo_done(name, day)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if result["removed"]:
+        _echo(f"Undid '{result['name']}' for {result['date']} (streak {result['streak']}).")
+    else:
+        _echo(f"'{result['name']}' was not marked done on {result['date']}.")
+
+
+@habit.command(name="stats")
+@click.argument("name", required=False, default=None)
+def habit_stats(name: str | None) -> None:
+    """Show overall stats or stats for one habit."""
+    try:
+        data = habits_tool.habit_stats(name)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if name:
+        _echo(f"{data['name']}:")
+        _echo(f"  done today: {'yes' if data['done_today'] else 'no'}")
+        _echo(f"  current streak: {data['streak']} day(s)")
+        _echo(f"  best streak: {data['best_streak']} day(s)")
+        _echo(f"  last 7 days: {data['last_7_days_done']}/7")
+        _echo(f"  total done: {data['done_count']}")
+        return
+    _echo(f"Habits: {data['habits']}")
+    _echo(f"Done today: {data['done_today']}/{data['habits']} ({data['today_percent']}%)")
+    _echo(
+        f"Last 7 days: {data['last_7_days_done']}/{data['habits'] * 7} "
+        f"({data['last_7_days_percent']}%)"
+    )
+    _echo(f"Best streak: {data['best_streak']} day(s)")
+    for row in data["week"]:
+        _echo(f"  {row['date']}  {row['done']}/{row['total']}")
+
+
+@habit.command(name="remove")
+@click.argument("name")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def habit_remove(name: str, yes: bool) -> None:
+    """Remove a habit and its history."""
+    try:
+        target = habits_tool.get_habit(name)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if not yes and not click.confirm(
+        f"Remove habit '{target['name']}' and its history?", default=False
+    ):
+        _echo("Cancelled.")
+        return
+    try:
+        removed = habits_tool.remove_habit(name)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Habit removed: {removed['name']}")
+
+
+@main.group()
+def birthday() -> None:
+    """Birthday reminders (offline): add, list, upcoming, remove."""
+
+
+@birthday.command(name="add")
+@click.argument("name")
+@click.argument("date_value")
+@click.option("--note", "-n", default="", help="Short note.")
+def birthday_add(name: str, date_value: str, note: str) -> None:
+    """Add a birthday (YYYY-MM-DD or MM-DD)."""
+    try:
+        entry = birthdays_tool.add_birthday(name, date_value, note)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Birthday added: {entry['name']} ({entry['date']})")
+
+
+@birthday.command(name="list")
+def birthday_list() -> None:
+    """List saved birthdays."""
+    entries = birthdays_tool.list_birthdays()
+    if not entries:
+        _echo("No birthdays saved.")
+        return
+    upcoming = {
+        item["id"]: item
+        for item in birthdays_tool.upcoming_birthdays(days=366)
+    }
+    for entry in entries:
+        when = upcoming.get(entry["id"])
+        next_text = ""
+        if when:
+            next_text = f"  next in {when['days_until']} day(s) ({when['next_date']})"
+        note = f"  - {entry['note']}" if entry.get("note") else ""
+        _echo(f"  {entry['date']}  {entry['name']}{next_text}{note}")
+
+
+@birthday.command(name="upcoming")
+@click.option("--days", default=birthdays_tool.DEFAULT_UPCOMING_DAYS, show_default=True, type=int)
+def birthday_upcoming(days: int) -> None:
+    """Show upcoming birthdays within a window of days."""
+    try:
+        items = birthdays_tool.upcoming_birthdays(days=days)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if not items:
+        _echo(f"No birthdays in the next {days} day(s).")
+        return
+    for item in items:
+        when = "today" if item["days_until"] == 0 else f"in {item['days_until']} day(s)"
+        age = f", turns {item['age']}" if item.get("age") is not None else ""
+        note = f" - {item['note']}" if item.get("note") else ""
+        _echo(f"  {when}: {item['name']} ({item['next_date']}{age}){note}")
+
+
+@birthday.command(name="remove")
+@click.argument("name_or_id")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def birthday_remove(name_or_id: str, yes: bool) -> None:
+    """Remove a birthday."""
+    try:
+        target = birthdays_tool.find_birthday(name_or_id)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if not yes and not click.confirm(
+        f"Remove birthday for '{target['name']}' ({target['date']})?", default=False
+    ):
+        _echo("Cancelled.")
+        return
+    try:
+        removed = birthdays_tool.remove_birthday(target["id"])
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Birthday removed: {removed['name']} ({removed['date']})")
+
+
+@main.group()
+def clipboard() -> None:
+    """Clipboard: read/write and saved snapshots (local, permission-gated)."""
+
+
+@main.group()
+def shortcuts() -> None:
+    """Keyboard shortcut reference (offline): list, search, categories, show."""
+
+
+def _shortcut_line(item: dict) -> str:
+    return f"  {item['keys']:<28} {item['description']}"
+
+
+@shortcuts.command(name="list")
+@click.option("--category", "-c", default=None, help="Limit to one category.")
+def shortcuts_list(category: str | None) -> None:
+    """List shortcuts, optionally filtered by category."""
+    try:
+        items = shortcuts_tool.list_shortcuts(category)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if category:
+        cat_id = items[0]["category"] if items else category
+        _echo(f"{shortcuts_tool.CATEGORY_DISPLAY.get(cat_id, cat_id)}:")
+        for item in items:
+            _echo(_shortcut_line(item))
+        return
+    for cat in shortcuts_tool.list_categories():
+        _echo(f"{cat['name']}:")
+        for item in shortcuts_tool.list_shortcuts(cat["id"]):
+            _echo(_shortcut_line(item))
+
+
+@shortcuts.command(name="search")
+@click.argument("query", nargs=-1, required=True)
+def shortcuts_search(query: tuple) -> None:
+    """Search shortcut keys and descriptions."""
+    text = " ".join(query)
+    items = shortcuts_tool.search_shortcuts(text)
+    if not items:
+        _echo(f"No shortcuts found for '{text}'.")
+        return
+    _echo(f"Shortcuts matching '{text}' ({len(items)}):")
+    for item in items:
+        _echo(_shortcut_line(item))
+
+
+@shortcuts.command(name="categories")
+def shortcuts_categories() -> None:
+    """List shortcut categories and counts."""
+    for cat in shortcuts_tool.list_categories():
+        _echo(f"  {cat['name']}: {cat['count']} shortcut(s)  (id: {cat['id']})")
+
+
+@shortcuts.command(name="show")
+@click.argument("shortcut_id")
+def shortcuts_show(shortcut_id: str) -> None:
+    """Show one shortcut by id."""
+    item = shortcuts_tool.get_shortcut(shortcut_id)
+    if item is None:
+        raise click.ClickException(f"shortcut not found: {shortcut_id}")
+    _echo(f"{item['keys']}")
+    _echo(f"{item['description']}")
+    _echo(f"Category: {shortcuts_tool.CATEGORY_DISPLAY.get(item['category'], item['category'])}")
+    _echo(f"Id: {item['id']}")
+
+
+@clipboard.command(name="read")
+@click.option("--save", is_flag=True, help="Also save the text to clipboard history.")
+def clipboard_read(save: bool) -> None:
+    """Read the current clipboard (asks permission)."""
+    try:
+        text = clipboard_tool.capture_clipboard()
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc))
+    if text is None:
+        _echo("Cancelled.")
+        return
+    if not text.strip():
+        _echo("Clipboard is empty.")
+        return
+    _echo(text)
+    if save:
+        try:
+            result = clipboard_tool.save_clipboard_item(text)
+        except (ValueError, OSError) as exc:
+            raise click.ClickException(str(exc))
+        if result is None:
+            _echo("Clipboard is empty.")
+        elif result["duplicate"]:
+            _echo("Already saved as the most recent item.")
+        else:
+            _echo("Saved to clipboard history.")
+
+
+@clipboard.command(name="save")
+def clipboard_save() -> None:
+    """Save the current clipboard as a history snapshot (asks permission)."""
+    try:
+        result = clipboard_tool.save_clipboard_item()
+    except PermissionError:
+        _echo("Cancelled.")
+        return
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if result is None:
+        _echo("Clipboard is empty. Nothing saved.")
+        return
+    if result["duplicate"]:
+        _echo("Already saved as the most recent item.")
+        return
+    size = len(result["text"].encode("utf-8"))
+    _echo(f"Saved clipboard item ({size} bytes).")
+
+
+@clipboard.command(name="list")
+@click.option("--limit", default=20, show_default=True, type=int, help="How many items to show.")
+def clipboard_list(limit: int) -> None:
+    """List saved clipboard snapshots (short previews only)."""
+    items = clipboard_tool.list_clipboard_history(limit)
+    if not items:
+        _echo("Clipboard history is empty.")
+        return
+    for index, item in enumerate(items, start=1):
+        preview = clipboard_tool.preview_text(item["text"])
+        _echo(f"  [{index}] {item['saved_at']}  {preview}")
+
+
+@clipboard.command(name="show")
+@click.argument("index_or_id")
+def clipboard_show(index_or_id: str) -> None:
+    """Show one saved snapshot in full."""
+    try:
+        item = clipboard_tool.get_clipboard_item(index_or_id)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    _echo(item["text"])
+
+
+@clipboard.command(name="copy")
+@click.argument("index_or_id")
+def clipboard_copy(index_or_id: str) -> None:
+    """Copy a saved snapshot back to the real clipboard (asks permission)."""
+    try:
+        copied = clipboard_tool.copy_clipboard_item(index_or_id)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc))
+    if not copied:
+        _echo("Cancelled.")
+        return
+    _echo("Copied saved clipboard item to clipboard.")
+
+
+@clipboard.command(name="delete")
+@click.argument("index_or_id")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def clipboard_delete(index_or_id: str, yes: bool) -> None:
+    """Delete one saved snapshot."""
+    try:
+        item = clipboard_tool.get_clipboard_item(index_or_id)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    items = clipboard_tool.list_clipboard_history(clipboard_tool.MAX_ITEMS)
+    position = next(
+        (index for index, row in enumerate(items, start=1) if row["id"] == item["id"]),
+        1,
+    )
+    if not yes and not click.confirm(
+        f"Delete saved clipboard item #{position}?", default=False
+    ):
+        _echo("Cancelled.")
+        return
+    try:
+        clipboard_tool.delete_clipboard_item(item["id"])
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Deleted saved clipboard item #{position}.")
+
+
+@clipboard.command(name="clear")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def clipboard_clear(yes: bool) -> None:
+    """Remove all saved clipboard snapshots."""
+    items = clipboard_tool.list_clipboard_history(clipboard_tool.MAX_ITEMS)
+    if not items:
+        _echo("Clipboard history is empty.")
+        return
+    if not yes and not click.confirm(
+        f"Clear all {len(items)} saved clipboard item(s)?", default=False
+    ):
+        _echo("Cancelled.")
+        return
+    try:
+        count = clipboard_tool.clear_clipboard_history()
+    except OSError as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Cleared {count} saved clipboard item(s).")
+
+
+def _fmt_num(value: object) -> str:
+    if isinstance(value, bool) or value is None:
+        return "N/A"
+    try:
+        return f"{float(value):g}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+@main.group()
+def vault() -> None:
+    """Local encrypted password vault (master password prompted hidden)."""
+
+
+def _vault_master(prompt: str = "Master password") -> str:
+    return click.prompt(prompt, hide_input=True, default="", show_default=False)
+
+
+@vault.command(name="init")
+def vault_init() -> None:
+    """Create a new encrypted local vault."""
+    if vault_tool.vault_exists():
+        raise click.ClickException("Vault already exists.")
+    password = click.prompt(
+        "Master password",
+        hide_input=True,
+        confirmation_prompt=True,
+        default="",
+        show_default=False,
+    )
+    try:
+        vault_tool.init_vault(password)
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo("Vault created.")
+
+
+@vault.command(name="add")
+@click.argument("name")
+@click.option("--username", default="", help="Username or email for this entry.")
+@click.option("--generate", is_flag=True, help="Generate a strong random password.")
+def vault_add(name: str, username: str, generate: bool) -> None:
+    """Add a vault entry (asks for master password, then entry password)."""
+    master = _vault_master()
+    try:
+        data = vault_tool.unlock_vault(master)
+        if vault_tool.get_entry(data, name) is not None:
+            raise click.ClickException(f"entry already exists: {name}")
+        if generate:
+            entry_password = vault_tool.generate_password()
+        else:
+            entry_password = click.prompt(
+                f"Password for {name}",
+                hide_input=True,
+                confirmation_prompt=True,
+                default="",
+                show_default=False,
+            )
+        entry = vault_tool.add_entry(
+            data, name, entry_password, username=username
+        )
+        vault_tool.save_vault(data, master)
+    except click.ClickException:
+        raise
+    except (vault_tool.VaultError, ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    line = f"Saved vault entry: {entry['name']}"
+    if entry["username"]:
+        line += f" (username: {entry['username']})"
+    _echo(line)
+    if generate:
+        _echo(
+            f"Generated a {len(entry_password)}-character password for {entry['name']}. "
+            f"View it with 'maya vault get {entry['name']} --show'."
+        )
+
+
+@vault.command(name="list")
+def vault_list() -> None:
+    """List saved vault entry names and usernames (never passwords)."""
+    master = _vault_master()
+    try:
+        entries = vault_tool.list_entries(vault_tool.unlock_vault(master))
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if not entries:
+        _echo("Vault is empty.")
+        return
+    _echo(f"Vault entries ({len(entries)}):")
+    for entry in entries:
+        username = entry.get("username") or "-"
+        line = f"  {entry['name']}  username: {username}"
+        if entry.get("updated_at"):
+            line += f"  updated: {entry['updated_at']}"
+        _echo(line)
+
+
+def _vault_verify_hello(data: dict) -> None:
+    """Require Windows Hello when the vault opted in to the reveal gate."""
+    if not vault_tool.hello_required(data):
+        return
+    result = biometrics.face_verify()
+    if not result.get("ok"):
+        detail = result.get("error") or "verification failed"
+        raise click.ClickException(f"Windows Hello verification failed: {detail}")
+
+
+@vault.group(name="hello")
+def vault_hello() -> None:
+    """Optional Windows Hello gate before revealing or copying passwords."""
+
+
+@vault_hello.command(name="status")
+def vault_hello_status() -> None:
+    """Show whether Windows Hello is required for password reveal."""
+    master = _vault_master()
+    try:
+        enabled = vault_tool.hello_required(vault_tool.unlock_vault(master))
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(
+        "Windows Hello required: yes"
+        if enabled
+        else "Windows Hello required: no"
+    )
+
+
+@vault_hello.command(name="enable")
+def vault_hello_enable() -> None:
+    """Require a successful Windows Hello check before revealing passwords."""
+    master = _vault_master()
+    try:
+        data = vault_tool.unlock_vault(master)
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    status = biometrics.face_status()
+    if not status.get("available"):
+        detail = status.get("error") or "Windows Hello is not available."
+        raise click.ClickException(
+            f"{detail} Set it up in Windows Settings > Accounts > Sign-in options."
+        )
+    result = biometrics.face_verify()
+    if not result.get("ok"):
+        detail = result.get("error") or "verification failed"
+        raise click.ClickException(
+            f"Windows Hello verification failed: {detail}"
+        )
+    try:
+        vault_tool.set_hello_required(data, True)
+        vault_tool.save_vault(data, master)
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo("Windows Hello required for vault password reveal.")
+
+
+@vault_hello.command(name="disable")
+def vault_hello_disable() -> None:
+    """Stop requiring Windows Hello (master password is still required)."""
+    master = _vault_master()
+    try:
+        data = vault_tool.unlock_vault(master)
+        vault_tool.set_hello_required(data, False)
+        vault_tool.save_vault(data, master)
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo("Windows Hello no longer required for vault password reveal.")
+
+
+@vault.command(name="get")
+@click.argument("name")
+@click.option("--show", is_flag=True, help="Show the entry password explicitly.")
+@click.option("--copy", is_flag=True, help="Copy the password to the clipboard (default).")
+@click.option(
+    "--clear-after",
+    "clear_after",
+    type=click.IntRange(min=0, max=clipboard_autoclear_tool.MAX_CLEAR_SECONDS),
+    default=clipboard_autoclear_tool.DEFAULT_CLEAR_SECONDS,
+    show_default=True,
+    help="Seconds before clearing the copied password from the clipboard (0 disables).",
+)
+@click.option("--no-clear", is_flag=True, help="Keep the copied password on the clipboard.")
+def vault_get(
+    name: str, show: bool, copy: bool, clear_after: int, no_clear: bool
+) -> None:
+    """Copy an entry password to the clipboard, or --show it explicitly."""
+    if show and copy:
+        raise click.ClickException("Choose either --show or --copy.")
+    master = _vault_master()
+    try:
+        data = vault_tool.unlock_vault(master)
+        entry = vault_tool.get_entry(data, name)
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if entry is None:
+        raise click.ClickException(f"entry not found: {name}")
+    _vault_verify_hello(data)
+    if show:
+        _echo(f"Name: {entry['name']}")
+        if entry.get("username"):
+            _echo(f"Username: {entry['username']}")
+        _echo(f"Password: {entry['password']}")
+        return
+    result = clipboard_tool.write_clipboard(entry["password"])
+    if result == "Cancelled":
+        _echo("Cancelled.")
+        return
+    if result != "Clipboard updated":
+        raise click.ClickException(str(result))
+    _echo(f"Copied password for {entry['name']} to clipboard.")
+    if no_clear or clear_after <= 0:
+        return
+    if clipboard_autoclear_tool.schedule_clear(entry["password"], clear_after):
+        _echo(f"Clipboard will be cleared in {clear_after} seconds.")
+    else:
+        _echo("Could not schedule clipboard auto-clear; clear it manually.")
+
+
+@vault.command(name="remove")
+@click.argument("name")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def vault_remove(name: str, yes: bool) -> None:
+    """Remove one vault entry."""
+    master = _vault_master()
+    try:
+        data = vault_tool.unlock_vault(master)
+        entry = vault_tool.get_entry(data, name)
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    if entry is None:
+        raise click.ClickException(f"entry not found: {name}")
+    if not yes and not click.confirm(f"Remove vault entry {entry['name']}?", default=False):
+        _echo("Cancelled.")
+        return
+    try:
+        vault_tool.remove_entry(data, entry["name"])
+        vault_tool.save_vault(data, master)
+    except (vault_tool.VaultError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Removed vault entry: {entry['name']}")
+
+
+@vault.command(name="change-password")
+def vault_change_password() -> None:
+    """Change the vault master password."""
+    old_password = click.prompt(
+        "Current master password", hide_input=True, default="", show_default=False
+    )
+    new_password = click.prompt(
+        "New master password",
+        hide_input=True,
+        confirmation_prompt=True,
+        default="",
+        show_default=False,
+    )
+    try:
+        vault_tool.change_master_password(old_password, new_password)
+    except (vault_tool.VaultError, ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo("Master password changed.")
+
+
+@main.group()
+def emergency() -> None:
+    """Emergency mode: local contacts and permission-gated alert (no SMS/calls)."""
+
+
+@emergency.group(name="contact")
+def emergency_contact() -> None:
+    """Manage local emergency contacts."""
+
+
+@emergency_contact.command(name="add")
+@click.argument("name")
+@click.argument("phone")
+@click.option("--note", default="", help="Optional note (relation, address, etc.).")
+def emergency_contact_add(name: str, phone: str, note: str) -> None:
+    """Add an emergency contact."""
+    try:
+        contact = emergency_tool.add_contact(name, phone, note)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Saved emergency contact: {contact['name']} ({contact['phone']})")
+
+
+@emergency_contact.command(name="list")
+def emergency_contact_list() -> None:
+    """List saved emergency contacts."""
+    contacts = emergency_tool.list_contacts()
+    if not contacts:
+        _echo("No emergency contacts saved.")
+        return
+    for contact in contacts:
+        line = f"  {contact['name']}: {contact['phone']}"
+        if contact.get("note"):
+            line += f"  ({contact['note']})"
+        _echo(line)
+
+
+@emergency_contact.command(name="remove")
+@click.argument("name")
+@click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+def emergency_contact_remove(name: str, yes: bool) -> None:
+    """Remove an emergency contact."""
+    try:
+        contact = emergency_tool.list_contacts()
+        matches = [
+            item for item in contact
+            if item["name"].casefold() == name.strip().casefold() or item["id"] == name.strip()
+        ]
+    except OSError as exc:
+        raise click.ClickException(str(exc))
+    if not matches:
+        raise click.ClickException(f"contact not found: {name}")
+    if not yes and not click.confirm(
+        f"Remove emergency contact {matches[0]['name']}?", default=False
+    ):
+        _echo("Cancelled.")
+        return
+    try:
+        removed = emergency_tool.remove_contact(name)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    _echo(f"Removed emergency contact: {removed['name']}")
+
+
+@emergency.command(name="alert")
+@click.option("--message", default="", help="Message shown on the emergency card.")
+@click.option("--no-sound", is_flag=True, help="Do not play the short alarm sound.")
+@click.option("--no-notify", is_flag=True, help="Do not show a Windows notification.")
+def emergency_alert(message: str, no_sound: bool, no_notify: bool) -> None:
+    """Show the emergency card (asks permission; never sends SMS/calls)."""
+    result = emergency_tool.trigger_alert(
+        message=message,
+        sound=not no_sound,
+        notify=not no_notify,
+    )
+    if result.get("cancelled"):
+        _echo("Cancelled.")
+        return
+    _echo(result["card_text"])
+    sound = result.get("sound")
+    if sound is not None:
+        if sound.get("ok"):
+            _echo("Sound played.")
+        else:
+            _echo(f"Sound unavailable: {sound.get('error') or 'unknown error'}")
+    notify = result.get("notify")
+    if notify is not None:
+        if notify.get("ok"):
+            _echo("Windows notification shown.")
+        else:
+            _echo(f"Windows notification unavailable: {notify.get('error') or 'unknown error'}")
+
+
+@main.group()
+def notifications() -> None:
+    """Windows notifications: access status and local summary (read-only)."""
+
+
+def _print_settings_steps(steps: list) -> None:
+    if not steps:
+        return
+    _echo("To enable access:")
+    for step in steps:
+        _echo(f"  - {step}")
+
+
+@notifications.command(name="status")
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def notifications_status(as_json: bool) -> None:
+    """Show Windows notification-listener access status."""
+    result = notifications_tool.notification_status()
+    if as_json:
+        _echo(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+    _echo(f"Notification access: {result.get('access', 'Unavailable')}")
+    if not result.get("ok"):
+        _echo(f"Status: {result.get('error') or 'unavailable'}")
+        _print_settings_steps(result.get("settings_steps") or [])
+
+
+@notifications.command(name="summary")
+@click.option("--limit", default=notifications_tool.DEFAULT_LIMIT, show_default=True, type=int, help="How many recent notifications to read.")
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def notifications_summary(limit: int, as_json: bool) -> None:
+    """Summarize recent Windows notifications grouped by app (local only)."""
+    try:
+        result = notifications_tool.summary(limit=limit)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    if as_json:
+        _echo(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+    if not result.get("ok"):
+        _echo(f"Could not read notifications: {result.get('error') or 'unavailable'}")
+        _print_settings_steps(result.get("settings_steps") or [])
+        return
+    if not result.get("groups"):
+        _echo("No recent notifications.")
+        return
+    _echo(
+        f"Recent notifications ({result.get('shown', 0)} read, "
+        f"{result.get('group_count', len(result['groups']))} app(s)):"
+    )
+    for group in result["groups"]:
+        line = f"  {group['app']} ({group['count']})"
+        if group.get("latest_title"):
+            line += f": {group['latest_title']}"
+        if group.get("latest_time"):
+            line += f"  [{group['latest_time']}]"
+        _echo(line)
+        body = notifications_tool.preview_text(group.get("latest_body") or "")
+        if body:
+            _echo(f"    {body}")
+
+
+@main.command(name="weather")
+@click.option("--city", default=None, help="City name (default: weather.city in settings.yaml).")
+@click.option("--days", default=weather_tool.DEFAULT_DAYS, show_default=True, type=int, help="Forecast days (1-3).")
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+def weather_now(city: str | None, days: int, as_json: bool) -> None:
+    """Fetch current weather and a short forecast via Open-Meteo (asks permission first)."""
+    try:
+        data = weather_tool.get_weather(city=city, days=days)
+    except PermissionError:
+        _echo("Cancelled.")
+        return
+    except (ValueError, RuntimeError) as exc:
+        raise click.ClickException(str(exc))
+    if as_json:
+        _echo(json.dumps(data, indent=2, ensure_ascii=False))
+        return
+    where = ", ".join(
+        part for part in (data.get("city"), data.get("admin1"), data.get("country")) if part
+    )
+    _echo(f"Weather for {where} ({data.get('provider')}):")
+    current = data.get("current") or {}
+    if current.get("temperature") is not None:
+        line = f"Now: {_fmt_num(current.get('temperature'))} C"
+        if current.get("feels_like") is not None:
+            line += f" (feels like {_fmt_num(current.get('feels_like'))} C)"
+        if current.get("condition"):
+            line += f", {current['condition']}"
+        _echo(line)
+    details = []
+    if current.get("humidity") is not None:
+        details.append(f"Humidity: {_fmt_num(current.get('humidity'))}%")
+    if current.get("wind_kmh") is not None:
+        details.append(f"Wind: {_fmt_num(current.get('wind_kmh'))} km/h")
+    if details:
+        _echo("  ".join(details))
+    for index, day in enumerate(data.get("daily") or []):
+        high = _fmt_num(day.get("high"))
+        low = _fmt_num(day.get("low"))
+        condition = day.get("condition") or ""
+        if index == 0:
+            _echo(f"Today: high {high} C / low {low} C, {condition}")
+        else:
+            _echo(f"{day.get('date')}: high {high} C / low {low} C, {condition}")
 
 
 @main.group()

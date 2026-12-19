@@ -40,10 +40,9 @@ def _fake_sources(monkeypatch):
     monkeypatch.setattr(
         monitor, "get_ram_usage", lambda: {"percent": 40.0, "free_gb": 8.0}
     )
-    monkeypatch.setattr(
-        monitor, "get_battery", lambda: {"percentage": 80, "charging": True}
-    )
+    monkeypatch.setattr(monitor, "get_battery", lambda: {"percentage": 80, "charging": True})
     monkeypatch.setattr(monitor, "check_thresholds", lambda: [_Alert()])
+    monkeypatch.setattr(briefing.birthdays, "upcoming_birthdays", lambda days, today: [])
 
 
 def test_build_briefing_shape() -> None:
@@ -66,6 +65,38 @@ def test_render_text_contains_sections() -> None:
     assert "old task" not in text
 
 
+def test_briefing_includes_upcoming_birthdays(monkeypatch) -> None:
+    captured = {}
+
+    def fake_upcoming(days, today):
+        captured["days"] = days
+        captured["today"] = today
+        return [
+            {
+                "name": "Amma",
+                "date": "1970-05-10",
+                "note": "call",
+                "next_date": "2026-05-10",
+                "days_until": 0,
+                "age": 56,
+                "today": True,
+            }
+        ]
+
+    monkeypatch.setattr(briefing.birthdays, "upcoming_birthdays", fake_upcoming)
+    data = briefing.build_briefing(today="2026-05-10")
+    assert captured == {"days": 30, "today": "2026-05-10"}
+    assert data["birthdays"][0]["name"] == "Amma"
+    text = "\n".join(briefing.render_text(data))
+    assert "Birthdays (1 upcoming):" in text
+    assert "Amma: today (2026-05-10, turns 56) - call" in text
+
+
+def test_briefing_without_birthdays_hides_section() -> None:
+    text = "\n".join(briefing.render_text(briefing.build_briefing(today="2026-12-04")))
+    assert "Birthdays" not in text
+
+
 def test_missing_sources_do_not_crash(monkeypatch) -> None:
     def boom():
         raise RuntimeError("store broken")
@@ -73,11 +104,13 @@ def test_missing_sources_do_not_crash(monkeypatch) -> None:
     monkeypatch.setattr(briefing.assistant, "list_todos", boom)
     monkeypatch.setattr(briefing.assistant, "list_reminders", boom)
     monkeypatch.setattr(monitor, "check_thresholds", boom)
+    monkeypatch.setattr(briefing.birthdays, "upcoming_birthdays", lambda *a, **k: boom())
 
     data = briefing.build_briefing()
     assert data["todos"] == []
     assert data["reminders"] == []
     assert data["alerts"] == []
+    assert data["birthdays"] == []
 
 
 def test_cli_briefing_json() -> None:

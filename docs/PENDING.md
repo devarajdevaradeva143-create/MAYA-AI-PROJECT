@@ -1,6 +1,6 @@
 # MAYA Project - Pending List
 
-Updated: 2026-12-19
+Updated: 2026-12-20
 
 ## In Progress
 
@@ -11,6 +11,9 @@ Updated: 2026-12-19
 - [ ] YouTube control method: browser automation, YouTube API, or media keys?
 - [ ] Phone connection method: Phone Link, Bluetooth, or USB?
 - [ ] Laptop and phone OS details (for OS-control commands)
+- [ ] Emergency real SMS/calls: needs the phone connection method above. Current emergency mode is local only (card + optional `winsound` alarm + local Windows toast); nothing is sent automatically.
+- [ ] Weather default city: pass `--city` per call, or add `weather.city: "Your City"` to `MAYA AI/config/settings.yaml` (user-edited config; not hardcoded).
+- [ ] Optional follow-ups: encrypted vs plaintext clipboard history, and notification-listener access on other PCs (Windows Settings > Privacy & security > Notifications).
 
 ## Pending - OS / Device Commands (not implemented)
 
@@ -72,3 +75,17 @@ Updated: 2026-12-19
 - [x] Dataset uploaded to Kaggle (removed 2026-12-07)
 - [x] Training pipeline, local data, Kaggle dataset + kernels removed (2026-12-07)
 - [x] Kaggle CLI installed and authenticated (OAuth, user `dev2370`)
+- [x] Section 21 extra features (2026-12-19), local/offline except explicitly permission-gated online calls:
+  - Habits: `maya habit add/list/done/undo/stats/remove` (`MAYA_HABITS_STORE`)
+  - Birthdays: `maya birthday add/list/upcoming/remove` + daily briefing section (`MAYA_BIRTHDAYS_STORE`)
+  - Clipboard manager: `maya clipboard read/save/list/show/copy/delete/clear` (explicit snapshots only; permission-gated real clipboard; `MAYA_CLIPBOARD_STORE`)
+  - Shortcut helper: `maya shortcuts list/search/categories/show` (offline static catalog)
+  - Disk analyzer: `maya monitor bigfiles [PATH] [--min-mb] [--top] [--folders] [--json]` (read-only)
+  - Battery saver: `maya battery status/tips/saver on|off` (status/tips local; power-plan switch confirms first via `powercfg`)
+  - Network monitor: `maya monitor network [--sample] [--speedtest] [--json]` (local rates/totals; optional speed test is permission-gated, downloads ~5 MB from speed.cloudflare.com)
+  - Smart organizer: `maya organize plan/apply/undo/last` (dry-run first, never overwrites, undo log in `MAYA_ORGANIZER_STORE`)
+  - Weather: `maya weather [--city] [--days 1-3] [--json]` (Open-Meteo, permission first; only city name sent)
+  - Notification summary: `maya notifications status/summary` (local WinRT `UserNotificationListener`; spike verified access `Allowed` on this PC, 0 notifications at probe time; never sends/persists)
+  - Emergency mode: `maya emergency contact add/list/remove`, `maya emergency alert [--message] [--no-sound] [--no-notify]` (local card + optional sound/toast behind permission; no SMS/calls; `MAYA_EMERGENCY_STORE`)
+  - Password vault: `maya vault init/add/list/get/remove/change-password` (PBKDF2-HMAC-SHA256 480k + AES-256-GCM envelope; hidden master prompt; default `get` copies to permission-gated clipboard, `--show` explicit; clipboard auto-clear after 30s by default via detached helper, `--clear-after N`/`--no-clear`, clears only if clipboard still matches; secret passed via stdin, never process args; opt-in Windows Hello reveal gate via `vault hello enable/disable/status`, checked before `get` shows/copies, master password still required, flag stored inside AEAD envelope; `MAYA_VAULT_STORE`)
+  - Tests: 13 new test modules + briefing integration (targeted 164 passed); full suite 803 passed, 0 failed, 1 skipped (804 collected); ruff clean. `test_cloud.py` now isolates from local `settings.yaml` (`_cloud_cfg` mock) so `cloud.enabled: false` no longer causes failures, and explicitly covers the disabled path; `test_habits.py` uses today's date dynamically. Manual CLI smoke passed with temp/env-override stores (vault hidden-prompt CLI/Hello/auto-clear covered by isolated tests + core API smoke and detached helper spawn check).

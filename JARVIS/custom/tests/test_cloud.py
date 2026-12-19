@@ -12,11 +12,18 @@ from custom.tools import cloud
 KEY = "test-key-1234"
 
 
+@pytest.fixture(autouse=True)
+def cloud_config(monkeypatch):
+    """Isolate tests from the local settings.yaml (cloud may be disabled)."""
+    monkeypatch.setattr(cloud, "_cloud_cfg", lambda: {})
+
+
 @pytest.fixture()
 def keyed(monkeypatch, tmp_path):
     """Provide a fake key + isolated online log."""
     monkeypatch.setenv(cloud.ENV_KEY, KEY)
     monkeypatch.setenv("MAYA_ENV_FILE", str(tmp_path / "missing.env"))
+    monkeypatch.setattr(cloud, "log_path", lambda: tmp_path / "online" / "cloud_log.jsonl")
     return tmp_path
 
 
@@ -120,6 +127,21 @@ def test_network_failure_is_wrapped(keyed):
         with pytest.raises(cloud.CloudError) as exc:
             cloud.ask("hi", client=client)
     assert "Cannot reach Gemini" in str(exc.value)
+
+
+def test_disabled_setting_blocks_ask_without_sending(keyed, monkeypatch):
+    monkeypatch.setattr(cloud, "_cloud_cfg", lambda: {"enabled": False})
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(True)
+        return httpx.Response(200, json={})
+
+    assert cloud.enabled() is False
+    with _mock_client(handler) as client:
+        with pytest.raises(cloud.CloudError, match="disabled in settings.yaml"):
+            cloud.ask("hi", client=client)
+    assert sent == []
 
 
 # ── Privacy guard: confirmation before sending ────────────────────────

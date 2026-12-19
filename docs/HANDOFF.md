@@ -153,9 +153,16 @@ Later work (after Phase 13): **engine backend selector**
 **phone remote / P2P** over LAN + internet (`fc7032e`, 61 P2P tests),
 **World Explorer** (`84a743c` + Cesium fix `a12852f`), **Tamil voice**
 (Piper `ta_IN-rasa_female` TTS + faster-whisper `small` STT, verified
-round-trip), **built-in Windows OCR** (`maya ocr read/languages`), and
+round-trip), **built-in Windows OCR** (`maya ocr read/languages`),
 **browser form fill** (`maya web fill` via Playwright-core Node driver +
-installed Edge/Chrome).
+installed Edge/Chrome), and **Section 21 extra features** (2026-12-19): habits,
+birthdays + briefing, clipboard manager/history, shortcut catalog, disk
+bigfile/folder analyzer, battery saver, local network monitor + permission-gated
+speed test, smart file organizer with undo, weather (Open-Meteo, permission
+first), notification summary (WinRT listener; verified `Allowed` here),
+emergency mode (local card + optional sound/toast, no SMS/calls), and encrypted
+local password vault (PBKDF2-HMAC-SHA256 480k + AES-256-GCM, hidden master
+prompt, clipboard auto-clear default 30s, opt-in Windows Hello reveal gate).
 
 Verified: real model reply through the bridge (GPU ready today), `maya chat`
 produces answers, PIN set/unlock/change flows correct, English + Tamil
@@ -164,8 +171,11 @@ voice 1.000, different voice 0.228 rejected), locked CLI and `maya-cloud`
 blocked, device pairing/bundle tamper tests green, watchdog live-tested
 (auto-locked after idle and recorded an alert), `OpenJarvis` git clean.
 
-Current test inventory: `JARVIS/custom/tests` — **561 collected, 560 passed,
-1 skipped** (~2.5 min). P2P WebRTC tests need the optional `aiortc` package
+Current test inventory: `JARVIS/custom/tests` — **804 collected, 803 passed,
+0 failed, 1 skipped** (~4.1 min on 2026-12-20; includes 13 new Section 21 test
+modules). `test_cloud.py` isolates from local `settings.yaml` (`_cloud_cfg`
+mock) and explicitly covers `cloud.enabled: false`; `test_habits.py` uses
+today's date dynamically. P2P WebRTC tests need the optional `aiortc` package
 (installed in `JARVIS/.venv`); without it 5 of them fail instead of skipping.
 Windows app: 309 tests. Android: 72 JVM tests.
 
@@ -211,10 +221,18 @@ corrupt-store preservation, sensitive-file deny-list and `--ask-code`.
    harness is the way to show any change. Treat it as best-effort.
 
 4. **Extra features - done**
-   OCR is implemented (2026-12-19): `maya ocr read <image> [--lang]` and
-   `maya ocr languages` use built-in Windows OCR (offline, no tesseract).
-   Focus mode, media control and PC cleanup were also completed earlier - see
-   `docs/PENDING.md` for the live list. No remaining design-only extras here.
+   Section 21 extras are implemented (2026-12-19): habits, birthdays + briefing,
+   clipboard manager/history, shortcut catalog, disk big-file/folder analyzer,
+   battery saver, local network monitor + permission-gated speed test, smart
+   file organizer with undo, weather (Open-Meteo, permission first),
+   notification summary (WinRT listener, verified `Allowed` here), emergency
+   mode (local card + optional sound/toast, no SMS/calls), and encrypted local
+   password vault (PBKDF2-HMAC-SHA256 480k + AES-256-GCM, hidden master prompt,
+   clipboard auto-clear default 30s, opt-in Windows Hello reveal gate).
+   OCR (`maya ocr read/languages`) and browser form fill remain done. See
+   `docs/STATUS.md` for verification counts and `docs/PENDING.md` for remaining
+   decisions (emergency SMS/calls, weather default city, clipboard history
+   encryption).
 
 5. **Release**
    A signed release APK (`MOBILE APPLICATION/`) still needs a keystore and
@@ -239,8 +257,10 @@ daily briefing, expense tracker, eval harness + baseline.
 - Tests must isolate storage with temporary paths:
   `MAYA_ASSISTANT_STORE`, `MAYA_SECURITY_STORE`, `MAYA_BIOMETRICS_STORE`,
   `MAYA_CHAT_HISTORY`, `MAYA_KNOWLEDGE_INDEX`, `MAYA_RAG_INDEX`,
-  `MAYA_DEVICES_STORE`, `MAYA_ENV_FILE`. Never let tests write into
-  `MAYA AI/memory/offline/`.
+  `MAYA_DEVICES_STORE`, `MAYA_ENV_FILE`, plus Section 21 stores:
+  `MAYA_HABITS_STORE`, `MAYA_BIRTHDAYS_STORE`, `MAYA_CLIPBOARD_STORE`,
+  `MAYA_ORGANIZER_STORE`, `MAYA_EMERGENCY_STORE`, `MAYA_VAULT_STORE`.
+  Never let tests write into `MAYA AI/memory/offline/`.
 - The real security store **exists** (`MAYA AI/memory/offline/security.json`),
   so the session lock/guard is active. Tests must never point at it.
 - PyAV must stay `<19` (`av>=18,<19`): faster-whisper 1.2.1 calls

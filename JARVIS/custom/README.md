@@ -22,6 +22,19 @@ custom/
 │  ├─ devices.py      ← trusted pairing + HMAC-signed bundles (local only)
 │  ├─ cloud.py        ← Gemini REST client (separate `maya-cloud` command)
 │  ├─ monitor.py      ← CPU / RAM / GPU / NPU / temp / battery + alerts
+│  ├─ habits.py       ← offline habit streaks
+│  ├─ birthdays.py    ← birthday reminders + briefing integration
+│  ├─ clipboard.py    ← permission-gated clipboard + snapshot history
+│  ├─ shortcuts.py    ← offline keyboard shortcut reference
+│  ├─ disk_analyzer.py ← read-only large-file / folder totals
+│  ├─ battery_saver.py ← battery report, tips, power-plan switch
+│  ├─ network_monitor.py ← local network rates + optional speed test
+│  ├─ file_organizer.py ← dry-run organizer with undo log
+│  ├─ weather.py      ← Open-Meteo weather (permission first)
+│  ├─ notifications.py ← local Windows notification summary (WinRT)
+│  ├─ emergency.py    ← local emergency contacts + alert card/sound/toast
+│  ├─ password_vault.py ← encrypted local password vault
+│  ├─ clipboard_autoclear.py ← detached vault clipboard auto-clear helper
 │  ├─ security.py     ← PIN lock (PBKDF2), lockout, backup code
 │  ├─ watchdog.py     ← idle/session auto-lock + optional voice re-check
 │  ├─ voice.py        ← TTS (Piper → Windows SAPI), wake phrase
@@ -76,7 +89,30 @@ uv run maya ocr languages            # installed Windows OCR languages
 uv run maya ocr read "C:\path\image.png" [--lang en-US] [--json]
 uv run maya web fill "https://example.com/form" --field "Name=Deva" --field "Email=deva@example.com" --submit
 uv run maya web fill "https://example.com/form" --field "Name=Deva" --keep-open
+uv run maya habit add "Drink water"
+uv run maya habit list
+uv run maya habit done "Drink water"
+uv run maya birthday add Amma 1970-01-01 --note Home
+uv run maya birthday upcoming --days 30
+uv run maya clipboard list
+uv run maya shortcuts search screenshot
+uv run maya monitor bigfiles "C:\Users\devar\Downloads" --min-mb 100
+uv run maya battery status
+uv run maya monitor network --sample 2
+uv run maya organize plan "C:\Users\devar\Downloads"
+uv run maya weather --city Chennai --days 2
+uv run maya notifications summary
+uv run maya emergency contact add Amma 12345 --note Home
+uv run maya emergency alert --message "Need help" --no-sound --no-notify
+uv run maya vault init
+uv run maya vault add GitHub --username devar --generate
+uv run maya vault list
+uv run maya vault get GitHub --copy
+uv run maya vault get GitHub --copy --clear-after 15
+uv run maya vault hello enable
 ```
+
+Clipboard read/write/copy, weather, speed test, emergency alerts and vault clipboard copy ask permission first (prompts show targets/field names, never secret values). Vault master passwords are always prompted hidden and never stored; `vault get --show` is the only command that prints an entry password. `vault get` auto-clears the clipboard after 30 seconds by default (`--clear-after N`, `--no-clear`), only when the clipboard still holds the copied password; the detached helper receives the secret via stdin, never via process args. Opt-in `vault hello enable` requires a Windows Hello face check before `vault get` reveals or copies a password (`vault hello status/disable`; master password is still required and nothing is stored for Hello).
 
 `web fill` uses the local Node driver in `custom/tools/browser_driver/` (`playwright-core` + installed Edge/Chrome). Fresh clone-la ondhu thadava:
 
@@ -116,6 +152,9 @@ Code-la settings hardcode pannaadhu.
 ## Privacy 🔒
 
 - To-dos / reminders → `MAYA AI/memory/offline/assistant.json` mattum
+- Habits / birthdays / clipboard snapshots / organizer undo log / emergency contacts / vault → local offline stores (tests isolate with `MAYA_HABITS_STORE`, `MAYA_BIRTHDAYS_STORE`, `MAYA_CLIPBOARD_STORE`, `MAYA_ORGANIZER_STORE`, `MAYA_EMERGENCY_STORE`, `MAYA_VAULT_STORE`)
+- Vault disk-la PBKDF2-HMAC-SHA256 (480k) + AES-256-GCM encrypted envelope mattum irukum; master password save pannaadhu; entry password explicit `vault get --show` illama print aagaadhu; copied password clipboard-la 30s default auto-clear aagum (`--clear-after`/`--no-clear`); optional `vault hello enable` Windows Hello reveal gate
+- Weather (Open-Meteo) sends only the city name after permission; speed test downloads ~5 MB from speed.cloudflare.com after permission; notifications stay local/read-only; emergency mode never sends SMS/calls
 - `memory/online/` kku ethuvum pogaadhu
 - Personal details cloud-kku pogaadhu
 - OpenJarvis read-only — namma ellam `custom/` la mattum ✅

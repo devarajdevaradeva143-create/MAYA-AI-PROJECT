@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from . import assistant, monitor
+from . import assistant, birthdays, monitor
 
 
 def _safe(call, default):
@@ -40,6 +40,8 @@ def build_briefing(today: str | None = None) -> dict:
     ram = _safe(monitor.get_ram_usage, {})
     battery = _safe(monitor.get_battery, {})
     alerts = _safe(monitor.check_thresholds, [])
+    day = today or date.today().isoformat()
+    upcoming = _safe(lambda: birthdays.upcoming_birthdays(30, today=day), [])
 
     open_todos = [
         item
@@ -53,9 +55,10 @@ def build_briefing(today: str | None = None) -> dict:
     ]
 
     return {
-        "date": today or date.today().isoformat(),
+        "date": day,
         "todos": open_todos,
         "reminders": pending_reminders,
+        "birthdays": upcoming if isinstance(upcoming, list) else [],
         "schedule": str(schedule or ""),
         "system": {
             "cpu_percent": (cpu or {}).get("usage_percent"),
@@ -92,6 +95,26 @@ def render_text(briefing: dict) -> list[str]:
             lines.append(f"  ... {len(reminders) - 5} more")
     else:
         lines.append("  (none)")
+
+    upcoming_birthdays = briefing.get("birthdays") or []
+    if upcoming_birthdays:
+        lines.append("")
+        lines.append(f"Birthdays ({len(upcoming_birthdays)} upcoming):")
+        for item in upcoming_birthdays[:5]:
+            when = (
+                "today"
+                if item.get("days_until") == 0
+                else f"in {item.get('days_until', '?')} day(s)"
+            )
+            age = item.get("age")
+            age_text = f", turns {age}" if age is not None else ""
+            note = f" - {item['note']}" if item.get("note") else ""
+            lines.append(
+                f"  {item.get('name', '?')}: {when} "
+                f"({item.get('next_date', '?')}{age_text}){note}"
+            )
+        if len(upcoming_birthdays) > 5:
+            lines.append(f"  ... {len(upcoming_birthdays) - 5} more")
 
     schedule = (briefing.get("schedule") or "").strip()
     if schedule and schedule.lower() not in {"no schedule", "no items", ""}:
