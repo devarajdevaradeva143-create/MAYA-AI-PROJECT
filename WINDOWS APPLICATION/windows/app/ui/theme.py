@@ -136,6 +136,42 @@ def palette_for(mode: str) -> Palette:
 def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     """Full application stylesheet for one palette."""
     p = palette
+    accent = NEON_CYAN if p.dark else p.primary
+    settings_heading = "#FFFFFF" if p.dark else p.text
+    settings_page_bg = (
+        "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #061426, "
+        "stop:0.55 #0A2038, stop:1 #030A14)"
+        if p.dark
+        else "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #F4F6FB, stop:1 #ECEFF7)"
+    )
+    settings_panel_bg = "rgba(7, 22, 44, 0.74)" if p.dark else "#FFFFFF"
+    settings_panel_border = "rgba(0, 229, 255, 0.22)" if p.dark else p.border
+    settings_card_bg = "rgba(8, 24, 48, 0.64)" if p.dark else "#FFFFFF"
+    settings_card_border = "rgba(0, 229, 255, 0.16)" if p.dark else p.border
+    settings_input_bg = "rgba(6, 20, 40, 0.78)" if p.dark else "#FFFFFF"
+    settings_input_border = "rgba(120, 200, 255, 0.28)" if p.dark else p.border
+    settings_chip_bg = "rgba(0, 229, 255, 0.08)" if p.dark else p.surface_high
+    settings_chip_border = "rgba(0, 229, 255, 0.20)" if p.dark else p.border
+    settings_text_dim = NEON_TEXT_DIM if p.dark else p.text_muted
+    settings_nav_hover = "rgba(0, 229, 255, 0.08)" if p.dark else p.rgba("primary", 0.08)
+    settings_nav_checked_bg = "rgba(0, 229, 255, 0.14)" if p.dark else p.rgba("primary", 0.10)
+    settings_nav_checked_border = "rgba(0, 229, 255, 0.55)" if p.dark else p.rgba("primary", 0.35)
+    settings_nav_checked_text = "#FFFFFF" if p.dark else p.primary
+    settings_button_bg = "rgba(15, 38, 68, 0.86)" if p.dark else p.surface
+    settings_button_hover = "rgba(0, 229, 255, 0.14)" if p.dark else p.rgba("primary", 0.08)
+    settings_button_border = "rgba(120, 200, 255, 0.26)" if p.dark else p.border
+    settings_button_text = "#E8F2FF" if p.dark else p.text
+    settings_primary_bg = (
+        "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #00E5FF, stop:1 #2979FF)"
+        if p.dark
+        else p.primary
+    )
+    settings_primary_hover = (
+        "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #5EF2FF, stop:1 #5B9BFF)"
+        if p.dark
+        else p.secondary
+    )
+    settings_primary_text = "#04101F" if p.dark else "#FFFFFF"
     return f"""
     QWidget {{
         font-family: "Segoe UI", "Noto Sans", sans-serif;
@@ -807,6 +843,255 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#monitorCardValue[compact="true"] {{
         font-size: 20px;
+    }}
+    /* ------------------------------------------------------------
+       Settings — two-pane glass workspace (professional redesign)
+       ------------------------------------------------------------ */
+    QWidget#settingsPage {{
+        background: {settings_page_bg};
+    }}
+    QFrame#settingsNavPanel {{
+        background-color: {settings_panel_bg};
+        border: 1px solid {settings_panel_border};
+        border-radius: 18px;
+    }}
+    QLabel#settingsNavKicker {{
+        color: {accent};
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 1.4px;
+    }}
+    QLabel#settingsPageTitle {{
+        font-size: 26px;
+        font-weight: 700;
+        color: {settings_heading};
+    }}
+    QLabel#settingsPageSubtitle {{
+        font-size: 13px;
+        color: {settings_text_dim};
+    }}
+    QWidget#settingsPage QLineEdit#settingsSearch {{
+        background-color: {settings_input_bg};
+        border: 1px solid {settings_input_border};
+        border-radius: 10px;
+        padding: 8px 10px;
+        color: {p.text};
+        font-size: 12px;
+    }}
+    QWidget#settingsPage QLineEdit#settingsSearch:focus {{
+        border-color: {accent};
+    }}
+    QPushButton#settingsNavButton {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        padding: 10px 12px;
+        text-align: left;
+        color: {settings_text_dim};
+        font-size: 13px;
+        font-weight: 500;
+        min-height: 20px;
+    }}
+    QPushButton#settingsNavButton:hover {{
+        background-color: {settings_nav_hover};
+        color: {settings_heading};
+    }}
+    QPushButton#settingsNavButton:checked {{
+        background-color: {settings_nav_checked_bg};
+        border: 1px solid {settings_nav_checked_border};
+        color: {settings_nav_checked_text};
+        font-weight: 600;
+    }}
+    QPushButton#settingsNavButton:focus {{
+        border: 1px solid {accent};
+    }}
+    QLabel#settingsNavEmpty {{
+        color: {settings_text_dim};
+        font-size: 12px;
+        padding: 8px 4px;
+    }}
+    QScrollArea#settingsScroll {{
+        background: transparent;
+        border: none;
+    }}
+    QScrollArea#settingsScroll > QWidget > QWidget,
+    QWidget#settingsSectionPage,
+    QWidget#settingsRightPane {{
+        background: transparent;
+    }}
+    QScrollArea#settingsScroll QScrollBar:vertical {{
+        background: transparent;
+        width: 8px;
+        margin: 2px;
+    }}
+    QScrollArea#settingsScroll QScrollBar::handle:vertical {{
+        background: {p.rgba("primary", 0.35) if not p.dark else "rgba(0, 229, 255, 0.35)"};
+        border-radius: 4px;
+        min-height: 32px;
+    }}
+    QScrollArea#settingsScroll QScrollBar::handle:vertical:hover {{
+        background: {accent};
+    }}
+    QLabel#settingsSectionTitle {{
+        font-size: 21px;
+        font-weight: 700;
+        color: {settings_heading};
+    }}
+    QLabel#settingsSectionHint {{
+        font-size: 12px;
+        color: {settings_text_dim};
+    }}
+    QFrame#settingsCard {{
+        background-color: {settings_card_bg};
+        border: 1px solid {settings_card_border};
+        border-radius: 16px;
+    }}
+    QLabel#settingsCardTitle {{
+        font-size: 15px;
+        font-weight: 600;
+        color: {settings_heading};
+    }}
+    QLabel#settingsCardHint {{
+        font-size: 12px;
+        color: {settings_text_dim};
+    }}
+    QLabel#settingsRowTitle {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {settings_heading};
+    }}
+    QLabel#settingsRowHint {{
+        font-size: 11px;
+        color: {settings_text_dim};
+    }}
+    QFrame#settingsDivider {{
+        background-color: {settings_card_border};
+        border: none;
+        max-height: 1px;
+        min-height: 1px;
+    }}
+    QLabel#settingsStatusLine {{
+        font-size: 12px;
+        font-weight: 600;
+        color: {settings_text_dim};
+    }}
+    QLabel#settingsStatusLine[state="ok"] {{
+        color: {p.success};
+    }}
+    QLabel#settingsStatusLine[state="warn"] {{
+        color: {p.warning};
+    }}
+    QLabel#settingsStatusLine[state="error"] {{
+        color: {p.error};
+    }}
+    QLabel#settingsMetaChip {{
+        background-color: {settings_chip_bg};
+        border: 1px solid {settings_chip_border};
+        border-radius: 9px;
+        padding: 4px 10px;
+        color: {p.text};
+        font-size: 11px;
+        font-weight: 500;
+    }}
+    QLabel#settingsPinValue {{
+        background-color: {settings_chip_bg};
+        border: 1px solid {settings_chip_border};
+        border-radius: 10px;
+        padding: 10px 12px;
+        color: {settings_heading};
+        font-family: "Cascadia Mono", "Consolas", monospace;
+        font-size: 13px;
+        font-weight: 600;
+    }}
+    QLabel#settingsQrCode {{
+        background-color: #FFFFFF;
+        border: 1px solid {settings_chip_border};
+        border-radius: 12px;
+        padding: 10px;
+    }}
+    QLabel#settingsLink {{
+        color: {accent};
+        font-size: 12px;
+    }}
+    QWidget#settingsPage QPushButton#settingsButton {{
+        background-color: {settings_button_bg};
+        border: 1px solid {settings_button_border};
+        border-radius: 10px;
+        padding: 7px 14px;
+        min-height: 22px;
+        color: {settings_button_text};
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QWidget#settingsPage QPushButton#settingsButton:hover {{
+        background-color: {settings_button_hover};
+        border-color: {accent};
+        color: {settings_heading};
+    }}
+    QWidget#settingsPage QPushButton#settingsButton:pressed {{
+        background-color: {settings_nav_checked_bg};
+    }}
+    QWidget#settingsPage QPushButton#settingsButton:disabled {{
+        background-color: {settings_button_bg};
+        border-color: {settings_card_border};
+        color: {settings_text_dim};
+    }}
+    QWidget#settingsPage QPushButton#settingsPrimaryButton {{
+        background-color: {settings_primary_bg};
+        border: 1px solid transparent;
+        border-radius: 10px;
+        padding: 8px 18px;
+        min-height: 22px;
+        color: {settings_primary_text};
+        font-size: 12px;
+        font-weight: 700;
+    }}
+    QWidget#settingsPage QPushButton#settingsPrimaryButton:hover {{
+        background-color: {settings_primary_hover};
+        color: {settings_primary_text};
+    }}
+    QWidget#settingsPage QPushButton#settingsPrimaryButton:pressed {{
+        background-color: {accent};
+    }}
+    QWidget#settingsPage QLineEdit,
+    QWidget#settingsPage QPlainTextEdit,
+    QWidget#settingsPage QComboBox {{
+        background-color: {settings_input_bg};
+        border: 1px solid {settings_input_border};
+        border-radius: 10px;
+        padding: 8px 10px;
+        color: {p.text};
+    }}
+    QWidget#settingsPage QLineEdit:focus,
+    QWidget#settingsPage QPlainTextEdit:focus,
+    QWidget#settingsPage QComboBox:focus {{
+        border-color: {accent};
+    }}
+    QWidget#settingsPage QComboBox QAbstractItemView {{
+        background-color: {p.surface};
+        color: {p.text};
+        border: 1px solid {settings_input_border};
+        selection-background-color: {p.rgba("primary", 0.22)};
+        selection-color: {p.text};
+        outline: none;
+    }}
+    QPlainTextEdit#settingsCode {{
+        font-family: "Cascadia Mono", "Consolas", monospace;
+        font-size: 11px;
+    }}
+    QFrame#settingsActionBar {{
+        background-color: {settings_panel_bg};
+        border: 1px solid {settings_panel_border};
+        border-radius: 14px;
+    }}
+    QLabel#settingsDirtyChip {{
+        background-color: {p.rgba("warning", 0.14)};
+        border: 1px solid {p.rgba("warning", 0.40)};
+        border-radius: 9px;
+        padding: 4px 10px;
+        color: {p.warning};
+        font-size: 11px;
+        font-weight: 600;
     }}
     QToolTip {{
         background-color: {p.surface_high};

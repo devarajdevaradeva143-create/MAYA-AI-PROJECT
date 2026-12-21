@@ -23,6 +23,10 @@ script, no Tamil Unicode, no emoji.
   path explicitly; OCR (16) and browser (19) suites still pass, incl. real
   headless Edge form fill/submit). With cloud enabled the older suite was
   `608 passed, 1 skipped` on 2026-12-05.
+- Windows desktop app suite: `361 passed` on 2026-12-20, including 6 new
+  Settings UX tests (two-pane nav, live search, unsaved-changes chip, semantic
+  status tones, dark/light QSS coverage). Settings page redesigned as a
+  two-pane glass workspace.
 - Ruff: clean on `JARVIS/custom` + `MAYA INTELLIGENCE`
 - Real-hardware checks: `monitor hardware`, `monitor storage`, `radios status`,
   `cleanup scan` (425.6 MB reclaimable), `checkin`, `focus`, `web fetch`,
@@ -84,6 +88,7 @@ Task runner from the project root:
 | Browser | `maya web open/search/fetch`; `maya web fill` fills forms/clicks/submits via Playwright-core Node driver + installed Edge/Chrome (permission first, no values logged) |
 | OCR | `maya ocr read <image> [--lang]` / `maya ocr languages` - built-in Windows OCR (offline; installed language packs, here `en-GB`/`en-US`) |
 | Phone remote / P2P | implemented + token auth tests; real-network matrix pending (needs phone) |
+| Windows app Settings page | two-pane glass workspace: left nav + search, card sections, sticky save bar, unsaved-changes chip, semantic status lines, dark/light QSS (2026-12-20) |
 | 4B LoRA training | removed 2026-12-07 (local data, Kaggle dataset + kernels deleted) |
 
 ## Known pending

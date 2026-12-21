@@ -1,7 +1,10 @@
-"""Settings page — appearance + startup (Phase 2).
+"""Settings page — professional two-pane glass workspace.
 
 Every save goes through `SettingsRepository`: validate, timestamped backup,
 ruamel round-trip write. The page never edits YAML itself.
+
+Engine and connection switches persist immediately; appearance and startup
+values are staged in the sticky action bar until **Save settings** is pressed.
 """
 
 from __future__ import annotations
@@ -19,7 +22,6 @@ from typing import Any
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -52,6 +54,15 @@ logger = logging.getLogger("maya.ui.settings")
 # The UI hides them at the same point and never keeps an expired QR on screen.
 QR_VISIBLE_SECONDS = 120
 
+# Left-hand section navigation: (key, label, description).
+NAV_SECTIONS: tuple[tuple[str, str, str], ...] = (
+    ("general", "General", "Appearance, startup and tray behaviour"),
+    ("engine", "AI Engine", "Lemonade local engine and Gemini cloud"),
+    ("connections", "Connections", "Phone Remote, Bluetooth and Internet/WAN"),
+    ("server", "Phone Server", "LAN pairing server, PIN and QR code"),
+    ("p2p", "Internet P2P", "Direct remote link, tunnel and helper relay"),
+)
+
 
 def _flag(value: Any, default: bool = True) -> bool:
     """Read a boolean setting, even when the YAML holds a quoted string."""
@@ -68,26 +79,123 @@ def _flag(value: Any, default: bool = True) -> bool:
     return default
 
 
+def _infer_status_state(text: str) -> str:
+    """Pick a status tone from a status line without changing its wording."""
+    lowered = text.lower()
+    if any(token in lowered for token in ("error", "offline", "failed")):
+        return "error"
+    if any(
+        token in lowered
+        for token in (
+            "status: off",
+            "not downloaded",
+            "not saved",
+            "no api key",
+            "starting",
+            "stopping",
+            "switching",
+            "waiting",
+            "disabled",
+            "enter a key",
+        )
+    ):
+        return "warn"
+    if lowered.startswith(("status: ready", "status: on", "status: running", "status: enabled")):
+        return "ok"
+    if any(
+        token in lowered
+        for token in (
+            "saved",
+            "connected",
+            "offer ready",
+            "listening",
+            "approved",
+            "denied",
+            "status: ok",
+        )
+    ):
+        return "ok"
+    return "neutral"
+
+
+class _StatusLabel(QLabel):
+    """A status line whose colour follows the `state` QSS property.
+
+    `setText` keeps its ordinary QLabel behaviour and infers a tone from the
+    words; `set_status` is available when an explicit tone is clearer.
+    """
+
+    def __init__(self, text: str = "", state: str = "neutral", parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self._state = ""
+        self.setObjectName("settingsStatusLine")
+        self.setWordWrap(True)
+        self._apply_state(state if text == "" else _infer_status_state(text))
+
+    def _apply_state(self, state: str) -> None:
+        if state == self._state:
+            return
+        self._state = state
+        self.setProperty("state", state)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def set_status(self, text: str, state: str = "neutral") -> None:
+        QLabel.setText(self, text)
+        self._apply_state(state)
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt signature
+        QLabel.setText(self, text)
+        self._apply_state(_infer_status_state(text))
+
+
 def _card(title: str, hint: str = "") -> tuple[QFrame, QVBoxLayout]:
     frame = QFrame()
-    frame.setObjectName("card")
+    frame.setObjectName("settingsCard")
     layout = QVBoxLayout(frame)
-    layout.setContentsMargins(20, 18, 20, 18)
-    layout.setSpacing(10)
+    layout.setContentsMargins(20, 16, 20, 18)
+    layout.setSpacing(11)
 
     heading = QLabel(title)
-    heading.setObjectName("sectionTitle")
+    heading.setObjectName("settingsCardTitle")
     layout.addWidget(heading)
     if hint:
         note = QLabel(hint)
-        note.setObjectName("emptyHint")
+        note.setObjectName("settingsCardHint")
         note.setWordWrap(True)
         layout.addWidget(note)
     return frame, layout
 
 
-class SettingsPage(QScrollArea):
-    """Scrollable settings form; emits `theme_changed` after a successful save."""
+def _divider() -> QFrame:
+    line = QFrame()
+    line.setObjectName("settingsDivider")
+    line.setFrameShape(QFrame.Shape.NoFrame)
+    line.setFixedHeight(1)
+    return line
+
+
+def _card_search_text(card: QFrame) -> str:
+    """All human-readable text inside a settings card, for settings search."""
+    parts: list[str] = []
+    for label in card.findChildren(QLabel):
+        parts.append(label.text())
+    for button in card.findChildren(QPushButton):
+        if button.objectName() in {"switchOn", "switchOff"}:
+            continue
+        parts.append(button.text())
+    for line in card.findChildren(QLineEdit):
+        parts.append(line.placeholderText())
+    for edit in card.findChildren(QPlainTextEdit):
+        parts.append(edit.placeholderText())
+    for combo in card.findChildren(QComboBox):
+        parts.append(combo.currentText())
+    return " ".join(parts).lower()
+
+
+class SettingsPage(QWidget):
+    """Two-pane settings workspace; emits `theme_changed` after a successful save."""
 
     theme_changed = Signal(str)
     settings_saved = Signal(dict)
@@ -117,6 +225,15 @@ class SettingsPage(QScrollArea):
         self._probe_engine = probe_engine
         self._engine_health_running = False
         self._server_start_worker: ServerStartWorker | None = None
+        self._loading = True
+        self._saved_changes: dict[str, Any] = {}
+        self._sections: dict[str, QWidget] = {}
+        self._section_layouts: dict[str, QVBoxLayout] = {}
+        self._section_meta: dict[str, tuple[str, str]] = {}
+        self._section_cards: dict[str, list[QFrame]] = {}
+        self._nav_buttons: dict[str, QPushButton] = {}
+        self._current_section = "general"
+
         self._server_qr_timer = QTimer(self)
         self._server_qr_timer.setSingleShot(True)
         self._server_qr_timer.timeout.connect(self._expire_server_qr)
@@ -126,87 +243,390 @@ class SettingsPage(QScrollArea):
         self._engine_health.connect(self._apply_engine_health)
         self._engine_fix_done.connect(self._apply_engine_fix_done)
         self._engine_switch_done.connect(self._apply_engine_switch_done)
-        self.setWidgetResizable(True)
+        self._p2p_helper_done.connect(self._on_p2p_helper_done)
+
         self.setObjectName("settingsPage")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 18, 24, 20)
+        root.setSpacing(14)
+        self._build_header(root)
 
-        body = QWidget()
-        body.setObjectName("pageBody")
-        self._layout = QVBoxLayout(body)
-        self._layout.setContentsMargins(24, 20, 24, 24)
-        self._layout.setSpacing(16)
+        content = QHBoxLayout()
+        content.setSpacing(16)
+        content.addWidget(self._build_navigation())
+        content.addWidget(self._build_right_pane(), 1)
+        root.addLayout(content, 1)
 
-        self._build_engines()
+        # Build order is the on-screen section order in the scroll area.
         self._build_appearance()
         self._build_startup()
+        self._build_engines()
         self._build_phone_remote()
         self._build_bluetooth_remote()
         self._build_wan_remote()
-        self._build_p2p()
         self._build_server()
-        self._build_footer()
-
-        self._layout.addStretch(1)
-        self.setWidget(body)
+        self._build_p2p()
+        self._scroll_layout.addStretch(1)
         self._load()
+        self._apply_search("")
+
+    # -- layout scaffolding -------------------------------------------
+
+    @property
+    def current_section(self) -> str:
+        return self._current_section
+
+    def _build_header(self, root: QVBoxLayout) -> None:
+        header = QVBoxLayout()
+        header.setSpacing(2)
+        title = QLabel("Settings")
+        title.setObjectName("settingsPageTitle")
+        subtitle = QLabel("Make Maya yours — appearance, AI engine, and phone connections.")
+        subtitle.setObjectName("settingsPageSubtitle")
+        subtitle.setWordWrap(True)
+        header.addWidget(title)
+        header.addWidget(subtitle)
+        root.addLayout(header)
+
+    def _build_navigation(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("settingsNavPanel")
+        panel.setFixedWidth(236)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(14, 16, 14, 14)
+        layout.setSpacing(8)
+
+        kicker = QLabel("SETTINGS")
+        kicker.setObjectName("settingsNavKicker")
+        layout.addWidget(kicker)
+
+        self._search_input = QLineEdit()
+        self._search_input.setObjectName("settingsSearch")
+        self._search_input.setPlaceholderText("Search settings")
+        self._search_input.setClearButtonEnabled(True)
+        self._search_input.setAccessibleName("Search settings")
+        self._search_input.textChanged.connect(self._apply_search)
+        layout.addWidget(self._search_input)
+        layout.addSpacing(4)
+
+        for key, label, description in NAV_SECTIONS:
+            button = QPushButton(label)
+            button.setObjectName("settingsNavButton")
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setToolTip(description)
+            button.setAccessibleName(label)
+            button.clicked.connect(
+                lambda _checked=False, section=key: self._select_section(section)
+            )
+            layout.addWidget(button)
+            self._nav_buttons[key] = button
+
+        self._nav_empty = QLabel("No matching sections")
+        self._nav_empty.setObjectName("settingsNavEmpty")
+        self._nav_empty.hide()
+        layout.addWidget(self._nav_empty)
+        layout.addStretch(1)
+
+        nav_hint = QLabel(
+            "Engine and connection switches apply instantly. "
+            "Appearance and startup are saved with Save settings."
+        )
+        nav_hint.setObjectName("settingsRowHint")
+        nav_hint.setWordWrap(True)
+        layout.addWidget(nav_hint)
+
+        self._nav_buttons["general"].setChecked(True)
+        return panel
+
+    def _build_right_pane(self) -> QWidget:
+        pane = QWidget()
+        pane.setObjectName("settingsRightPane")
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+
+        self._scroll = QScrollArea()
+        self._scroll.setObjectName("settingsScroll")
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+        content = QWidget()
+        content.setObjectName("settingsSectionPage")
+        self._scroll_layout = QVBoxLayout(content)
+        self._scroll_layout.setContentsMargins(0, 0, 10, 4)
+        self._scroll_layout.setSpacing(24)
+        self._layout = self._scroll_layout  # kept for older page helpers
+
+        self._no_results = QLabel("No settings match your search.")
+        self._no_results.setObjectName("settingsNavEmpty")
+        self._no_results.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._no_results.hide()
+        self._scroll_layout.addWidget(self._no_results)
+
+        self._scroll.setWidget(content)
+        layout.addWidget(self._scroll, 1)
+        layout.addWidget(self._build_footer())
+        return pane
+
+    def _build_footer(self) -> QFrame:
+        bar = QFrame()
+        bar.setObjectName("settingsActionBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(14, 10, 14, 10)
+        row.setSpacing(10)
+
+        self._status = QLabel("")
+        self._status.setObjectName("formStatus")
+        self._status.setWordWrap(True)
+
+        self._dirty_chip = QLabel("Unsaved changes")
+        self._dirty_chip.setObjectName("settingsDirtyChip")
+        self._dirty_chip.hide()
+
+        self._backups_button = self._make_button("Open backups folder")
+        self._backups_button.clicked.connect(self._open_backups)
+        self._save_button = self._make_button("Save settings", primary=True)
+        self._save_button.clicked.connect(self.save)
+
+        row.addWidget(self._status, 1)
+        row.addWidget(self._dirty_chip, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self._backups_button)
+        row.addWidget(self._save_button)
+        return bar
+
+    def _section_layout(self, key: str, title: str, hint: str) -> QVBoxLayout:
+        existing = self._section_layouts.get(key)
+        if existing is not None:
+            return existing
+        section = QWidget()
+        section.setObjectName("settingsSectionPage")
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+
+        heading = QLabel(title)
+        heading.setObjectName("settingsSectionTitle")
+        note = QLabel(hint)
+        note.setObjectName("settingsSectionHint")
+        note.setWordWrap(True)
+        layout.addWidget(heading)
+        layout.addWidget(note)
+
+        self._scroll_layout.addWidget(section)
+        self._sections[key] = section
+        self._section_layouts[key] = layout
+        self._section_meta[key] = (title, hint)
+        self._section_cards[key] = []
+        return layout
+
+    def _add_card(self, section_key: str, card: QFrame) -> None:
+        layout = self._section_layouts.get(section_key)
+        if layout is not None:
+            layout.addWidget(card)
+        self._section_cards.setdefault(section_key, []).append(card)
+
+    @staticmethod
+    def _make_button(text: str, *, primary: bool = False) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName("settingsPrimaryButton" if primary else "settingsButton")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        return button
+
+    def _toggle_row(
+        self, title: str, hint: str, checked: bool
+    ) -> tuple[QWidget, QPushButton]:
+        row = QWidget()
+        row_layout = QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 2, 0, 2)
+        row_layout.setSpacing(14)
+
+        text_layout = QVBoxLayout()
+        text_layout.setSpacing(2)
+        title_label = QLabel(title)
+        title_label.setObjectName("settingsRowTitle")
+        title_label.setWordWrap(True)
+        text_layout.addWidget(title_label)
+        if hint:
+            hint_label = QLabel(hint)
+            hint_label.setObjectName("settingsRowHint")
+            hint_label.setWordWrap(True)
+            text_layout.addWidget(hint_label)
+        row_layout.addLayout(text_layout, 1)
+
+        switch = self._make_switch(checked)
+        switch.setAccessibleName(title)
+        row_layout.addWidget(switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        return row, switch
+
+    def _add_toggle_row(
+        self, layout: QVBoxLayout, title: str, hint: str, checked: bool
+    ) -> QPushButton:
+        row, switch = self._toggle_row(title, hint, checked)
+        layout.addWidget(row)
+        return switch
+
+    def _field_label(self, text: str, width: int = 132) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("settingsRowTitle")
+        label.setMinimumWidth(width)
+        return label
+
+    def _select_section(self, key: str, *, scroll: bool = True) -> None:
+        if key not in self._sections:
+            return
+        self._current_section = key
+        button = self._nav_buttons.get(key)
+        if button is not None and not button.isChecked():
+            button.setChecked(True)
+        if scroll:
+            self._scroll_to_section(key)
+
+    def _scroll_to_section(self, key: str) -> None:
+        section = self._sections.get(key)
+        if section is None:
+            return
+        self._scroll.ensureWidgetVisible(section, 0, 12)
+        bar = self._scroll.verticalScrollBar()
+        bar.setValue(max(0, min(section.y() - 6, bar.maximum())))
+
+    def _visible_sections(self) -> list[str]:
+        return [key for key, section in self._sections.items() if not section.isHidden()]
+
+    def _apply_search(self, text: str = "") -> None:
+        query = " ".join(str(text).lower().split())
+        any_visible = False
+        for key, button in self._nav_buttons.items():
+            section = self._sections.get(key)
+            if section is None:
+                continue
+            title, hint = self._section_meta.get(key, ("", ""))
+            heading_match = bool(query) and query in f"{title} {hint}".lower()
+            cards = self._section_cards.get(key, [])
+            if not query:
+                for card in cards:
+                    card.setVisible(True)
+                section_visible = True
+            else:
+                matches = [card for card in cards if query in _card_search_text(card)]
+                section_visible = heading_match or bool(matches)
+                for card in cards:
+                    card.setVisible(heading_match or card in matches)
+            section.setVisible(section_visible)
+            button.setEnabled(section_visible)
+            any_visible = any_visible or section_visible
+
+        no_match = bool(query) and not any_visible
+        self._nav_empty.setVisible(no_match)
+        self._no_results.setVisible(no_match)
+        if no_match:
+            self._no_results.setText(f'No settings match "{str(text).strip()}".')
+        if any_visible and self._current_section not in self._visible_sections():
+            self._select_section(self._visible_sections()[0], scroll=False)
+
+    def _update_dirty_state(self) -> None:
+        if self._loading:
+            return
+        dirty = self._changes() != self._saved_changes
+        self._dirty_chip.setVisible(dirty)
 
     # -- sections -----------------------------------------------------
 
     def _build_appearance(self) -> None:
-        card, layout = _card("Appearance", "Theme changes apply immediately after saving.")
+        self._section_layout(
+            "general",
+            "General",
+            "Appearance, startup and tray behaviour. Nothing here touches your data.",
+        )
+        card, layout = _card(
+            "Appearance",
+            "Dark matches Maya's neon-glass workspace; Light is easier in bright "
+            "rooms; System follows Windows. Theme applies after you save.",
+        )
 
         row = QHBoxLayout()
         row.setSpacing(12)
-        theme_label = QLabel("Theme")
-        theme_label.setMinimumWidth(160)
+        theme_label = self._field_label("Theme", 150)
         self._theme_combo = QComboBox()
+        self._theme_combo.setMinimumWidth(220)
         for label, mode in (("Dark", "dark"), ("Light", "light"), ("System", "system")):
             self._theme_combo.addItem(label, mode)
+        self._theme_combo.currentIndexChanged.connect(self._update_dirty_state)
         row.addWidget(theme_label)
-        row.addWidget(self._theme_combo, 1)
+        row.addWidget(self._theme_combo, 0)
+        row.addStretch(1)
         layout.addLayout(row)
 
-        self._layout.addWidget(card)
+        self._add_card("general", card)
 
     def _build_startup(self) -> None:
         card, layout = _card(
             "Startup & background",
-            "Window/tray behaviour is stored in settings.yaml. Autostart is "
-            "installed by the tray phase (Task Scheduler).",
+            "Saved to settings.yaml with Save settings. The Windows startup entry "
+            "changes immediately.",
         )
 
-        self._close_to_tray = QCheckBox("Closing the window keeps Maya running in the tray")
-        self._minimize_to_tray = QCheckBox("Minimize to the tray instead of the taskbar")
-        self._start_minimized = QCheckBox("Start minimized")
-        self._autostart = QCheckBox("Start Maya when Windows starts")
-        self._autostart.setChecked(autostart_service.is_autostart_enabled())
-        self._autostart.toggled.connect(self._on_autostart_toggled)
-
-        for widget in (
+        self._close_to_tray = self._add_toggle_row(
+            layout,
+            "Close to tray",
+            "Closing the window keeps Maya running in the notification area.",
+            False,
+        )
+        self._minimize_to_tray = self._add_toggle_row(
+            layout,
+            "Minimize to tray",
+            "Minimizing hides Maya from the taskbar instead of collapsing it there.",
+            False,
+        )
+        self._start_minimized = self._add_toggle_row(
+            layout,
+            "Start minimized",
+            "Open Maya in the notification area when the app launches.",
+            False,
+        )
+        self._autostart = self._add_toggle_row(
+            layout,
+            "Start with Windows",
+            "Launch Maya automatically when you sign in.",
+            autostart_service.is_autostart_enabled(),
+        )
+        for switch in (
             self._close_to_tray,
             self._minimize_to_tray,
             self._start_minimized,
-            self._autostart,
         ):
-            layout.addWidget(widget)
+            switch.toggled.connect(self._update_dirty_state)
+        self._autostart.toggled.connect(self._on_autostart_toggled)
 
-        self._layout.addWidget(card)
+        self._add_card("general", card)
 
     def _on_autostart_toggled(self, checked: bool) -> None:
         ok = autostart_service.enable_autostart() if checked else autostart_service.disable_autostart()
-        self._autostart.setChecked(autostart_service.is_autostart_enabled())
+        actual = autostart_service.is_autostart_enabled()
+        self._autostart.blockSignals(True)
+        self._autostart.setChecked(actual)
+        self._autostart.blockSignals(False)
+        self._paint_switch(self._autostart, actual)
         if not ok:
             self._autostart.setToolTip("Could not update the Windows startup entry.")
 
     # -- AI engine (local + cloud) -------------------------------------
     @staticmethod
     def _make_switch(checked: bool) -> QPushButton:
-        """A small On/Off push button used by the engine switches."""
+        """A small On/Off push button used by every boolean setting."""
         button = QPushButton()
         button.setCheckable(True)
         button.setChecked(checked)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setFixedSize(76, 32)
         SettingsPage._paint_switch(button, checked)
+        button.toggled.connect(
+            lambda state, target=button: SettingsPage._paint_switch(target, state)
+        )
         return button
 
     @staticmethod
@@ -218,107 +638,138 @@ class SettingsPage(QScrollArea):
         button.style().polish(button)
 
     def _build_engines(self) -> None:
-        card, layout = _card(
+        self._section_layout(
+            "engine",
             "AI Engine",
-            "Pick who answers. Lemonade runs on this laptop. When Lemonade is off "
-            "(or fails) Gemini answers instead — no extra click. Switch either "
-            "on or off; use whichever you prefer.",
+            "Pick who answers. Lemonade runs privately on this laptop; Gemini is "
+            "Google's cloud model. Both switches apply immediately.",
         )
 
-        # Local engine row
-        local_row = QHBoxLayout()
-        local_row.setSpacing(12)
+        # -- Local engine -------------------------------------------------
+        local_card, local_layout = _card(
+            "Local engine — Lemonade",
+            "Runs on this laptop. If it is off or unavailable, Gemini answers "
+            "instead whenever cloud is enabled.",
+        )
+
+        local_header = QWidget()
+        local_header_row = QHBoxLayout(local_header)
+        local_header_row.setContentsMargins(0, 2, 0, 2)
+        local_header_row.setSpacing(14)
+        local_text = QVBoxLayout()
+        local_text.setSpacing(3)
         local_label = QLabel("Lemonade (local engine)")
-        local_label.setMinimumWidth(180)
-        self._engine_status = QLabel("Status: —")
-        self._engine_status.setObjectName("emptyHint")
-        self._engine_status.setWordWrap(True)
-        self._engine_enable = self._make_switch(_flag(self._repository.get("engine.enabled", True)))
+        local_label.setObjectName("settingsRowTitle")
+        local_label.setWordWrap(True)
+        self._engine_status = _StatusLabel("Status: —")
+        local_text.addWidget(local_label)
+        local_text.addWidget(self._engine_status)
+        local_header_row.addLayout(local_text, 1)
+        self._engine_enable = self._make_switch(
+            _flag(self._repository.get("engine.enabled", True))
+        )
+        self._engine_enable.setAccessibleName("Lemonade local engine")
         self._engine_enable.toggled.connect(self._on_engine_toggled)
-        local_row.addWidget(local_label)
-        local_row.addWidget(self._engine_status, 1)
-        local_row.addWidget(self._engine_enable)
-        layout.addLayout(local_row)
+        local_header_row.addWidget(
+            self._engine_enable, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        local_layout.addWidget(local_header)
+        local_layout.addWidget(_divider())
 
-        # Model info row
-        model_row = QHBoxLayout()
-        model_row.setSpacing(12)
+        details_row = QHBoxLayout()
+        details_row.setSpacing(8)
         self._model_name_label = QLabel("Model: —")
-        self._model_name_label.setMinimumWidth(180)
-        self._model_name_label.setObjectName("emptyHint")
-        model_row.addWidget(self._model_name_label)
-        layout.addLayout(model_row)
-
-        # Backend badge row
-        backend_row = QHBoxLayout()
-        backend_row.setSpacing(12)
+        self._model_name_label.setObjectName("settingsMetaChip")
+        self._model_name_label.setWordWrap(True)
         self._backend_label = QLabel("Backend: -")
-        self._backend_label.setMinimumWidth(180)
-        self._backend_label.setObjectName("emptyHint")
-        backend_row.addWidget(self._backend_label)
-        layout.addLayout(backend_row)
+        self._backend_label.setObjectName("settingsMetaChip")
+        self._backend_label.setWordWrap(True)
+        details_row.addWidget(self._model_name_label)
+        details_row.addWidget(self._backend_label)
+        details_row.addStretch(1)
+        local_layout.addLayout(details_row)
 
-        # Hardware selector row (Engine: auto / CPU / GPU / NPU)
         hardware_row = QHBoxLayout()
         hardware_row.setSpacing(12)
-        hardware_label = QLabel("Hardware")
-        hardware_label.setMinimumWidth(180)
+        hardware_label = self._field_label("Hardware", 150)
         self._hardware_select = QComboBox()
         self._hardware_select.addItems(["Auto", "CPU", "GPU", "NPU"])
-        current_hw = str(self._repository.get("engine.hardware", "auto") or "auto").lower()
+        current_hw = str(
+            self._repository.get("engine.hardware", "auto") or "auto"
+        ).lower()
         self._hardware_select.setCurrentIndex(
             {"auto": 0, "cpu": 1, "gpu": 2, "npu": 3}.get(current_hw, 0)
         )
+        self._hardware_select.setMinimumWidth(160)
         self._hardware_select.currentIndexChanged.connect(self._on_hardware_changed)
         hardware_row.addWidget(hardware_label)
         hardware_row.addWidget(self._hardware_select, 0)
         hardware_row.addStretch(1)
-        layout.addLayout(hardware_row)
+        local_layout.addLayout(hardware_row)
+        hardware_hint = QLabel(
+            "Auto lets Lemonade choose the best available backend for this PC."
+        )
+        hardware_hint.setObjectName("settingsRowHint")
+        hardware_hint.setWordWrap(True)
+        local_layout.addWidget(hardware_hint)
 
-        # Action buttons row
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
-        action_row.addStretch(1)
-
-        self._engine_fix_btn = QPushButton("Fix")
-        self._engine_fix_btn.setFixedHeight(32)
+        self._engine_fix_btn = self._make_button("Fix")
         self._engine_fix_btn.clicked.connect(self._on_engine_fix)
         self._engine_fix_btn.setVisible(False)
         action_row.addWidget(self._engine_fix_btn)
+        action_row.addStretch(1)
+        local_layout.addLayout(action_row)
+        self._add_card("engine", local_card)
 
-        layout.addLayout(action_row)
+        # -- Cloud engine -------------------------------------------------
+        cloud_card, cloud_layout = _card(
+            "Cloud engine — Gemini",
+            "Google's cloud model. Your API key is stored locally in .env and "
+            "is never shown again.",
+        )
 
-        cloud_row = QHBoxLayout()
-        cloud_row.setSpacing(12)
+        cloud_header = QWidget()
+        cloud_header_row = QHBoxLayout(cloud_header)
+        cloud_header_row.setContentsMargins(0, 2, 0, 2)
+        cloud_header_row.setSpacing(14)
+        cloud_text = QVBoxLayout()
+        cloud_text.setSpacing(3)
         cloud_label = QLabel("Gemini (cloud AI)")
-        cloud_label.setMinimumWidth(180)
-        self._cloud_status = QLabel("Status: —")
-        self._cloud_status.setObjectName("emptyHint")
-        self._cloud_status.setWordWrap(True)
-        self._cloud_enable = self._make_switch(_flag(self._repository.get("cloud.enabled", True)))
+        cloud_label.setObjectName("settingsRowTitle")
+        cloud_label.setWordWrap(True)
+        self._cloud_status = _StatusLabel("Status: —")
+        cloud_text.addWidget(cloud_label)
+        cloud_text.addWidget(self._cloud_status)
+        cloud_header_row.addLayout(cloud_text, 1)
+        self._cloud_enable = self._make_switch(
+            _flag(self._repository.get("cloud.enabled", True))
+        )
+        self._cloud_enable.setAccessibleName("Gemini cloud engine")
         self._cloud_enable.toggled.connect(self._on_cloud_toggled)
-        cloud_row.addWidget(cloud_label)
-        cloud_row.addWidget(self._cloud_status, 1)
-        cloud_row.addWidget(self._cloud_enable)
-        layout.addLayout(cloud_row)
+        cloud_header_row.addWidget(
+            self._cloud_enable, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        cloud_layout.addWidget(cloud_header)
+        cloud_layout.addWidget(_divider())
 
         key_row = QHBoxLayout()
         key_row.setSpacing(8)
-        key_label = QLabel("API key")
-        key_label.setMinimumWidth(160)
+        key_label = self._field_label("API key", 110)
         self._cloud_key_input = QLineEdit()
         self._cloud_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self._cloud_key_input.setPlaceholderText("Paste a Gemini API key (AIza…)")
-        self._cloud_key_button = QPushButton("Save key")
-        self._cloud_key_button.setFixedHeight(32)
+        self._cloud_key_button = self._make_button("Save key")
         self._cloud_key_button.clicked.connect(self._on_cloud_key_save)
         key_row.addWidget(key_label)
         key_row.addWidget(self._cloud_key_input, 1)
         key_row.addWidget(self._cloud_key_button)
-        layout.addLayout(key_row)
+        cloud_layout.addLayout(key_row)
 
         prompt_label = QLabel("Gemini prompt")
-        prompt_label.setMinimumWidth(160)
+        prompt_label.setObjectName("settingsRowTitle")
+        cloud_layout.addWidget(prompt_label)
         prompt_row = QHBoxLayout()
         prompt_row.setSpacing(8)
         self._cloud_prompt_input = QPlainTextEdit()
@@ -326,23 +777,20 @@ class SettingsPage(QScrollArea):
             "Instruction sent with every Gemini request (empty = Gemini's default)."
         )
         self._cloud_prompt_input.setFixedHeight(76)
-        self._cloud_prompt_save = QPushButton("Save prompt")
-        self._cloud_prompt_save.setFixedHeight(32)
+        self._cloud_prompt_save = self._make_button("Save prompt")
         self._cloud_prompt_save.clicked.connect(self._on_cloud_prompt_save)
-        prompt_row.addWidget(prompt_label)
         prompt_row.addWidget(self._cloud_prompt_input, 1)
         prompt_row.addWidget(self._cloud_prompt_save)
-        layout.addLayout(prompt_row)
+        cloud_layout.addLayout(prompt_row)
 
         hint = QLabel(
-            'Get a key: <a href="https://aistudio.google.com/app/apikey">'
-            "aistudio.google.com/app/apikey</a>"
+            'Need a key? <a href="https://aistudio.google.com/app/apikey">'
+            "Open Google AI Studio</a>"
         )
         hint.setOpenExternalLinks(True)
-        hint.setObjectName("emptyHint")
-        layout.addWidget(hint)
-
-        self._layout.addWidget(card)
+        hint.setObjectName("settingsLink")
+        cloud_layout.addWidget(hint)
+        self._add_card("engine", cloud_card)
 
     def _on_engine_toggled(self, checked: bool) -> None:
         try:
@@ -586,91 +1034,117 @@ class SettingsPage(QScrollArea):
 
     # -- phone server -------------------------------------------------
     def _build_server(self) -> None:
+        self._section_layout(
+            "server",
+            "Phone Server",
+            "Pair the Maya phone app with this laptop. The server listens only "
+            "on your local network.",
+        )
         card, layout = _card(
             "Phone server",
             "LAN-only FastAPI server on port 8420 for the Maya phone app. "
-            "Start it here, or run `maya --headless`.",
+            "Start it here or run `maya --headless`.",
         )
 
         self._server = None  # resolved from the app-wide shared instance
-        self._server_status = QLabel("Status: Stopped")
-        self._server_status.setObjectName("emptyHint")
+        self._server_status = _StatusLabel("Status: Stopped")
         layout.addWidget(self._server_status)
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        self._server_start_btn = QPushButton("Start server")
-        self._server_start_btn.setFixedHeight(32)
+        self._server_start_btn = self._make_button("Start server")
         self._server_start_btn.clicked.connect(self._on_server_start)
         row.addWidget(self._server_start_btn)
 
-        self._server_stop_btn = QPushButton("Stop server")
-        self._server_stop_btn.setFixedHeight(32)
+        self._server_stop_btn = self._make_button("Stop server")
         self._server_stop_btn.setEnabled(False)
         self._server_stop_btn.clicked.connect(self._on_server_stop)
         row.addWidget(self._server_stop_btn)
-
-        self._server_pin_btn = QPushButton("New pairing PIN")
-        self._server_pin_btn.setFixedHeight(32)
-        self._server_pin_btn.setEnabled(False)
-        self._server_pin_btn.clicked.connect(self._on_server_pin)
-        row.addWidget(self._server_pin_btn)
-
-        self._server_qr_btn = QPushButton("Show QR code")
-        self._server_qr_btn.setFixedHeight(32)
-        self._server_qr_btn.setEnabled(False)
-        self._server_qr_btn.clicked.connect(self._on_server_qr)
-        row.addWidget(self._server_qr_btn)
+        row.addStretch(1)
         layout.addLayout(row)
 
+        pairing_row = QHBoxLayout()
+        pairing_row.setSpacing(8)
+        self._server_pin_btn = self._make_button("New pairing PIN")
+        self._server_pin_btn.setEnabled(False)
+        self._server_pin_btn.clicked.connect(self._on_server_pin)
+        pairing_row.addWidget(self._server_pin_btn)
+
+        self._server_qr_btn = self._make_button("Show QR code")
+        self._server_qr_btn.setEnabled(False)
+        self._server_qr_btn.clicked.connect(self._on_server_qr)
+        pairing_row.addWidget(self._server_qr_btn)
+        pairing_row.addStretch(1)
+        layout.addLayout(pairing_row)
+
+        layout.addWidget(_divider())
+        pairing_title = QLabel("Pairing")
+        pairing_title.setObjectName("settingsRowTitle")
+        layout.addWidget(pairing_title)
+
         self._server_pin_label = QLabel("Pairing PIN: —")
-        self._server_pin_label.setObjectName("cardLabel")
+        self._server_pin_label.setObjectName("settingsPinValue")
         self._server_pin_label.setWordWrap(True)
         layout.addWidget(self._server_pin_label)
 
         self._server_qr_label = QLabel()
-        self._server_qr_label.setAlignment(Qt.AlignCenter)
+        self._server_qr_label.setObjectName("settingsQrCode")
+        self._server_qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._server_qr_label.setMinimumHeight(200)
         self._server_qr_label.hide()
         layout.addWidget(self._server_qr_label)
 
         self._server_qr_status = QLabel("")
-        self._server_qr_status.setObjectName("cardLabel")
+        self._server_qr_status.setObjectName("settingsCardHint")
         self._server_qr_status.setWordWrap(True)
         layout.addWidget(self._server_qr_status)
 
-        self._server_auto = QCheckBox("Start phone server with Maya")
-        self._server_auto.setChecked(bool(self._repository.get("server.auto_start", False)))
+        layout.addWidget(_divider())
+        row, self._server_auto = self._toggle_row(
+            "Start phone server with Maya",
+            "Launch the phone server automatically whenever Maya starts.",
+            bool(self._repository.get("server.auto_start", False)),
+        )
         self._server_auto.toggled.connect(self._on_server_auto_toggled)
-        layout.addWidget(self._server_auto)
+        layout.addWidget(row)
 
-        self._layout.addWidget(card)
+        self._add_card("server", card)
 
     # -- phone remote -------------------------------------------------
     def _build_phone_remote(self) -> None:
+        self._section_layout(
+            "connections",
+            "Connections",
+            "Phone Remote, Bluetooth and Internet/WAN controls. Each switch "
+            "applies immediately.",
+        )
         card, layout = _card(
             "Phone Remote",
-            "Allow this laptop to control a paired phone (screen view, input, files). "
-            "Requires the phone app to have 'Allow laptop control' enabled.",
+            "View and control a paired phone from this laptop over your local "
+            "network (screen view, input, files).",
         )
 
-        self._phone_remote_enable = QCheckBox("Allow laptop to control paired phone")
-        self._phone_remote_enable.setChecked(bool(self._repository.get("phone_remote.enabled", False)))
+        row, self._phone_remote_enable = self._toggle_row(
+            "Allow laptop to control paired phone",
+            "Turn on 'Allow laptop control' in the Maya phone app first, then "
+            "open the Phone Remote tab.",
+            bool(self._repository.get("phone_remote.enabled", False)),
+        )
         self._phone_remote_enable.toggled.connect(self._on_phone_remote_toggled)
-        layout.addWidget(self._phone_remote_enable)
+        layout.addWidget(row)
 
-        self._phone_remote_status = QLabel("Status: Disabled")
-        self._phone_remote_status.setObjectName("emptyHint")
+        self._phone_remote_status = _StatusLabel("Status: Disabled")
         layout.addWidget(self._phone_remote_status)
 
-        self._layout.addWidget(card)
+        self._add_card("connections", card)
 
     def _on_phone_remote_toggled(self, checked: bool) -> None:
         """Update setting and reset client."""
         try:
             self._repository.update({"phone_remote.enabled": bool(checked)})
         except SettingsError as exc:
-            self._phone_remote_status.setText(f"Status: Error — {exc}")
+            self._revert_switch(self._phone_remote_enable, not checked)
+            self._phone_remote_status.set_status(f"Status: Error — {exc}", "error")
             return
         reset_phone_remote_client()
         self._refresh_phone_remote_state()
@@ -679,35 +1153,40 @@ class SettingsPage(QScrollArea):
         enabled = bool(self._repository.get("phone_remote.enabled", False))
         self._phone_remote_enable.setChecked(enabled)
         if enabled:
-            self._phone_remote_status.setText("Status: Enabled — pair phone and open Phone Remote tab")
+            self._phone_remote_status.set_status(
+                "Status: Enabled — pair phone and open Phone Remote tab", "ok"
+            )
         else:
-            self._phone_remote_status.setText("Status: Disabled")
+            self._phone_remote_status.set_status("Status: Disabled", "neutral")
 
     # -- bluetooth remote ---------------------------------------------
     def _build_bluetooth_remote(self) -> None:
         card, layout = _card(
             "Bluetooth Remote",
-            "Control paired phone via Bluetooth PAN (no WiFi needed). "
-            "Requires phone Bluetooth tethering + PAN profile.",
+            "Control the phone over Bluetooth when Wi-Fi is not available. "
+            "Requires Bluetooth tethering and the PAN profile on the phone.",
         )
 
-        self._bluetooth_remote_enable = QCheckBox("Enable Bluetooth remote control")
-        self._bluetooth_remote_enable.setChecked(bool(self._repository.get("bluetooth_remote.enabled", False)))
+        row, self._bluetooth_remote_enable = self._toggle_row(
+            "Enable Bluetooth remote control",
+            "Pair the phone and turn on Bluetooth tethering (PAN).",
+            bool(self._repository.get("bluetooth_remote.enabled", False)),
+        )
         self._bluetooth_remote_enable.toggled.connect(self._on_bluetooth_remote_toggled)
-        layout.addWidget(self._bluetooth_remote_enable)
+        layout.addWidget(row)
 
-        self._bluetooth_remote_status = QLabel("Status: Disabled")
-        self._bluetooth_remote_status.setObjectName("emptyHint")
+        self._bluetooth_remote_status = _StatusLabel("Status: Disabled")
         layout.addWidget(self._bluetooth_remote_status)
 
-        self._layout.addWidget(card)
+        self._add_card("connections", card)
 
     def _on_bluetooth_remote_toggled(self, checked: bool) -> None:
         """Update setting and reset client."""
         try:
             self._repository.update({"bluetooth_remote.enabled": bool(checked)})
         except SettingsError as exc:
-            self._bluetooth_remote_status.setText(f"Status: Error — {exc}")
+            self._revert_switch(self._bluetooth_remote_enable, not checked)
+            self._bluetooth_remote_status.set_status(f"Status: Error — {exc}", "error")
             return
         reset_bluetooth_client()
         self._refresh_bluetooth_remote_state()
@@ -716,31 +1195,37 @@ class SettingsPage(QScrollArea):
         enabled = bool(self._repository.get("bluetooth_remote.enabled", False))
         self._bluetooth_remote_enable.setChecked(enabled)
         if enabled:
-            self._bluetooth_remote_status.setText("Status: Enabled — pair phone via Bluetooth, enable PAN tethering")
+            self._bluetooth_remote_status.set_status(
+                "Status: Enabled — pair phone via Bluetooth, enable PAN tethering",
+                "ok",
+            )
         else:
-            self._bluetooth_remote_status.setText("Status: Disabled")
+            self._bluetooth_remote_status.set_status("Status: Disabled", "neutral")
 
     # -- wan remote ---------------------------------------------------
     def _build_wan_remote(self) -> None:
         card, layout = _card(
             "Internet / WAN Remote",
-            "Control phone over internet via self-hosted relay server. "
-            "Requires TLS certificates and relay deployment.",
+            "Reach the phone through a self-hosted relay server. Requires TLS "
+            "certificates and a relay deployment.",
         )
 
-        self._wan_remote_enable = QCheckBox("Enable Internet/WAN remote control")
-        self._wan_remote_enable.setChecked(bool(self._repository.get("server.wan.enabled", False)))
-        self._wan_remote_enable.toggled.connect(self._on_wan_remote_toggled)
-        layout.addWidget(self._wan_remote_enable)
+        row, self._wan_remote_enable = self._toggle_row(
+            "Enable Internet/WAN remote control",
+            "Uses the relay URL and certificate paths below.",
+            bool(self._repository.get("server.wan.enabled", False)),
+        )
+        layout.addWidget(row)
+        layout.addWidget(_divider())
 
-        # Relay URL
         relay_row = QHBoxLayout()
         relay_row.setSpacing(8)
-        relay_label = QLabel("Relay URL:")
-        relay_label.setMinimumWidth(120)
+        relay_label = self._field_label("Relay URL", 110)
         self._wan_relay_url = QComboBox()
         self._wan_relay_url.setEditable(True)
-        self._wan_relay_url.addItems(["wss://relay.example.com:443", "wss://your-relay:8443"])
+        self._wan_relay_url.addItems(
+            ["wss://relay.example.com:443", "wss://your-relay:8443"]
+        )
         current_url = str(self._repository.get("server.wan.relay_url", ""))
         if current_url:
             self._wan_relay_url.setCurrentText(current_url)
@@ -748,11 +1233,9 @@ class SettingsPage(QScrollArea):
         relay_row.addWidget(self._wan_relay_url, 1)
         layout.addLayout(relay_row)
 
-        # Cert path
         cert_row = QHBoxLayout()
         cert_row.setSpacing(8)
-        cert_label = QLabel("Cert path:")
-        cert_label.setMinimumWidth(120)
+        cert_label = self._field_label("Cert path", 110)
         self._wan_cert_path = QComboBox()
         self._wan_cert_path.setEditable(True)
         self._wan_cert_path.addItems(["MAYA AI/security/certs/wan_cert.pem"])
@@ -763,11 +1246,9 @@ class SettingsPage(QScrollArea):
         cert_row.addWidget(self._wan_cert_path, 1)
         layout.addLayout(cert_row)
 
-        # Key path
         key_row = QHBoxLayout()
         key_row.setSpacing(8)
-        key_label = QLabel("Key path:")
-        key_label.setMinimumWidth(120)
+        key_label = self._field_label("Key path", 110)
         self._wan_key_path = QComboBox()
         self._wan_key_path.setEditable(True)
         self._wan_key_path.addItems(["MAYA AI/security/certs/wan_key.pem"])
@@ -778,11 +1259,11 @@ class SettingsPage(QScrollArea):
         key_row.addWidget(self._wan_key_path, 1)
         layout.addLayout(key_row)
 
-        self._wan_remote_status = QLabel("Status: Disabled")
-        self._wan_remote_status.setObjectName("emptyHint")
+        self._wan_remote_status = _StatusLabel("Status: Disabled")
         layout.addWidget(self._wan_remote_status)
+        self._wan_remote_enable.toggled.connect(self._on_wan_remote_toggled)
 
-        self._layout.addWidget(card)
+        self._add_card("connections", card)
 
     def _on_wan_remote_toggled(self, checked: bool) -> None:
         """Update setting and reset client."""
@@ -794,7 +1275,8 @@ class SettingsPage(QScrollArea):
                 "server.wan.key_path": self._wan_key_path.currentText(),
             })
         except SettingsError as exc:
-            self._wan_remote_status.setText(f"Status: Error — {exc}")
+            self._revert_switch(self._wan_remote_enable, not checked)
+            self._wan_remote_status.set_status(f"Status: Error — {exc}", "error")
             return
         reset_wan_client()
         self._refresh_wan_remote_state()
@@ -803,113 +1285,142 @@ class SettingsPage(QScrollArea):
         enabled = bool(self._repository.get("server.wan.enabled", False))
         self._wan_remote_enable.setChecked(enabled)
         if enabled:
-            self._wan_remote_status.setText("Status: Enabled — configure relay URL + certs, then connect")
+            self._wan_remote_status.set_status(
+                "Status: Enabled — configure relay URL + certs, then connect",
+                "ok",
+            )
         else:
-            self._wan_remote_status.setText("Status: Disabled")
+            self._wan_remote_status.set_status("Status: Disabled", "neutral")
 
     # -- internet p2p -------------------------------------------------
     def _build_p2p(self) -> None:
-        card, layout = _card(
+        self._section_layout(
+            "p2p",
             "Internet P2P",
-            "Direct WebRTC from anywhere. Manual QR/code only. No cloud data server.",
+            "Direct WebRTC from anywhere. Manual QR/code only — no cloud data server.",
         )
-        self._p2p_enable = QCheckBox("Enable Internet P2P")
-        self._p2p_enable.setChecked(bool(self._repository.get("p2p.enabled", False)))
-        self._p2p_enable.toggled.connect(self._on_p2p_toggled)
-        layout.addWidget(self._p2p_enable)
+        card, layout = _card(
+            "Direct connection",
+            "Create an offer QR on this laptop and scan it with the phone, or "
+            "paste the phone's answer. Offers expire after 2 minutes.",
+        )
 
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self._p2p_offer_btn = QPushButton("Create offer QR")
+        row, self._p2p_enable = self._toggle_row(
+            "Enable Internet P2P",
+            "Allow direct peer-to-peer pairing with the Maya phone app.",
+            bool(self._repository.get("p2p.enabled", False)),
+        )
+        self._p2p_enable.toggled.connect(self._on_p2p_toggled)
+        layout.addWidget(row)
+        layout.addWidget(_divider())
+
+        action_row = QHBoxLayout()
+        action_row.setSpacing(8)
+        self._p2p_offer_btn = self._make_button("Create offer QR")
         self._p2p_offer_btn.clicked.connect(self._on_p2p_offer)
-        self._p2p_answer_btn = QPushButton("Paste answer")
+        self._p2p_answer_btn = self._make_button("Paste answer")
         self._p2p_answer_btn.clicked.connect(self._on_p2p_answer)
-        self._p2p_close_btn = QPushButton("Disconnect")
+        self._p2p_close_btn = self._make_button("Disconnect")
         self._p2p_close_btn.clicked.connect(self._on_p2p_close)
-        row.addWidget(self._p2p_offer_btn)
-        row.addWidget(self._p2p_answer_btn)
-        row.addWidget(self._p2p_close_btn)
-        layout.addLayout(row)
+        action_row.addWidget(self._p2p_offer_btn)
+        action_row.addWidget(self._p2p_answer_btn)
+        action_row.addWidget(self._p2p_close_btn)
+        action_row.addStretch(1)
+        layout.addLayout(action_row)
 
         control_row = QHBoxLayout()
         control_row.setSpacing(8)
         self._p2p_pending_label = QLabel("Pending controls: 0")
-        self._p2p_pending_label.setObjectName("emptyHint")
-        self._p2p_approve_btn = QPushButton("Approve input")
+        self._p2p_pending_label.setObjectName("settingsMetaChip")
+        self._p2p_approve_btn = self._make_button("Approve input")
         self._p2p_approve_btn.clicked.connect(self._on_p2p_approve)
-        self._p2p_deny_btn = QPushButton("Deny input")
+        self._p2p_deny_btn = self._make_button("Deny input")
         self._p2p_deny_btn.clicked.connect(self._on_p2p_deny)
         control_row.addWidget(self._p2p_pending_label)
         control_row.addWidget(self._p2p_approve_btn)
         control_row.addWidget(self._p2p_deny_btn)
+        control_row.addStretch(1)
         layout.addLayout(control_row)
 
-        tunnel_row = QHBoxLayout()
-        tunnel_row.setSpacing(8)
-        self._p2p_tunnel_start_btn = QPushButton("Start loopback tunnel")
-        self._p2p_tunnel_start_btn.setToolTip(
-            "Listen on 127.0.0.1:18421 and forward to the phone's local API only."
-        )
-        self._p2p_tunnel_start_btn.clicked.connect(self._on_p2p_tunnel_start)
-        self._p2p_tunnel_stop_btn = QPushButton("Stop tunnel")
-        self._p2p_tunnel_stop_btn.clicked.connect(self._on_p2p_tunnel_stop)
-        tunnel_row.addWidget(self._p2p_tunnel_start_btn)
-        tunnel_row.addWidget(self._p2p_tunnel_stop_btn)
-        layout.addLayout(tunnel_row)
-
-        helper_row = QHBoxLayout()
-        helper_row.setSpacing(8)
-        self._p2p_helper_url = QLineEdit()
-        self._p2p_helper_url.setPlaceholderText("wss://helper.example.com")
-        self._p2p_helper_room = QLineEdit()
-        self._p2p_helper_room.setPlaceholderText("Room id (shared out of band)")
-        helper_row.addWidget(self._p2p_helper_url, 2)
-        helper_row.addWidget(self._p2p_helper_room, 2)
-        self._p2p_helper_new_btn = QPushButton("New room")
-        self._p2p_helper_new_btn.clicked.connect(self._on_p2p_helper_new_room)
-        helper_row.addWidget(self._p2p_helper_new_btn)
-        layout.addLayout(helper_row)
-
-        helper_action_row = QHBoxLayout()
-        helper_action_row.setSpacing(8)
-        self._p2p_helper_offer_btn = QPushButton("Offer via helper")
-        self._p2p_helper_offer_btn.clicked.connect(self._on_p2p_helper_offer)
-        self._p2p_helper_answer_btn = QPushButton("Answer via helper")
-        self._p2p_helper_answer_btn.clicked.connect(self._on_p2p_helper_answer)
-        helper_action_row.addWidget(self._p2p_helper_offer_btn)
-        helper_action_row.addWidget(self._p2p_helper_answer_btn)
-        layout.addLayout(helper_action_row)
-        self._p2p_helper_done.connect(self._on_p2p_helper_done)
-
-        self._p2p_status = QLabel("Status: Disabled")
-        self._p2p_status.setObjectName("emptyHint")
-        self._p2p_status.setWordWrap(True)
+        self._p2p_status = _StatusLabel("Status: Disabled")
         layout.addWidget(self._p2p_status)
 
         self._p2p_sas = QLabel("SAS: —")
-        self._p2p_sas.setObjectName("emptyHint")
+        self._p2p_sas.setObjectName("settingsMetaChip")
         self._p2p_sas.setWordWrap(True)
-        layout.addWidget(self._p2p_sas)
+        layout.addWidget(self._p2p_sas, 0, Qt.AlignmentFlag.AlignLeft)
 
         self._p2p_qr_label = QLabel()
-        self._p2p_qr_label.setAlignment(Qt.AlignCenter)
-        self._p2p_qr_label.setMinimumHeight(180)
+        self._p2p_qr_label.setObjectName("settingsQrCode")
+        self._p2p_qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._p2p_qr_label.setMinimumHeight(200)
         self._p2p_qr_label.hide()
         layout.addWidget(self._p2p_qr_label)
 
         self._p2p_text = QPlainTextEdit()
+        self._p2p_text.setObjectName("settingsCode")
         self._p2p_text.setReadOnly(True)
         self._p2p_text.setMaximumHeight(64)
         self._p2p_text.hide()
         layout.addWidget(self._p2p_text)
+        self._add_card("p2p", card)
 
-        self._layout.addWidget(card)
+        tunnel_card, tunnel_layout = _card(
+            "Loopback tunnel & helper relay",
+            "Open 127.0.0.1:18421 to reach the paired phone's local API, or use a "
+            "self-hosted helper when direct WebRTC is blocked.",
+        )
+
+        tunnel_row = QHBoxLayout()
+        tunnel_row.setSpacing(8)
+        self._p2p_tunnel_start_btn = self._make_button("Start loopback tunnel")
+        self._p2p_tunnel_start_btn.setToolTip(
+            "Listen on 127.0.0.1:18421 and forward to the phone's local API only."
+        )
+        self._p2p_tunnel_start_btn.clicked.connect(self._on_p2p_tunnel_start)
+        self._p2p_tunnel_stop_btn = self._make_button("Stop tunnel")
+        self._p2p_tunnel_stop_btn.clicked.connect(self._on_p2p_tunnel_stop)
+        tunnel_row.addWidget(self._p2p_tunnel_start_btn)
+        tunnel_row.addWidget(self._p2p_tunnel_stop_btn)
+        tunnel_row.addStretch(1)
+        tunnel_layout.addLayout(tunnel_row)
+        tunnel_layout.addWidget(_divider())
+
+        helper_row = QHBoxLayout()
+        helper_row.setSpacing(8)
+        self._p2p_helper_url = QLineEdit()
+        self._p2p_helper_url.setPlaceholderText("Helper relay URL (wss://…)")
+        self._p2p_helper_url.setAccessibleName("Helper relay URL")
+        self._p2p_helper_room = QLineEdit()
+        self._p2p_helper_room.setPlaceholderText("Room id (shared out of band)")
+        self._p2p_helper_room.setAccessibleName("Helper room id")
+        helper_row.addWidget(self._p2p_helper_url, 2)
+        helper_row.addWidget(self._p2p_helper_room, 2)
+        self._p2p_helper_new_btn = self._make_button("New room")
+        self._p2p_helper_new_btn.clicked.connect(self._on_p2p_helper_new_room)
+        helper_row.addWidget(self._p2p_helper_new_btn)
+        tunnel_layout.addLayout(helper_row)
+
+        helper_action_row = QHBoxLayout()
+        helper_action_row.setSpacing(8)
+        self._p2p_helper_offer_btn = self._make_button("Offer via helper")
+        self._p2p_helper_offer_btn.clicked.connect(self._on_p2p_helper_offer)
+        self._p2p_helper_answer_btn = self._make_button("Answer via helper")
+        self._p2p_helper_answer_btn.clicked.connect(self._on_p2p_helper_answer)
+        helper_action_row.addWidget(self._p2p_helper_offer_btn)
+        helper_action_row.addWidget(self._p2p_helper_answer_btn)
+        helper_action_row.addStretch(1)
+        tunnel_layout.addLayout(helper_action_row)
+        self._p2p_helper_done.connect(self._on_p2p_helper_done)
+
+        self._add_card("p2p", tunnel_card)
         self._refresh_p2p_state()
 
     def _on_p2p_toggled(self, checked: bool) -> None:
         try:
             self._repository.update({"p2p.enabled": bool(checked)})
         except SettingsError as exc:
+            self._revert_switch(self._p2p_enable, not checked)
             self._p2p_status.setText(f"Status: Error — {exc}")
             return
         if not checked:
@@ -1188,6 +1699,7 @@ class SettingsPage(QScrollArea):
         try:
             self._repository.update({"server.auto_start": bool(checked)})
         except SettingsError as exc:
+            self._revert_switch(self._server_auto, not checked)
             self._server_status.setText(f"Status: Error — {exc}")
 
     def _is_server_starting(self) -> bool:
@@ -1334,48 +1846,36 @@ class SettingsPage(QScrollArea):
             self._server_qr_label.hide()
             self._server_qr_status.setText(f"QR error — {exc}")
 
-    def _build_footer(self) -> None:
-        row = QHBoxLayout()
-        row.setSpacing(12)
-
-        self._save_button = QPushButton("Save settings")
-        self._save_button.setObjectName("primaryButton")
-        self._save_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._save_button.clicked.connect(self.save)
-
-        self._backups_button = QPushButton("Open backups folder")
-        self._backups_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._backups_button.clicked.connect(self._open_backups)
-
-        self._status = QLabel("")
-        self._status.setObjectName("formStatus")
-        self._status.setWordWrap(True)
-
-        row.addWidget(self._save_button)
-        row.addWidget(self._backups_button)
-        row.addWidget(self._status, 1)
-        self._layout.addLayout(row)
-
     # -- data ---------------------------------------------------------
 
     def _load(self) -> None:
-        current = str(self._repository.get("ui.theme", "system")).lower()
-        index = self._theme_combo.findData(current if current in MODES else "system")
-        self._theme_combo.setCurrentIndex(max(0, index))
+        self._loading = True
+        try:
+            current = str(self._repository.get("ui.theme", "system")).lower()
+            index = self._theme_combo.findData(current if current in MODES else "system")
+            self._theme_combo.setCurrentIndex(max(0, index))
 
-        self._close_to_tray.setChecked(bool(self._repository.get("ui.close_to_tray", True)))
-        self._minimize_to_tray.setChecked(
-            bool(self._repository.get("ui.minimize_to_tray", True))
-        )
-        self._start_minimized.setChecked(bool(self._repository.get("ui.start_minimized", False)))
-        self._refresh_engine_state()
-        self._refresh_cloud_state()
-        stored_prompt = str(self._repository.get("cloud.system_prompt", "") or "")
-        if self._cloud_prompt_input.toPlainText().strip() != stored_prompt.strip():
-            self._cloud_prompt_input.setPlainText(stored_prompt)
-        self._refresh_phone_remote_state()
-        self._refresh_bluetooth_remote_state()
-        self._refresh_wan_remote_state()
+            self._close_to_tray.setChecked(
+                bool(self._repository.get("ui.close_to_tray", True))
+            )
+            self._minimize_to_tray.setChecked(
+                bool(self._repository.get("ui.minimize_to_tray", True))
+            )
+            self._start_minimized.setChecked(
+                bool(self._repository.get("ui.start_minimized", False))
+            )
+            self._refresh_engine_state()
+            self._refresh_cloud_state()
+            stored_prompt = str(self._repository.get("cloud.system_prompt", "") or "")
+            if self._cloud_prompt_input.toPlainText().strip() != stored_prompt.strip():
+                self._cloud_prompt_input.setPlainText(stored_prompt)
+            self._refresh_phone_remote_state()
+            self._refresh_bluetooth_remote_state()
+            self._refresh_wan_remote_state()
+        finally:
+            self._loading = False
+        self._saved_changes = self._changes()
+        self._dirty_chip.hide()
 
     def _changes(self) -> dict[str, Any]:
         return {

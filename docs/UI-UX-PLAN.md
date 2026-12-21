@@ -1,18 +1,18 @@
 # Maya Windows App - UI/UX Plan
 
-> Status: partly implemented (updated 2026-12-19).
+> Status: partly implemented (updated 2026-12-20).
 >
-> **Done (neon-glass redesign, 2026-12-11 -> 2026-12-19):** the shell
-> (sidebar + header), Chat, Voice and Monitoring pages are built to the
-> blue-neon glassmorphism mockups (`58075.png`, `58032.png`) and the System
+> **Done (neon-glass redesign, 2026-12-11 -> 2026-12-20):** the shell
+> (sidebar + header), Chat, Voice, Monitoring and Settings pages are built to
+> the blue-neon glassmorphism mockups (`58075.png`, `58032.png`) and the System
 > Monitor v2.5 layout: navy immersive backgrounds, cyan (#00E5FF) glow, glass
 > panels, gradient bubbles, 60-second neon charts. Tokens and QSS live in
 > `theme.py` (`NEON_*`), reusable widgets in `app/ui/widgets/glass.py`.
-> **Still in the older style:** PC Control, Phone Remote, English Teacher,
-> Security and Settings pages.
+> **Still in the older style:** PC Control, Phone Remote, English Teacher and
+> Security pages.
 > **Still open from this plan (P2/P3):** UI scale 100/115/130%, sidebar
-> collapse (`Ctrl+B`), command palette (`Ctrl+K`), Settings label search,
-> motion/contrast polish and a manual real-screen visual pass.
+> collapse (`Ctrl+B`), command palette (`Ctrl+K`), motion/contrast polish and a
+> manual real-screen visual pass.
 > Everything else in this plan - calm microcopy, honest system state,
 > accessibility, keyboard rules - still applies. Sections below are the
 > 2026-12-05 audit snapshot, kept for reference.
@@ -245,15 +245,26 @@ Layout: header row (persona pill, model chip, New chat) -> transcript -> compose
 
 ### 6.8 Settings
 
-- Replace one long scroll with a two-column layout: left in-page nav, right content.
-- Sections: Appearance, Startup, AI Engine, Cloud, Voice, Files & Permissions, Phone Server, Advanced.
-- Sticky bottom save bar for changed fields; "Saved" toast on success.
-- Inline validation for paths, API keys, ports.
-- "Restart required" chip when a change needs an app restart.
-- Search box filters settings by label (P2).
-- Engine section: status, model, backend, Download/Fix actions, progress state.
-- Cloud section: key field masked, "Test key" action, privacy note, fallback mode selector.
-- Permissions: allowed roots list with add/remove, path picker, warning when a path is outside the default.
+Status: two-pane shell shipped 2026-12-20 (`app/ui/pages/settings_page.py`,
+Settings QSS in `app/ui/theme.py`).
+
+- Left in-page nav (General, AI Engine, Connections, Phone Server, Internet P2P)
+  with a live search box; sections live in one scroll workspace so nav clicks
+  jump/scroll and update the active button, while QR visibility tests keep
+  working.
+- Right content uses glass cards/rows in dark theme and clean cards in light
+  theme, semantic status tones (ok / warn / error) without changing status
+  wording, and metadata chips for model/backend/SAS/pending controls.
+- Sticky bottom action bar: status line, "Unsaved changes" chip for staged
+  appearance/startup edits, Open backups folder, and primary Save settings.
+- Engine/cloud/connection switches persist immediately and revert on write
+  errors; theme/startup values save together; QR expiry stays at 2 minutes.
+- Search filters both section headings and card text, with a clear no-match
+  state and disabled non-matching nav items.
+- Still open from the wider plan: inline validation for paths/API keys/ports,
+  "Restart required" chip if future settings need it, Test key action, fallback
+  mode selector, allowed roots editor, and extra sections (Voice, Files &
+  Permissions, Advanced) when those settings exist.
 
 ### 6.9 Dialogs and toasts
 
@@ -331,7 +342,7 @@ Files: `app/ui/pages/chat_page.py`, `voice_page.py`, `pc_page.py`,
 - Sidebar grouping + bottom-pinned Security/Settings + real connection footer.
 - Header status chip popover.
 - Chat redesign: persona pill, model chip, hover actions, regenerate, cloud consent card, composer auto-grow.
-- Settings two-column layout + sticky save bar + inline validation.
+- Settings two-column layout + sticky save bar done 2026-12-20; inline validation still open.
 - Component library: Button, IconButton, Card, StatusChip, Banner, Toast, ConfirmDialog, EmptyState.
 - Icon assets + `icons.py`.
 
