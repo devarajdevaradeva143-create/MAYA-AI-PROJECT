@@ -9,6 +9,7 @@ cloud consent) is unchanged from the previous build.
 from __future__ import annotations
 
 import getpass
+import threading
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
@@ -52,6 +53,40 @@ SUGGESTIONS: tuple[str, ...] = (
 AVATAR_SIZE = 32
 ORB_SIZE = 34
 
+# Chat model selector: key, menu label, backend hardware, Lemonade model id.
+MODEL_CHOICES: tuple[tuple[str, str, str, str], ...] = (
+    ("flm", "FLM (NPU)", "npu", "maya-4b-FLM"),
+    ("3.0.0", "MAYA 3.0.0", "gpu", "maya-4b-GGUF"),
+    ("3.1.0", "MAYA 3.1.0", "gpu", "maya-4b-v3-GGUF"),
+)
+MODEL_TOOLTIPS: dict[str, str] = {
+    "flm": "maya-4b-FLM · FastFlowLM on the NPU — first load takes ~35s",
+    "3.0.0": "maya-4b-GGUF · MAYA 3.0.0 on the GPU (llama.cpp Vulkan)",
+    "3.1.0": "maya-4b-v3-GGUF · MAYA 3.1.0 on the GPU (llama.cpp Vulkan)",
+}
+
+
+def _model_choice(key: str) -> tuple[str, str, str] | None:
+    """Return (label, hardware, model) for a selector key."""
+    for choice_key, label, hardware, model in MODEL_CHOICES:
+        if choice_key == key:
+            return label, hardware, model
+    return None
+
+
+def _model_choice_key(model: str) -> str | None:
+    """Map a Lemonade model id back to a selector key (None if unrelated)."""
+    lowered = (model or "").strip().lower()
+    if not lowered:
+        return None
+    if lowered.endswith("-flm"):
+        return "flm"
+    if lowered.startswith("maya-4b-v3"):
+        return "3.1.0"
+    if lowered == "maya-4b-gguf":
+        return "3.0.0"
+    return None
+
 
 class ChatPage(QWidget):
     """Maya chat with streaming, stop, retry and persona switching."""
@@ -59,11 +94,21 @@ class ChatPage(QWidget):
     engine_status = Signal(str, str)  # text, state (ok/warn/error)
     reply_finished = Signal(str)
     generation_changed = Signal(bool)
+    model_changed = Signal(dict)
+    _model_switch_done = Signal(bool, str, str)  # ok, detail, key
 
-    def __init__(self, chat: ChatService, engine: Any, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        chat: ChatService,
+        engine: Any,
+        parent: QWidget | None = None,
+        *,
+        repository: Any | None = None,
+    ) -> None:
         super().__init__(parent)
         self._chat = chat
         self._engine = engine
+        self._repository = repository
         self._worker: ChatStreamWorker | None = None
         self._health_worker: HealthWorker | None = None
         self._reply_bubble: MessageBubble | None = None
@@ -72,10 +117,19 @@ class ChatPage(QWidget):
         self._cloud_reason = ""
         self._rows: list[QWidget] = []
         self._loading_combo = False
+        self._loading_model_combo = False
+        self._model_switching = ""
+        self._model_pending: tuple[str, dict[str, Any]] | None = None
+        self._previous_model_label = ""
+        self._active_model_key = ""
+        self._health_epoch = 0
+        self._refresh_health_pending = False
         self._banner_kind = ""
         self._user_initial = _user_initial()
 
+        self._model_switch_done.connect(self._on_model_switch_done)
         self._build_ui()
+        self._load_model_combo()
         self._load_combo()
         self._load_history()
         self._update_empty_state()
@@ -152,8 +206,18 @@ class ChatPage(QWidget):
         self._persona_combo.setFixedWidth(190)
         self._persona_combo.currentIndexChanged.connect(self._on_persona_index)
 
+        self._model_combo = QComboBox(toolbar)
+        self._model_combo.setObjectName("pillCombo")
+        self._model_combo.setFixedWidth(156)
+        self._model_combo.setAccessibleName("Chat model")
+        self._model_combo.setToolTip(
+            "Pick who answers: FLM runs on the NPU, MAYA 3.0.0 / 3.1.0 run on the GPU"
+        )
+        self._model_combo.currentIndexChanged.connect(self._on_model_index)
+
         self._model_label = QLabel("", toolbar)
         self._model_label.setObjectName("glassCardHint")
+        self._model_label.setMaximumWidth(180)
 
         self._new_chat_button = QPushButton("New chat", toolbar)
         self._new_chat_button.setObjectName("ghostNeo")
@@ -165,6 +229,7 @@ class ChatPage(QWidget):
         bar.addWidget(self._neo_chip)
         bar.addStretch(1)
         bar.addWidget(self._persona_combo)
+        bar.addWidget(self._model_combo)
         bar.addWidget(self._model_label)
         bar.addWidget(self._new_chat_button)
         return toolbar
@@ -320,7 +385,10 @@ class ChatPage(QWidget):
         if self._health_worker is not None and self._health_worker.isRunning():
             return
         worker = HealthWorker(self._engine, self)
-        worker.result.connect(self._on_health)
+        epoch = self._health_epoch
+        worker.result.connect(
+            lambda ok, detail, model, e=epoch: self._on_health(ok, detail, model, e)
+        )
         worker.finished.connect(worker.deleteLater)
         worker.finished.connect(self._clear_health_worker)
         self._health_worker = worker
@@ -328,11 +396,26 @@ class ChatPage(QWidget):
 
     def _clear_health_worker(self) -> None:
         self._health_worker = None
+        if self._refresh_health_pending:
+            self._refresh_health_pending = False
+            QTimer.singleShot(0, self.refresh_health)
 
-    def _on_health(self, ok: bool, detail: str, model: str) -> None:
+    def _refresh_health_after_switch(self) -> None:
+        if self._health_worker is not None and self._health_worker.isRunning():
+            self._refresh_health_pending = True
+            return
+        self.refresh_health()
+
+    def _on_health(self, ok: bool, detail: str, model: str, epoch: int | None = None) -> None:
+        if epoch is not None and epoch != self._health_epoch:
+            # Result of a probe started before a model switch: ignore it.
+            return
         if not self._chat.engine_enabled:
             # The switch changed while this probe was running: ignore it.
             self.refresh_health()
+            return
+        if self._model_switching:
+            # A model switch is in flight; its completion triggers a fresh probe.
             return
         if ok:
             if self._banner_kind in {"", "engine"}:
@@ -341,6 +424,11 @@ class ChatPage(QWidget):
             self._model_label.setText(label)
             self._set_chip(True, label)
             self.engine_status.emit("Engine ready", "ok")
+            if not self._model_switching:
+                mapped = _model_choice_key(label)
+                if mapped is not None and mapped != self._active_model_key:
+                    self._active_model_key = mapped
+                    self._select_model_combo(mapped)
         else:
             # Distinguish model-not-downloaded from other engine errors
             if isinstance(detail, str) and "not downloaded" in detail.lower():
@@ -431,6 +519,178 @@ class ChatPage(QWidget):
     def _do_scroll(self) -> None:
         bar = self._scroll.verticalScrollBar()
         bar.setValue(bar.maximum())
+
+    # -- model selector ----------------------------------------------
+
+    def _load_model_combo(self) -> None:
+        self._loading_model_combo = True
+        self._model_combo.clear()
+        for key, label, _hardware, _model in MODEL_CHOICES:
+            self._model_combo.addItem(label, key)
+            self._model_combo.setItemData(
+                self._model_combo.count() - 1,
+                MODEL_TOOLTIPS.get(key, label),
+                Qt.ItemDataRole.ToolTipRole,
+            )
+        key = self._preferred_model_key()
+        index = self._model_combo.findData(key)
+        self._model_combo.setCurrentIndex(max(0, index))
+        self._active_model_key = str(self._model_combo.currentData() or "")
+        self._loading_model_combo = False
+
+    def _preferred_model_key(self) -> str:
+        hardware = ""
+        model = ""
+        if self._repository is not None:
+            try:
+                hardware = str(
+                    self._repository.get("engine.hardware", "") or ""
+                ).strip().lower()
+                model = str(self._repository.get("engine.model", "") or "").strip()
+            except Exception:  # noqa: BLE001 - a broken config must not block chat
+                hardware, model = "", ""
+        if not hardware and not model:
+            hardware = str(getattr(self._engine, "hardware", "") or "").strip().lower()
+            model = str(getattr(self._engine, "model", "") or "").strip()
+        if hardware == "npu":
+            return "flm"
+        mapped = _model_choice_key(model)
+        return mapped or "3.0.0"
+
+    def _select_model_combo(self, key: str) -> None:
+        index = self._model_combo.findData(key)
+        if index < 0:
+            return
+        self._loading_model_combo = True
+        self._model_combo.setCurrentIndex(index)
+        self._loading_model_combo = False
+
+    def _on_model_index(self, _index: int) -> None:
+        if self._loading_model_combo:
+            return
+        key = str(self._model_combo.currentData() or "")
+        if not key or key == self._active_model_key:
+            return
+        if self._model_switching or self.is_generating:
+            self._select_model_combo(self._active_model_key)
+            return
+        self._apply_model_choice(key)
+
+    def _persist_model_choice(self, changes: dict[str, Any]) -> bool:
+        if not changes:
+            return True
+        if self._repository is not None:
+            try:
+                self._repository.update(changes)
+            except Exception as exc:  # noqa: BLE001 - shown in the banner
+                self._show_banner(
+                    f"Could not save model choice: {exc}", retry=False, kind="engine"
+                )
+                return False
+        self.model_changed.emit(dict(changes))
+        return True
+
+    def _apply_model_choice(self, key: str) -> None:
+        choice = _model_choice(key)
+        if choice is None:
+            return
+        label, hardware, model = choice
+        changes: dict[str, Any] = {"engine.hardware": hardware}
+        if key == "flm":
+            changes["engine.npu_model"] = model
+        else:
+            changes["engine.model"] = model
+        changes = {k: v for k, v in changes.items() if v}
+
+        if not self._chat.engine_enabled:
+            if not self._persist_model_choice(changes):
+                self._select_model_combo(self._active_model_key)
+                return
+            self._active_model_key = key
+            self._select_model_combo(key)
+            self._show_banner(
+                f"{label} saved. Lemonade is off in Settings → AI Engine.",
+                state="info",
+                retry=False,
+                kind="info",
+            )
+            return
+
+        switcher = getattr(self._engine, "switch_model", None)
+        if not callable(switcher):
+            if not self._persist_model_choice(changes):
+                self._select_model_combo(self._active_model_key)
+                return
+            self._active_model_key = key
+            self._select_model_combo(key)
+            return
+
+        self._model_pending = (key, changes)
+        self._model_switching = key
+        self._health_epoch += 1  # ignore any probe started before the switch
+        self._previous_model_label = self._model_label.text()
+        self._model_combo.setEnabled(False)
+        self._model_label.setText(f"Loading {label}…")
+        self._show_banner(
+            f"Loading {label} ({model})… first load can take up to ~35s on NPU.",
+            state="info",
+            retry=False,
+            kind="engine",
+        )
+        self.engine_status.emit(f"Loading {label}…", "warn")
+
+        def worker() -> None:
+            try:
+                status = switcher(hardware, model)
+                if not isinstance(status, dict):
+                    status = {}
+                ready = bool(status.get("ready", True))
+                actual = str(status.get("model") or model)
+                device = str(status.get("device") or "")
+                if ready:
+                    detail = f"{actual} · {device.upper()}" if device else actual
+                    self._model_switch_done.emit(True, detail, key)
+                else:
+                    message = str(
+                        status.get("error_message")
+                        or status.get("error_code")
+                        or "switch failed"
+                    )
+                    self._model_switch_done.emit(False, message, key)
+            except Exception as exc:  # noqa: BLE001 - shown in the banner
+                self._model_switch_done.emit(False, str(exc), key)
+
+        threading.Thread(target=worker, name="maya-model-switch", daemon=True).start()
+
+    def _on_model_switch_done(self, ok: bool, detail: str, key: str) -> None:
+        pending = self._model_pending
+        self._model_pending = None
+        self._model_switching = ""
+        self._model_combo.setEnabled(self._worker is None)
+        choice = _model_choice(key)
+        label = choice[0] if choice else key
+        if ok:
+            pending_key = pending[0] if pending else key
+            changes = pending[1] if pending else {}
+            if not self._persist_model_choice(changes):
+                self._select_model_combo(self._active_model_key)
+                self._model_label.setText(self._previous_model_label)
+                self.refresh_health()
+                return
+            self._active_model_key = pending_key
+            self._select_model_combo(pending_key)
+            self._model_label.setText(detail)
+            if self._banner_kind == "engine":
+                self._hide_banner()
+            self.engine_status.emit("Engine ready", "ok")
+            self._refresh_health_after_switch()
+            return
+        self._select_model_combo(self._active_model_key)
+        self._model_label.setText(self._previous_model_label)
+        self._show_banner(
+            f"Could not load {label}: {detail}", retry=False, kind="model"
+        )
+        self.engine_status.emit("Model switch failed", "error")
 
     # -- persona ------------------------------------------------------
 
@@ -656,6 +916,7 @@ class ChatPage(QWidget):
         self._send_button.setAccessibleName("Stop reply" if generating else "Send")
         self._input.setEnabled(not generating)
         self._persona_combo.setEnabled(not generating)
+        self._model_combo.setEnabled(not generating and not self._model_switching)
         self._new_chat_button.setEnabled(not generating)
         self.generation_changed.emit(generating)
 
@@ -720,6 +981,10 @@ class ChatPage(QWidget):
     @property
     def persona_combo(self) -> QComboBox:
         return self._persona_combo
+
+    @property
+    def model_combo(self) -> QComboBox:
+        return self._model_combo
 
     @property
     def banner_text(self) -> str:

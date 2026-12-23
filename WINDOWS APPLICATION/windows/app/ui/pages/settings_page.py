@@ -853,6 +853,15 @@ class SettingsPage(QWidget):
         button.blockSignals(False)
         SettingsPage._paint_switch(button, checked)
 
+    def sync_engine_choice(self) -> None:
+        """Re-read engine hardware/model after the chat selector changed them."""
+        current_hw = str(self._repository.get("engine.hardware", "auto") or "auto").lower()
+        index = {"auto": 0, "cpu": 1, "gpu": 2, "npu": 3}.get(current_hw, 0)
+        self._hardware_select.blockSignals(True)
+        self._hardware_select.setCurrentIndex(index)
+        self._hardware_select.blockSignals(False)
+        self._refresh_engine_state()
+
     def _refresh_engine_state(self) -> None:
         enabled = _flag(self._repository.get("engine.enabled", True))
         self._engine_enable.blockSignals(True)
@@ -860,7 +869,13 @@ class SettingsPage(QWidget):
         self._engine_enable.blockSignals(False)
         self._paint_switch(self._engine_enable, enabled)
 
-        model = str(self._repository.get("engine.model", "") or "")
+        hardware = str(self._repository.get("engine.hardware", "auto") or "auto").lower()
+        if hardware == "npu":
+            model = str(
+                self._repository.get("engine.npu_model", "maya-4b-FLM") or "maya-4b-FLM"
+            )
+        else:
+            model = str(self._repository.get("engine.model", "") or "")
         self._model_name_label.setText(f"Model: {model}" if model else "Model: —")
 
         if not enabled:

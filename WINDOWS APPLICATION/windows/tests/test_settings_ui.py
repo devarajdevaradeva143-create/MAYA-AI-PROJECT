@@ -139,6 +139,27 @@ def test_status_lines_carry_semantic_tones(qtbot, tmp_path: Path) -> None:
     assert page._server_status.property("state") == "warn"
 
 
+def test_sync_engine_choice_updates_settings_from_chat_selector(qtbot, tmp_path: Path) -> None:
+    page, repo = _page(qtbot, tmp_path)
+    assert page._hardware_select.currentText() == "Auto"
+
+    repo.update(
+        {
+            "engine.hardware": "npu",
+            "engine.model": "maya-4b-GGUF",
+            "engine.npu_model": "maya-4b-FLM",
+        }
+    )
+    page.sync_engine_choice()
+    assert page._hardware_select.currentText() == "NPU"
+    assert page._model_name_label.text() == "Model: maya-4b-FLM"
+
+    repo.update({"engine.hardware": "gpu", "engine.model": "maya-4b-v3-GGUF"})
+    page.sync_engine_choice()
+    assert page._hardware_select.currentText() == "GPU"
+    assert page._model_name_label.text() == "Model: maya-4b-v3-GGUF"
+
+
 def test_settings_theme_qss_covers_new_shell_in_dark_and_light() -> None:
     required_selectors = (
         "QWidget#settingsPage",

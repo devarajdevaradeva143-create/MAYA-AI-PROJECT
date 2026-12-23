@@ -25,9 +25,16 @@ def lemonade_bridge() -> EngineBridge:
 
 def test_bridge_reads_settings_from_yaml() -> None:
     """Bridge reads host/model/timeouts from settings.yaml — never hardcoded."""
+    from custom.config import load_settings
+
+    engine_cfg = load_settings()["engine"]
     b = EngineBridge()
     assert b.host == "http://localhost:13305"
-    assert b.model == "maya-4b-FLM"
+    # The chat selector rewrites engine.model when the user picks a GGUF build.
+    assert b.model == engine_cfg["model"]
+    assert b.model.endswith("-GGUF")
+    assert b.npu_model == engine_cfg["npu_model"]
+    assert b.npu_model == "maya-4b-FLM"
     assert b.fallback_model == "Qwen3.5-2B-GGUF"
     assert b.timeout == 60
     assert b.temperature == 0.7

@@ -80,7 +80,11 @@ class HealthWorker(QThread):
 
         ok = bool(health.get("ok", health.get("status") in {"ok", "healthy", "ready"}))
         models = [str(item) for item in health.get("models") or [] if str(item)]
-        model = models[0] if models else str(getattr(self._engine, "model", "") or "")
+        # The backend status reports the configured model of the selected
+        # profile; prefer it over the catalog order when present.
+        model = str(health.get("engine_model") or "").strip()
+        if not model:
+            model = models[0] if models else str(getattr(self._engine, "model", "") or "")
         detail = "Engine ready" if ok else str(health.get("error") or "Engine unreachable")
         self.result.emit(ok, detail, model)
 

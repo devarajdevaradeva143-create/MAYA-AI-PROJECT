@@ -118,6 +118,43 @@ def test_new_section_is_created_when_missing(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("key", "raw", "expected"),
     [
+        ("engine.hardware", "NPU", "npu"),
+        ("engine.model", " maya-4b-v3-GGUF ", "maya-4b-v3-GGUF"),
+        ("engine.npu_model", "maya-4b-FLM", "maya-4b-FLM"),
+    ],
+)
+def test_engine_choice_keys_are_writable(
+    repo: SettingsRepository, key: str, raw: object, expected: object
+) -> None:
+    repo.update({key: raw})
+
+    assert repo.get(key) == expected
+
+
+def test_invalid_engine_hardware_is_rejected(repo: SettingsRepository) -> None:
+    with pytest.raises(SettingsError, match="engine.hardware"):
+        repo.update({"engine.hardware": "tpu"})
+
+
+def test_engine_choice_updates_preserve_other_keys(repo: SettingsRepository) -> None:
+    repo.update(
+        {
+            "engine.hardware": "gpu",
+            "engine.model": "maya-4b-v3-GGUF",
+            "engine.npu_model": "maya-4b-FLM",
+        }
+    )
+
+    assert repo.get("engine.hardware") == "gpu"
+    assert repo.get("engine.model") == "maya-4b-v3-GGUF"
+    assert repo.get("engine.npu_model") == "maya-4b-FLM"
+    assert repo.get("ui.theme") == "system"
+    assert repo.get("server.port") == 8420
+
+
+@pytest.mark.parametrize(
+    ("key", "raw", "expected"),
+    [
         ("server.enabled", "false", False),
         ("server.lan_only", 0, False),
         ("server.pin_ttl_seconds", "90", 90),

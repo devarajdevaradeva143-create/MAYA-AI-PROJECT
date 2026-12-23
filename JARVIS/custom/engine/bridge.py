@@ -58,6 +58,7 @@ class EngineBridge:
         self.host = str(engine_cfg.get("host", DEFAULT_HOST)).rstrip("/")
         # engine.model is the single source of truth.
         self.model = str(engine_cfg.get("model", DEFAULT_MODEL))
+        self.npu_model = str(engine_cfg.get("npu_model", ""))
         self.fallback_model = str(
             engine_cfg.get("fallback_model", DEFAULT_FALLBACK_MODEL)
         )
@@ -120,7 +121,7 @@ class EngineBridge:
         if manager is None:
             return {}
         try:
-            status = manager.status(self.hardware)
+            status = manager.status()
         except Exception:  # pragma: no cover - defensive
             return {}
         return {

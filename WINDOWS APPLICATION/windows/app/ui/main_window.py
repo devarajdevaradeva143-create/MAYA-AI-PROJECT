@@ -239,8 +239,9 @@ class MayaMainWindow(QMainWindow):
                 break
 
         if key == "chat":
-            page = ChatPage(self._chat, self._chat.engine)
+            page = ChatPage(self._chat, self._chat.engine, repository=self._repository)
             page.engine_status.connect(self.set_status)
+            page.model_changed.connect(self._on_chat_model_changed)
         elif key == "settings":
             page = SettingsPage(self._repository, theme=self._theme)
             page.theme_changed.connect(self._on_theme_changed)
@@ -371,3 +372,17 @@ class MayaMainWindow(QMainWindow):
         refresh = getattr(chat, "refresh_health", None)
         if callable(refresh):
             refresh()
+
+    def _on_chat_model_changed(self, changes: dict) -> None:
+        """Chat selector saved a model choice: keep Settings hardware in sync."""
+        if not any(
+            key in changes for key in ("engine.hardware", "engine.model", "engine.npu_model")
+        ):
+            return
+        index = self._pages.get("settings")
+        if index is None:
+            return
+        settings_page = self.stack.widget(index)
+        sync = getattr(settings_page, "sync_engine_choice", None)
+        if callable(sync):
+            sync()

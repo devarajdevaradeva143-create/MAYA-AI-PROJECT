@@ -232,17 +232,52 @@ class EngineManager:
             logger.info("engine ready: %s (%s)", status.model, status.device)
             return status
 
-    def switch(self, backend_name: str) -> EngineStatus:
-        """Force a switch to ``auto`` / ``cpu`` / ``gpu`` / ``npu``."""
+    def switch(self, backend_name: str, model: str | None = None) -> EngineStatus:
+        """Force a switch to ``auto`` / ``cpu`` / ``gpu`` / ``npu``.
+
+        When *model* is given, the matching profile is rebuilt for it first:
+        ``-FLM`` ids target the NPU (FastFlowLM) profile, GGUF ids target the
+        llama.cpp GPU/CPU profiles.
+        """
         name = self._normalise_requested(backend_name)
         if name != "auto" and name not in self._backends:
             status = self.status()
             status.error_code = ERR_UNKNOWN_BACKEND
             status.error_message = f"Unknown backend {backend_name!r}; use auto, cpu, gpu, or npu."
             return status
+        chosen = str(model or "").strip()
+        previous = (
+            self.model,
+            self.npu_model,
+            self.requested,
+            self._backends,
+        )
+        if chosen:
+            lowered = chosen.lower()
+            if lowered.endswith(("-flm", ".flm")):
+                self.npu_model = chosen
+                if name == "auto":
+                    name = "npu"
+            elif lowered.endswith(("-gguf", ".gguf")):
+                self.model = chosen
+                if name == "auto" and "gpu" in self._backends:
+                    name = "gpu"
+            else:
+                status = self.status()
+                status.error_code = ERR_MODEL_MISSING
+                status.error_message = (
+                    f"Unsupported model {chosen!r}; expected a -GGUF or -FLM model id."
+                )
+                return status
+            self._backends = self._build_backends()
         self.requested = name
         self.refresh()
-        return self.ensure_ready(force=True)
+        status = self.ensure_ready(force=True)
+        if not status.ready:
+            # Keep the manager aligned with settings.yaml when the switch failed.
+            self.model, self.npu_model, self.requested, self._backends = previous
+            self.refresh()
+        return status
 
     # ── Resolution ─────────────────────────────────────────────────
     def _normalise_requested(self, requested: str | None) -> str:

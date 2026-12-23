@@ -81,12 +81,8 @@ class EngineAdapter:
         except Exception:  # noqa: BLE001
             return False
 
-    def switch_backend(self, hardware: str) -> dict[str, Any]:
-        """Switch the local backend (auto/cpu/gpu/npu) through the Engine package.
-
-        Returns the engine status dict. Raises ``EngineUnavailableError`` when the
-        Engine package is missing or the switch fails.
-        """
+    @staticmethod
+    def _manager() -> Any:
         try:
             from custom.engine.backend_manager import get_manager
 
@@ -95,11 +91,47 @@ class EngineAdapter:
             raise EngineUnavailableError(f"Engine package unavailable: {exc}") from exc
         if manager is None:
             raise EngineUnavailableError("Engine package not found")
+        return manager
+
+    @staticmethod
+    def _sync_bridge_choice(bridge: Any, hardware: str, model: str, status: Any) -> None:
+        """Keep the long-lived bridge attributes in step with the switched model."""
+        requested = str(getattr(status, "requested", hardware) or hardware).lower()
+        if hasattr(bridge, "hardware"):
+            bridge.hardware = requested
+        lowered = str(model or "").strip().lower()
+        if lowered.endswith(("-flm", ".flm")) and hasattr(bridge, "npu_model"):
+            bridge.npu_model = str(model).strip()
+        elif lowered.endswith(("-gguf", ".gguf")) and hasattr(bridge, "model"):
+            bridge.model = str(model).strip()
+        active = getattr(status, "model", None)
+        if active and hasattr(bridge, "_active_model"):
+            bridge._active_model = str(active)
+
+    def switch_backend(self, hardware: str) -> dict[str, Any]:
+        """Switch the local backend (auto/cpu/gpu/npu) through the Engine package.
+
+        Returns the engine status dict. Raises ``EngineUnavailableError`` when the
+        Engine package is missing or the switch fails.
+        """
+        manager = self._manager()
         status = manager.switch(hardware)
         if not status.ready:
             raise EngineUnavailableError(
                 status.error_message or status.error_code or "backend switch failed"
             )
+        self._sync_bridge_choice(self._bridge, hardware, "", status)
+        return status.as_dict()
+
+    def switch_model(self, hardware: str, model: str) -> dict[str, Any]:
+        """Switch hardware and exact model id (FLM on NPU, GGUF on GPU/CPU)."""
+        manager = self._manager()
+        status = manager.switch(hardware, model)
+        if not status.ready:
+            raise EngineUnavailableError(
+                status.error_message or status.error_code or "model switch failed"
+            )
+        self._sync_bridge_choice(self._bridge, hardware, model, status)
         return status.as_dict()
 
     def chat(self, messages: list[dict[str, str]]) -> str:

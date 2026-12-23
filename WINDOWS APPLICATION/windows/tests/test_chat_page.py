@@ -7,10 +7,12 @@ import re
 import threading
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QWidget
 
 from app.services.chat_service import ChatService
+from app.settings_repository import SettingsRepository
 from app.ui.pages.chat_page import ChatPage
 from app.ui.widgets.glass import BackgroundWidget
 from app.ui.widgets.message_bubble import MessageBubble
@@ -499,4 +501,237 @@ def test_empty_state_visible_only_without_messages(qtbot, tmp_path) -> None:
 
     page.new_chat(ask=False)
     assert empty.isVisible()
+
+
+# -- chat model selector (FLM / MAYA 3.0.0 / MAYA 3.1.0) --------------
+
+
+class SwitchEngine(FakeEngine):
+    """Fake engine with switch_model + controllable health/switch behaviour."""
+
+    def __init__(self, health_model: str = "maya-4b-GGUF") -> None:
+        super().__init__(chunks=["ok"])
+        self.health_model = health_model
+        self.model = health_model
+        self.hardware = "gpu"
+        self.switch_calls: list[tuple[str, str]] = []
+        self.switch_threads: list[str] = []
+        self.switch_gate: threading.Event | None = None
+        self.switch_error: Exception | None = None
+
+    def health(self):
+        return {
+            "ok": True,
+            "models": [self.health_model],
+            "engine_model": self.health_model,
+        }
+
+    def switch_model(self, hardware: str, model: str):
+        self.switch_calls.append((hardware, model))
+        self.switch_threads.append(threading.current_thread().name)
+        if self.switch_gate is not None:
+            self.switch_gate.wait(5)
+        if self.switch_error is not None:
+            raise self.switch_error
+        self.hardware = hardware
+        self.model = model
+        self.health_model = model
+        return {
+            "ready": True,
+            "requested": hardware,
+            "model": model,
+            "device": "npu" if hardware == "npu" else "gpu",
+        }
+
+
+def _model_repo(
+    tmp_path: Path,
+    *,
+    hardware: str = "gpu",
+    model: str = "maya-4b-GGUF",
+    npu_model: str = "maya-4b-FLM",
+    enabled: bool = True,
+) -> SettingsRepository:
+    path = tmp_path / "settings.yaml"
+    path.write_text(
+        "engine:\n"
+        f"  enabled: {'true' if enabled else 'false'}\n"
+        "  host: http://localhost:13305\n"
+        f"  hardware: {hardware}\n"
+        f"  model: {model}\n"
+        f"  npu_model: {npu_model}\n",
+        encoding="utf-8",
+    )
+    return SettingsRepository(path, tmp_path / "backups")
+
+
+def _model_page(
+    qtbot, tmp_path: Path, engine: SwitchEngine, repo: SettingsRepository
+) -> ChatPage:
+    chat = ChatService(
+        engine,
+        tmp_path / "chat_history.json",
+        persona_loader=lambda name: f"PROMPT:{name}",
+        settings=repo,
+    )
+    page = ChatPage(chat, chat.engine, repository=repo)
+    qtbot.addWidget(page)
+    page.show()
+    return page
+
+
+def test_model_selector_lists_flm_and_both_maya_versions(qtbot, tmp_path) -> None:
+    repo = _model_repo(tmp_path, hardware="npu")
+    page = _model_page(qtbot, tmp_path, SwitchEngine("maya-4b-FLM"), repo)
+
+    combo = page.model_combo
+    assert [combo.itemData(i) for i in range(combo.count())] == [
+        "flm",
+        "3.0.0",
+        "3.1.0",
+    ]
+    texts = [combo.itemText(i) for i in range(combo.count())]
+    assert texts[0] == "FLM (NPU)"
+    assert "3.0.0" in texts[1]
+    assert "3.1.0" in texts[2]
+    assert combo.currentData() == "flm"
+
+
+@pytest.mark.parametrize(
+    ("hardware", "model", "expected_key", "health_model"),
+    [
+        ("npu", "maya-4b-GGUF", "flm", "maya-4b-FLM"),
+        ("gpu", "maya-4b-GGUF", "3.0.0", "maya-4b-GGUF"),
+        ("gpu", "maya-4b-v3-GGUF", "3.1.0", "maya-4b-v3-GGUF"),
+    ],
+)
+def test_model_selector_defaults_from_settings(
+    qtbot, tmp_path, hardware, model, expected_key, health_model
+) -> None:
+    repo = _model_repo(tmp_path, hardware=hardware, model=model)
+    page = _model_page(qtbot, tmp_path, SwitchEngine(health_model), repo)
+
+    assert page.model_combo.currentData() == expected_key
+
+
+def test_selecting_310_switches_persists_and_updates_label(qtbot, tmp_path) -> None:
+    repo = _model_repo(tmp_path, hardware="gpu", model="maya-4b-GGUF")
+    engine = SwitchEngine("maya-4b-GGUF")
+    page = _model_page(qtbot, tmp_path, engine, repo)
+    changed: list[dict] = []
+    page.model_changed.connect(changed.append)
+
+    combo = page.model_combo
+    combo.setCurrentIndex(combo.findData("3.1.0"))
+    qtbot.waitUntil(
+        lambda: page._active_model_key == "3.1.0" and combo.isEnabled(), timeout=5000
+    )
+
+    assert engine.switch_calls == [("gpu", "maya-4b-v3-GGUF")]
+    assert repo.get("engine.hardware") == "gpu"
+    assert repo.get("engine.model") == "maya-4b-v3-GGUF"
+    assert repo.get("engine.npu_model") == "maya-4b-FLM"
+    assert combo.currentData() == "3.1.0"
+    assert "maya-4b-v3-GGUF" in page._model_label.text()
+    assert any(item.get("engine.model") == "maya-4b-v3-GGUF" for item in changed)
+    assert page.banner_text == ""
+
+
+def test_selecting_flm_persists_npu_model_and_keeps_gguf_choice(qtbot, tmp_path) -> None:
+    repo = _model_repo(tmp_path, hardware="gpu", model="maya-4b-v3-GGUF")
+    engine = SwitchEngine("maya-4b-v3-GGUF")
+    page = _model_page(qtbot, tmp_path, engine, repo)
+
+    combo = page.model_combo
+    combo.setCurrentIndex(combo.findData("flm"))
+    qtbot.waitUntil(
+        lambda: page._active_model_key == "flm" and combo.isEnabled(), timeout=5000
+    )
+
+    assert engine.switch_calls == [("npu", "maya-4b-FLM")]
+    assert repo.get("engine.hardware") == "npu"
+    assert repo.get("engine.npu_model") == "maya-4b-FLM"
+    assert repo.get("engine.model") == "maya-4b-v3-GGUF"
+    assert combo.currentData() == "flm"
+    assert "maya-4b-FLM" in page._model_label.text()
+
+
+def test_model_switch_shows_loading_state_off_ui_thread(qtbot, tmp_path) -> None:
+    repo = _model_repo(tmp_path, hardware="gpu", model="maya-4b-GGUF")
+    engine = SwitchEngine("maya-4b-GGUF")
+    engine.switch_gate = threading.Event()
+    page = _model_page(qtbot, tmp_path, engine, repo)
+
+    combo = page.model_combo
+    combo.setCurrentIndex(combo.findData("3.1.0"))
+
+    assert not combo.isEnabled()
+    assert "Loading" in page._model_label.text()
+    assert "maya-4b-v3-GGUF" in page.banner_text
+    qtbot.waitUntil(lambda: len(engine.switch_calls) == 1, timeout=5000)
+    assert engine.switch_calls == [("gpu", "maya-4b-v3-GGUF")]
+    assert engine.switch_threads == ["maya-model-switch"]
+    assert not combo.isEnabled()
+    # The window stays responsive while the worker waits on a slow load.
+    page.composer.setPlainText("still responsive")
+    assert page.composer.toPlainText() == "still responsive"
+    assert page._banner.property("state") == "info"
+
+    engine.switch_gate.set()
+    qtbot.waitUntil(
+        lambda: page._active_model_key == "3.1.0" and combo.isEnabled(), timeout=5000
+    )
+
+
+def test_model_switch_failure_reverts_selector_and_keeps_settings(qtbot, tmp_path) -> None:
+    repo = _model_repo(tmp_path, hardware="gpu", model="maya-4b-GGUF")
+    engine = SwitchEngine("maya-4b-GGUF")
+    engine.switch_error = RuntimeError("model not downloaded")
+    page = _model_page(qtbot, tmp_path, engine, repo)
+    changed: list[dict] = []
+    page.model_changed.connect(changed.append)
+
+    combo = page.model_combo
+    combo.setCurrentIndex(combo.findData("3.1.0"))
+    qtbot.waitUntil(lambda: "Could not load" in page.banner_text, timeout=5000)
+
+    assert combo.currentData() == "3.0.0"
+    assert page._active_model_key == "3.0.0"
+    assert combo.isEnabled()
+    assert repo.get("engine.hardware") == "gpu"
+    assert repo.get("engine.model") == "maya-4b-GGUF"
+    assert changed == []
+    assert engine.switch_calls == [("gpu", "maya-4b-v3-GGUF")]
+    assert "model not downloaded" in page.banner_text
+
+
+def test_model_choice_with_engine_off_saves_without_switching(qtbot, tmp_path) -> None:
+    repo = _model_repo(tmp_path, hardware="gpu", model="maya-4b-GGUF", enabled=False)
+    engine = SwitchEngine("maya-4b-GGUF")
+    page = _model_page(qtbot, tmp_path, engine, repo)
+
+    combo = page.model_combo
+    combo.setCurrentIndex(combo.findData("3.1.0"))
+
+    assert engine.switch_calls == []
+    assert repo.get("engine.hardware") == "gpu"
+    assert repo.get("engine.model") == "maya-4b-v3-GGUF"
+    assert page._active_model_key == "3.1.0"
+    assert combo.currentData() == "3.1.0"
+    assert "saved" in page.banner_text.lower()
+    assert page._banner.property("state") == "info"
+
+
+def test_model_selector_disabled_while_generating(qtbot, tmp_path) -> None:
+    engine = GatedEngine()
+    page = _page(qtbot, tmp_path, engine)
+
+    page.composer.setPlainText("hi")
+    page.send()
+    qtbot.waitUntil(lambda: page.is_generating, timeout=2000)
+    assert not page.model_combo.isEnabled()
+
+    engine.gate.set()
+    qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
+    assert page.model_combo.isEnabled()
 
