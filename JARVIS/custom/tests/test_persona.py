@@ -39,6 +39,26 @@ def test_load_unknown_persona():
     assert content == "", f"Expected empty string, got: {content!r}"
 
 
+def test_persona_loader_honours_maya_ai_home(tmp_path, monkeypatch):
+    """Packaged builds point MAYA_AI_HOME at the MAYA AI folder."""
+    persona_dir = tmp_path / "MAYA AI" / "persona"
+    persona_dir.mkdir(parents=True)
+    (persona_dir / "girlfriend.md").write_text("home persona", encoding="utf-8")
+    monkeypatch.setenv("MAYA_AI_HOME", str(tmp_path / "MAYA AI"))
+
+    assert load_persona("girlfriend") == "home persona"
+
+
+def test_girlfriend_persona_defines_roles_and_roman_tanglish():
+    """The prompt must map Maya/Deva roles and forbid Tamil script + emoji."""
+    content = load_persona("girlfriend").lower()
+    assert "nee = maya" in content
+    assert "user = deva" in content
+    assert "roman-script tanglish" in content
+    assert "tamil unicode" in content
+    assert "emoji" in content
+
+
 if __name__ == "__main__":
     test_list_personas()
     print("✓ test_list_personas passed")

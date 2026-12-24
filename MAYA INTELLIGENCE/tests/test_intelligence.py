@@ -174,8 +174,61 @@ def test_greeting_is_short_and_deterministic(
     result = orchestrator.process("hii")
 
     assert result.intent == "greeting"
-    assert result.response == "Hi! 😊 How are you? What can I help you with?"
+    assert result.response == "Hi! How are you? What can I help you with?"
     mock_engine.chat.assert_not_called()
+
+
+def test_tanglish_persona_greets_in_roman_tanglish_without_emoji(
+    temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge
+):
+    orchestrator = _build(temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge)
+    orchestrator.set_reply_language("tanglish")
+
+    result = orchestrator.process("hii")
+
+    assert result.intent == "greeting"
+    assert result.response == "Vanakkam da! Epdi irukka? Enna panra?"
+    assert not any(ord(ch) > 0x2600 for ch in result.response)
+    mock_engine.chat.assert_not_called()
+
+
+def test_calling_maya_by_name_gets_a_short_tanglish_reply(
+    temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge
+):
+    orchestrator = _build(temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge)
+    orchestrator.set_reply_language("tanglish")
+
+    result = orchestrator.process("maya")
+
+    assert result.intent == "greeting"
+    assert result.response == "Sollu da, naan inga dhaan irukken."
+    mock_engine.chat.assert_not_called()
+
+
+def test_forced_tanglish_retries_pure_english_reply(
+    temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge
+):
+    mock_engine.chat.side_effect = [
+        EngineResult(ok=True, text="Hi Deva! How are you doing today?"),
+        EngineResult(ok=True, text="Naan super-a irukken da! Nee epdi irukka?"),
+    ]
+    orchestrator = _build(temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge)
+    orchestrator.set_reply_language("tanglish")
+
+    result = orchestrator.process("how are you")
+
+    assert result.response == "Naan super-a irukken da! Nee epdi irukka?"
+    assert mock_engine.chat.call_count == 2
+    system_prompt = mock_engine.chat.call_args_list[1][0][0][0]["content"]
+    assert "Roman-script Tanglish" in system_prompt
+    assert "Tamil words in Tamil script" not in system_prompt
+    assert "No emoji" in system_prompt
+
+
+def test_clean_response_strips_emoji():
+    cleaned = Orchestrator._clean_response("Hi da! 😊 Enna panra? 🫂")
+
+    assert cleaned == "Hi da! Enna panra?"
 
 
 def test_favourite_language_is_saved(

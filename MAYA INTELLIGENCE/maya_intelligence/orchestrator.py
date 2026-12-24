@@ -54,6 +54,23 @@ ACTION_INTENTS = {
 #: Intents the model can answer directly.
 SIMPLE_INTENTS = {"question", "help", "chat", "greeting"}
 
+#: Emoji / smiley code points stripped from replies (Maya chats stay plain text).
+_EMOJI_RE = re.compile(
+    "["
+    + "".join(
+        f"{chr(start)}-{chr(end)}"
+        for start, end in (
+            (0x1F000, 0x1FAFF),
+            (0x2600, 0x27BF),
+            (0x2B00, 0x2BFF),
+        )
+    )
+    + chr(0xFE0F)
+    + chr(0x200D)
+    + chr(0x20E3)
+    + "]"
+)
+
 #: Localised short messages.
 _PHRASES = {
     "english": {
@@ -81,28 +98,31 @@ _PHRASES = {
         "tone_angry": " I'm happy to help fix it.",
     },
     "tanglish": {
-        "cancelled": "Sari, cancel pannitten.",
-        "ask_open": "Endha app open pannanum?",
-        "ask_close": "Endha app close pannanum?",
-        "ask_file": "Endha file or folder?",
-        "ask_command": "Endha command run pannanum?",
-        "failed": "Idhu mudiyala: {detail}",
+        "cancelled": "Sari da, cancel pannitten.",
+        "ask_open": "Endha app open pannanum da?",
+        "ask_close": "Endha app close pannanum da?",
+        "ask_file": "Endha file or folder da?",
+        "ask_command": "Endha command run pannanum da?",
+        "failed": "Idhu mudiyala da: {detail}",
         "engine_down": (
-            "Local engine respond aagala. Lemonade running-a irukka check "
-            "pannunga, appuram try pannunga."
+            "Local engine respond aagala da. Lemonade running-a irukka check "
+            "pannu, apram try pannu."
         ),
-        "nothing_saved": "Idha save panna mudiyala — secret irukkum pola.",
-        "no_memory": "Ungalai pathi innum edhuvum save aagala. “En peru …” nu sollunga, naan remember pannuven.",
-        "not_remembered": "Adhu innum save aagala.",
-        "plan_header": "Idhu simple plan:",
+        "nothing_saved": "Idha save panna mudiyala da — secret irukkum pola.",
+        "no_memory": (
+            "Unnai pathi innum edhuvum save aagala da. “En peru …” nu sollu, "
+            "naan remember pannuven."
+        ),
+        "not_remembered": "Adhu innum save aagala da.",
+        "plan_header": "Idhu simple plan da:",
         "sources": "Sources:",
-        "search_none": "Match aana file edhuvum illa.",
-        "todo_none": "Unga to-do list kazhi. 👍",
-        "reminder_none": "Reminder edhuvum illa.",
-        "tone_sad": " Naan irukken, pesalam.",
-        "tone_stressed": " Konjam konjama pannalam.",
-        "tone_tired": " Mudinja konjam rest eduthukonga.",
-        "tone_angry": " Fix panna help pannuren.",
+        "search_none": "Match aana file edhuvum illa da.",
+        "todo_none": "Unga to-do list kazhi da.",
+        "reminder_none": "Reminder edhuvum illa da.",
+        "tone_sad": " Naan irukken da, pesalam.",
+        "tone_stressed": " Konjam konjama pannalam da.",
+        "tone_tired": " Mudinja konjam rest eduthuko da.",
+        "tone_angry": " Fix panna help pannuren da.",
     },
     "tamil": {
         "cancelled": "சரி, ரத்து செய்துவிட்டேன்.",
@@ -150,6 +170,7 @@ class Orchestrator:
         max_tokens: int = 512,
         temperature: float = 0.6,
         persona: str | None = None,
+        reply_language: str | None = None,
     ):
         # Adapters
         self._engine = EngineAdapter(max_tokens=max_tokens, temperature=temperature)
@@ -184,6 +205,7 @@ class Orchestrator:
 
         # Engines
         self._persona = persona or load_persona()
+        self._reply_language = self._normalize_reply_language(reply_language)
         self._iq = IQEngine(self._engine, self._knowledge, self._persona)
         self._eq = EQEngine()
         # AQ uses original confirm_fn (single message), pc_control uses gate_confirm (action, item)
@@ -228,7 +250,9 @@ class Orchestrator:
         # Keep engines pointing at the current adapters (tests may swap them).
         self._sync_engines()
 
-        language = self._detect_language(text)
+        # A persona can pin its language (Maya's girlfriend persona is always
+        # Roman-script Tanglish, even for "hii" / "thanks").
+        language = self._reply_language or self._detect_language(text)
 
         # STEP 2: INTENT — deterministic skills first (math, clock, identity)
         skill = resolve_skill(text, language)
@@ -620,9 +644,10 @@ class Orchestrator:
                 )
             elif language == "tanglish":
                 system_parts.append(
-                    "[STRICT LANGUAGE] Reply in Tanglish exactly like the user: "
-                    "Tamil words in Tamil script, English/technical words in "
-                    "Latin letters. Do not write the whole reply in Tamil script."
+                    "[STRICT LANGUAGE] Reply ONLY in Roman-script Tanglish: Tamil "
+                    "words in Latin letters, English/technical words in English. "
+                    "Do NOT use Tamil script or Tamil Unicode. Do not reply in "
+                    "full English or full Tamil. No emoji."
                 )
         messages: list[dict[str, str]] = [
             {"role": "system", "content": "\n\n".join(system_parts)}
@@ -648,9 +673,11 @@ class Orchestrator:
         needs_retry = False
         if language == "english" and has_tamil_script(response):
             needs_retry = True
-        elif language == "tanglish" and response and not any(
-            ch.isascii() and ch.isalpha() for ch in response
+        elif language == "tanglish" and response and (
+            has_tamil_script(response) or detect_language(response) == "english"
         ):
+            needs_retry = True
+        elif language == "tamil" and response and not has_tamil_script(response):
             needs_retry = True
 
         if needs_retry:
@@ -661,17 +688,19 @@ class Orchestrator:
             )
             if retry.ok:
                 retry_text = self._clean_response(retry.text)
-                if language == "english" and not has_tamil_script(retry_text):
-                    response = retry_text
-                elif language == "tanglish" and any(
-                    ch.isascii() and ch.isalpha() for ch in retry_text
-                ):
+                if language == "english":
+                    if retry_text and not has_tamil_script(retry_text):
+                        response = retry_text
+                elif language == "tanglish":
+                    if retry_text and not has_tamil_script(retry_text):
+                        response = retry_text
+                elif language == "tamil" and retry_text and has_tamil_script(retry_text):
                     response = retry_text
         return response or _PHRASES[language]["engine_down"]
 
     @staticmethod
     def _clean_response(text: str) -> str:
-        """Normalise model output: no role prefix, no LaTeX, tidy spacing."""
+        """Normalise model output: no role prefix, emoji, or LaTeX; tidy spacing."""
         text = (text or "").strip()
         text = re.sub(r"^\s*(?:maya|assistant)\s*:\s*", "", text, flags=re.I)
         text = re.sub(r"<think\b[^>]*>.*?</think\s*>", "", text, flags=re.S | re.I)
@@ -679,6 +708,9 @@ class Orchestrator:
         text = text.replace("\\(", "").replace("\\)", "")
         text = text.replace("\\[", "").replace("\\]", "")
         text = re.sub(r"\$([^$\n]{1,120})\$", r"\1", text)
+        text = _EMOJI_RE.sub("", text)
+        text = re.sub(r"[ \t]+\n", "\n", text)
+        text = re.sub(r"[ \t]{2,}", " ", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
 
@@ -864,7 +896,7 @@ class Orchestrator:
                 answers.append(
                     {
                         "english": f"Your name is {name}.",
-                        "tanglish": f"Unga peru {name}.",
+                        "tanglish": f"Un peru {name} da.",
                         "tamil": f"உங்கள் பெயர் {name}.",
                     }[language]
                 )
@@ -877,7 +909,7 @@ class Orchestrator:
                 answers.append(
                     {
                         "english": f"You're learning {topic}.",
-                        "tanglish": f"Neenga {topic} learn panreenga.",
+                        "tanglish": f"Nee {topic} learn panra da.",
                         "tamil": f"நீங்கள் {topic} கற்கிறீர்கள்.",
                     }[language]
                 )
@@ -890,7 +922,7 @@ class Orchestrator:
                 answers.append(
                     {
                         "english": f"You like {likes}.",
-                        "tanglish": f"Ungalukku {likes} pidikkum.",
+                        "tanglish": f"Unakku {likes} pidikkum da.",
                         "tamil": f"உங்களுக்கு {likes} பிடிக்கும்.",
                     }[language]
                 )
@@ -912,7 +944,7 @@ class Orchestrator:
         joined = "; ".join(entries[:8])
         return {
             "english": f"Here's what I remember about you: {joined}.",
-            "tanglish": f"Ungalai pathi idhu theriyum: {joined}.",
+            "tanglish": f"Unnai pathi idhu theriyum da: {joined}.",
             "tamil": f"உங்களைப் பற்றி இவை நினைவில் உள்ளன: {joined}.",
         }[language]
 
@@ -931,15 +963,15 @@ class Orchestrator:
         if language == "tanglish":
             parts = []
             if name:
-                parts.append(f"Sari {name}, note pannitten.")
+                parts.append(f"Sari {name}, note pannitten da.")
             else:
-                parts.append("Sari, note pannitten.")
+                parts.append("Sari da, note pannitten.")
             if learning:
-                parts.append(f"Neenga {learning} learn panreenga.")
+                parts.append(f"Nee {learning} learn panra.")
             if likes:
-                parts.append(f"Ungalukku {likes} pidikkum.")
+                parts.append(f"Unakku {likes} pidikkum.")
             if len(parts) == 1 and "note" not in facts:
-                parts.append("Adha remember pannuven.")
+                parts.append("Adha remember pannuven da.")
             return " ".join(parts)
 
         if language == "tamil":
@@ -1300,7 +1332,9 @@ class Orchestrator:
         header = _PHRASES[language]["plan_header"]
         lines = [header]
         for index, step in enumerate(steps[:7], start=1):
-            lines.append(f"{index}. {step}")
+            step_text = self._clean_response(step)
+            if step_text:
+                lines.append(f"{index}. {step_text}")
         return "\n".join(lines)
 
     def _format_action_response(
@@ -1469,6 +1503,15 @@ class Orchestrator:
         """Simple chat interface."""
         result = self.process(user_input)
         return result.response
+
+    @staticmethod
+    def _normalize_reply_language(language: str | None) -> str | None:
+        value = str(language or "").strip().lower()
+        return value if value in {"english", "tanglish", "tamil"} else None
+
+    def set_reply_language(self, language: str | None) -> None:
+        """Pin the reply language (None restores auto-detection)."""
+        self._reply_language = self._normalize_reply_language(language)
 
     def set_persona(self, prompt: str) -> None:
         """Swap the system prompt (used by the laptop CLI's /persona)."""

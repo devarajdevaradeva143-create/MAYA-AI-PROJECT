@@ -15,19 +15,27 @@ TAMIL_RANGE = ("\u0B80", "\u0BFF")
 #: words so normal English sentences are never misread as Tanglish.
 TANGLISH_HINTS = frozenset(
     {
-        "aana", "aandu", "adhu", "andha", "anga", "avan", "aval", "avanga",
-        "azhaga", "azhudhu", "enna", "ennoda", "ennaku", "enakku", "epdi",
-        "eppadi", "epo", "eppo", "ethu", "edhu", "ethukku", "edhukku",
-        "illa", "illai", "innikku", "ippo", "irukku", "irukken", "irukkanga",
+        "aachu", "aama", "aana", "aandu", "adhu", "adikuthu", "andha", "anga",
+        "avan", "aval", "avanga", "azhaga", "azhudhu", "da", "di",
+        "enna", "ennaku", "ennoda", "enakku", "epdi", "eppadi", "epo", "eppo",
+        "ethu", "edhu", "ethukku", "edhukku", "evlo", "evalo",
+        "illa", "illai", "innaiku", "innikku", "inniku", "ippo",
+        "iruka", "irukka", "irukkiya", "irukku", "irukken", "irukkanga",
+        "kelu", "kelunga", "kelvi", "konjam",
         "kaalai", "kaalaila", "kaduppu", "kashtam", "kathukiren",
-        "kathukkanum", "kobam", "kopam", "konjam", "mudiyala", "naalai",
-        "naan", "nalla", "nee", "neenga", "ninaivu", "nyabagam", "pannu",
-        "pannunga", "panren", "panra", "panna", "pannitten", "padikkiren",
-        "pesalam", "pesu", "pidikkum", "puriyala", "puriyudhu", "romba",
-        "saayangaalam", "santhosham", "sari", "seri", "sollu", "sollunga",
-        "sorvu", "soukiyam", "thambi", "thangachi", "theriyala", "theriyum",
-        "thookam", "un", "unga", "ungaloda", "vanakkam", "valikuthu",
-        "vela", "venum", "vendum", "vendam", "vera", "yaaru",
+        "kathukkanum", "kobam", "kopam", "mattum", "mudinja", "mudiyala",
+        "naalai", "naalaikku", "naaliku", "naama", "naan", "nalla", "nee",
+        "neenga", "ninaivu", "nyabagam", "padika", "padikka", "padichiya",
+        "pannalaam", "panalaam", "pannu", "pannuda", "pannunga", "pannuren",
+        "pannuveya", "panren", "panra", "panna", "pannitten", "padikkiren",
+        "pesalam", "pesu", "pidikkum", "puriyala", "puriyudhu", "podhu",
+        "romba", "saapten", "saaptiya", "saayangaalam", "santhosham", "sari",
+        "seri", "sollu", "solluda", "sollunga", "summa",
+        "sorvu", "soukiyam", "tha", "thambi", "thangachi", "theriyala",
+        "theriyum", "thookam", "thungu", "un", "unaku", "unga", "ungaloda",
+        "unnaku", "vanakkam", "valikuthu", "vandha", "vandhaal",
+        "vela", "venum", "vendum", "vendam", "vera", "yaar", "yaaru",
+        "yanaku",
     }
 )
 
@@ -80,10 +88,11 @@ def language_directive(language: str) -> str:
         )
     if language == "tanglish":
         return (
-            "The user wrote in Tanglish (Tamil + English). Reply in natural "
-            "Tanglish: keep Tamil words in Tamil script and English/technical "
-            "words in Latin letters, exactly like the user. Do NOT write the "
-            "whole reply in Tamil script; keep English words in English."
+            "Reply ONLY in natural Roman-script Tanglish (Tamil words in Latin "
+            "letters + English/technical words in English), e.g. 'Sari da, epdi "
+            "irukka? Naan inga irukken.' Do NOT use Tamil script or Tamil "
+            "Unicode. Do not reply in full English or full Tamil. Keep it short "
+            "and casual like a friend. Do not use emoji."
         )
     return (
         "The user wrote in English. Reply ONLY in English. "

@@ -12,6 +12,10 @@ import pytest
         ("En peru Deva. Naan Python learn panren.", "tanglish"),
         ("Ippo time enna?", "tanglish"),
         ("Notepad open pannu.", "tanglish"),
+        ("hi da", "tanglish"),
+        ("summa tha iruka,maya", "tanglish"),
+        ("enaku bore adikuthu, enna panalaam", "tanglish"),
+        ("how are you", "english"),
         ("நான் நலமாக இருக்கிறேன்", "tamil"),
         ("நீ யார்?", "tamil"),
     ],
@@ -36,6 +40,9 @@ def test_tanglish_directive_keeps_technical_words():
     directive = language_directive("tanglish")
     assert "Tanglish" in directive
     assert "Tamil script" in directive
+    assert "Roman-script" in directive
+    assert "Tamil words in Tamil script" not in directive
+    assert "emoji" in directive.lower()
 
 
 def test_tamil_directive_requires_tamil_script():

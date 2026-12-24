@@ -232,6 +232,57 @@ def test_engine_switch_off_blocks_local_chat(tmp_path) -> None:
     assert service.cloud_available is False
 
 
+class FakeIntelligence:
+    """Records persona switches made by ChatService."""
+
+    def __init__(self) -> None:
+        self.personas: list[tuple[str, str | None]] = []
+        self.cleared = 0
+
+    def set_persona(self, prompt: str, language: str | None = None) -> None:
+        self.personas.append((prompt, language))
+
+    def clear(self) -> None:
+        self.cleared += 1
+
+
+def test_maya_intelligence_persona_pins_roman_tanglish(tmp_path) -> None:
+    fake = FakeIntelligence()
+    service = ChatService(
+        RecordingEngine(),
+        tmp_path / "chat_history.json",
+        persona_loader=lambda name: f"PROMPT:{name}",
+        intelligence=fake,
+    )
+
+    assert fake.personas[-1] == ("PROMPT:girlfriend", "tanglish")
+
+    service.set_persona("teacher")
+    assert fake.personas[-1] == ("PROMPT:english_teacher", None)
+
+
+def test_stale_system_prompt_is_refreshed_on_load(tmp_path) -> None:
+    history_path = tmp_path / "chat_history.json"
+    history_path.write_text(
+        '{"persona": "girlfriend", "messages": ['
+        '{"role": "system", "content": "OLD PROMPT"},'
+        '{"role": "user", "content": "hi"},'
+        '{"role": "assistant", "content": "Vanakkam da!"}]}',
+        encoding="utf-8",
+    )
+    engine = RecordingEngine(reply="ok")
+    service = ChatService(
+        engine,
+        history_path,
+        persona_loader=lambda name: f"PROMPT:{name}",
+    )
+
+    service.send("hello")
+
+    sent_system = [item for item in engine.calls[0] if item["role"] == "system"]
+    assert sent_system == [{"role": "system", "content": "PROMPT:girlfriend"}]
+
+
 def test_context_keeps_system_and_last_19(tmp_path) -> None:
     engine = RecordingEngine(reply="r")
     service = _service(tmp_path, engine)

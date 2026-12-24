@@ -54,21 +54,30 @@ _NUMBER_WORDS = {
 }
 
 _GREETING_RE = re.compile(
-    r"^\s*(?:hi+|hello+|hey+|hai+|vanakkam|namaste|good (?:morning|afternoon|evening|night))"
-    r"\s*(?:maya|da|di)?\s*[!?.]*\s*$",
+    r"^\s*(?:(?:hi+|hello+|hey+|hai+|vanakkam|namaste|"
+    r"good (?:morning|afternoon|evening|night))"
+    r"(?:\s+(?:maya|da|di))*|(?:maya|da)\s*(?:da)?)\s*[!?.,]*\s*$",
     re.IGNORECASE,
 )
+_CALL_NAME_RE = re.compile(r"^\s*(?:maya|da)\s*[!?.,]*\s*$", re.IGNORECASE)
 
 
 def try_greeting(text: str, language: str = "english") -> str | None:
-    """Short, natural replies for simple greetings."""
-    if not _GREETING_RE.match(text.strip()):
+    """Short, natural replies for simple greetings and calling Maya's name."""
+    stripped = text.strip()
+    if _CALL_NAME_RE.match(stripped):
+        if language == "tamil":
+            return "சொல்லுங்க, நான் இங்கே இருக்கிறேன்."
+        if language == "tanglish":
+            return "Sollu da, naan inga dhaan irukken."
+        return "Yes? What do you need?"
+    if not _GREETING_RE.match(stripped):
         return None
     if language == "tamil":
-        return "வணக்கம்! 😊 எப்படி இருக்கிறீர்கள்? என்ன வேண்டும்?"
+        return "வணக்கம்! எப்படி இருக்கிறீர்கள்? என்ன வேண்டும்?"
     if language == "tanglish":
-        return "Vanakkam! 😊 Epdi irukka? Enna venum?"
-    return "Hi! 😊 How are you? What can I help you with?"
+        return "Vanakkam da! Epdi irukka? Enna panra?"
+    return "Hi! How are you? What can I help you with?"
 
 _TIME_RE = re.compile(
     r"\b(?:what(?:'s| is)?\s+(?:the\s+)?time|what time is it|current time|"
@@ -237,8 +246,8 @@ def try_identity(text: str, language: str = "english") -> str | None:
             )
         if language == "tanglish":
             return (
-                "Naan Maya — unga full offline AI assistant. Chat, questions, "
-                "memory, and Windows control (permission kudutha) ellam pannuven."
+                "Naan Maya, un offline AI assistant da. Chat, questions, memory, "
+                "and Windows control (permission kudutha) ellam pannuven."
             )
         return (
             "I'm Maya — your offline AI assistant. I can chat, answer questions, "
@@ -258,10 +267,10 @@ def try_identity(text: str, language: str = "english") -> str | None:
             )
         if language == "tanglish":
             return (
-                "Naan ivai ellam panna mudiyum:\n"
+                "Naan ivai ellam panna mudiyum da:\n"
                 "• Questions-ku answer and explanation\n"
                 "• Math, date, time — accurate-a\n"
-                "• Neenga solla facts-ai remember pannuven\n"
+                "• Nee solla facts-a remember pannuven\n"
                 "• Windows apps/files control (permission kudutha)\n"
                 "• To-do, reminder, system status"
             )

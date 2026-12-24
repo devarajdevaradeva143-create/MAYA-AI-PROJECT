@@ -61,15 +61,27 @@ _INTEL_ROOT = _find_intel_root()
 #: Appended to laptop personas (girlfriend / english_teacher) so the smart
 #: layer's accuracy and language rules still apply.
 OPERATING_RULES = """## Operating Rules (strict)
-1. Mirror the user's language exactly: English -> English, Tamil -> Tamil,
-   Tanglish -> Tanglish. Never switch language on your own.
-2. Answer first, explain after. Keep simple answers to 1-4 sentences.
-3. Be accurate. Never guess a calculation, date, or fact. If unsure, say so.
-4. Plain text only: no LaTeX, no $...$ math, no markdown tables unless asked.
-5. Never invent memories. Only use facts given in the context.
-6. Never claim an action succeeded unless the tool result confirms it.
-7. Do not repeat the user's question back to them.
-8. Do not pad answers with filler or repeated offers of help."""
+1. You are Maya (assistant). The user is Deva — never address the user as Maya.
+2. Follow the persona's language rules. Maya chat is Roman-script Tanglish only
+   (Tamil words in Latin letters, English/technical words in English), even when
+   the user types English ("hii", "thanks", "how are you"). Never use Tamil
+   script or Unicode for Tanglish. Do not reply in pure English.
+3. Answer first, explain after. Keep simple answers to 1-4 sentences.
+4. Be accurate. Never guess a calculation, date, or fact. If unsure, say so.
+5. Plain text only: no LaTeX, no $...$ math, no markdown tables unless asked.
+6. Never invent memories. Only use facts given in the context.
+7. Never claim an action succeeded unless the tool result confirms it.
+8. Do not repeat the user's question back to them.
+9. Do not pad answers with filler or repeated offers of help.
+10. No emoji, smileys, or emoticons."""
+
+
+def _inferred_reply_language(prompt: str) -> str | None:
+    """Tanglish-only personas (Maya's girlfriend prompt) pin the reply language."""
+    lowered = (prompt or "").lower()
+    if "tanglish only" in lowered or "tanglish-la mattum" in lowered:
+        return "tanglish"
+    return None
 
 
 def _ask_confirmation(message: str) -> bool:
@@ -89,6 +101,7 @@ class IntelligenceBridge:
         self._confirm_fn = confirm_fn or _ask_confirmation
         self._orchestrator: Any | None = None
         self._persona_prompt: str = ""
+        self._persona_language: str | None = None
         self._init_error: str = ""
 
     # ── Lifecycle ────────────────────────────────────────────────────
@@ -111,6 +124,7 @@ class IntelligenceBridge:
             self._orchestrator = Orchestrator(
                 confirm_fn=self._confirm_fn,
                 persona=persona,
+                reply_language=self._persona_language,
             )
             return self._orchestrator
         except Exception as exc:  # pragma: no cover - depends on install
@@ -156,14 +170,20 @@ class IntelligenceBridge:
         if self._orchestrator is not None:
             self._orchestrator.clear_history()
 
-    def set_persona(self, prompt: str | None) -> None:
-        """Set the laptop persona prompt (girlfriend / english_teacher)."""
+    def set_persona(self, prompt: str | None, language: str | None = None) -> None:
+        """Set the laptop persona prompt (girlfriend / english_teacher).
+
+        ``language`` pins the reply language (``"tanglish"`` for Maya); when it
+        is omitted the persona prompt decides (girlfriend -> Tanglish).
+        """
         prompt = (prompt or "").strip()
         if not prompt:
             return
         self._persona_prompt = prompt
+        self._persona_language = language or _inferred_reply_language(prompt)
         if self._orchestrator is not None:
             self._orchestrator.set_persona(f"{prompt}\n\n{OPERATING_RULES}")
+            self._orchestrator.set_reply_language(self._persona_language)
 
     def memory_stats(self) -> dict[str, Any]:
         """Return memory statistics for ``/memory`` style commands."""

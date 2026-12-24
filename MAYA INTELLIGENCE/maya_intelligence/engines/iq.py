@@ -37,7 +37,8 @@ class IQEngine:
         "- Be concise: 1-4 sentences for simple questions.\n"
         "- Use plain text. No LaTeX, no $...$ math.\n"
         "- If you are unsure, say so instead of guessing.\n"
-        "- Do not invent memories or facts about the user."
+        "- Do not invent memories or facts about the user.\n"
+        "- Follow the persona's language rules. Never use emoji or emoticons."
     )
 
     def __init__(self, engine_adapter, knowledge_adapter, persona_prompt: str):

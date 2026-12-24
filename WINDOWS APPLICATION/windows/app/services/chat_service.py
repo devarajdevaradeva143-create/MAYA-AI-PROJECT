@@ -55,11 +55,7 @@ class ChatService:
 
         self._persona = self._key_for(self._history.persona)
         self._intelligence = intelligence
-        if self._intelligence is not None:
-            try:
-                self._intelligence.set_persona(self._loader(PERSONAS[self._persona]))
-            except Exception:
-                pass
+        self._sync_intelligence_persona()
         self._ensure_system()
 
     # -- persona ------------------------------------------------------
@@ -122,6 +118,27 @@ class ChatService:
                 return key
         return "maya"
 
+    @staticmethod
+    def _reply_language_for(key: str) -> str | None:
+        """Maya's girlfriend persona is always Roman-script Tanglish."""
+        return "tanglish" if key == "maya" else None
+
+    def _sync_intelligence_persona(self) -> None:
+        if self._intelligence is None:
+            return
+        prompt = self._loader(PERSONAS[self._persona])
+        language = self._reply_language_for(self._persona)
+        try:
+            self._intelligence.set_persona(prompt, language=language)
+        except TypeError:
+            # Minimal/fake bridges only accept the prompt argument.
+            try:
+                self._intelligence.set_persona(prompt)
+            except Exception:
+                pass
+        except Exception:
+            pass
+
     def set_persona(self, key: str) -> None:
         """Switch persona; the history is cleared (existing ChatHistory rule)."""
         if key not in PERSONAS:
@@ -130,9 +147,9 @@ class ChatService:
             self._persona = key
             self._history.set_persona(PERSONAS[key])
             self._ensure_system()
+            self._sync_intelligence_persona()
             if self._intelligence is not None:
                 try:
-                    self._intelligence.set_persona(self._loader(PERSONAS[key]))
                     self._intelligence.clear()
                 except Exception:
                     pass
@@ -149,11 +166,18 @@ class ChatService:
                     pass
 
     def _ensure_system(self) -> None:
-        if any(item.get("role") == "system" for item in self._history.get_messages()):
-            return
+        """Keep one up-to-date system prompt at the front of the history."""
         prompt = self._loader(PERSONAS[self._persona])
-        if prompt.strip():
-            self._history.set_system(prompt)
+        if not prompt.strip():
+            return
+        stored = [
+            item
+            for item in self._history.get_messages()
+            if item.get("role") == "system"
+        ]
+        if len(stored) == 1 and stored[0].get("content") == prompt:
+            return
+        self._history.set_system(prompt)
 
     # -- messages -----------------------------------------------------
 

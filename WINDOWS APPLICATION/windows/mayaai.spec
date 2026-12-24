@@ -42,6 +42,11 @@ a = Analysis(
     datas=[
         (INTEL_ROOT, "MAYA INTELLIGENCE"),
         (ENGINE_ROOT, os.path.join("MAYA AI", "Engine")),
+        # Persona fallback when the frozen build runs without the project tree.
+        (
+            os.path.join(MAYA_AI_ROOT, "persona"),
+            os.path.join("MAYA AI", "persona"),
+        ),
         # UI assets (Voice/Chat background photo + icons).
         (
             os.path.join(SPECPATH, "app", "ui", "assets"),
@@ -52,7 +57,7 @@ a = Analysis(
       + aiortc_datas + av_datas + srtp_datas,
     hiddenimports=[
         'win32com', 'win32com.client', 'pythoncom', 'pywintypes',
-        'custom', 'custom.intelligence_bridge',
+        'custom', 'custom.intelligence_bridge', 'custom.persona.loader',
         'maya_intelligence', 'maya_intelligence.orchestrator',
         'maya_intelligence.language', 'maya_intelligence.adapters',
         'maya_intelligence.engines', 'maya_intelligence.engines.skills',
