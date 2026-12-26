@@ -4,42 +4,126 @@ import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ScreenShare
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.CloudQueue
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.devaraj.maya.BuildConfig
 import com.devaraj.maya.R
+import com.devaraj.maya.data.model.ModelStatus
 import com.devaraj.maya.data.prefs.ThemeMode
 import com.devaraj.maya.data.wake.VoskModelStatus
 import com.devaraj.maya.domain.model.OperatingMode
+import com.devaraj.maya.ui.theme.MayaSuccess
+import com.devaraj.maya.ui.theme.MayaSuccessLight
+import com.devaraj.maya.ui.theme.MayaWarning
+import com.devaraj.maya.ui.theme.MayaWarningLight
+
+private enum class SettingsTopic {
+    APPEARANCE,
+    CONNECTION,
+    OPERATING_MODE,
+    PHONE_CONTROL,
+    PHONE_REMOTE,
+    CLOUD_AI,
+    VOICE_LANGUAGE,
+    WAKE_LISTENER,
+    PHONE_MODEL,
+    PRIVACY,
+    ABOUT,
+}
+
+private val LocalSettingsEmbedded = staticCompositionLocalOf { false }
 
 @Composable
 fun SettingsScreen(
@@ -80,11 +164,14 @@ fun SettingsScreen(
     onGeminiKeyChange: (String) -> Unit = {},
     sttLanguage: String = "auto",
     onSttLanguageChange: (String) -> Unit = {},
+    onPair: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDeleteModel by remember { mutableStateOf(false) }
     var confirmDeleteVosk by remember { mutableStateOf(false) }
+    var openTopicName by rememberSaveable { mutableStateOf<String?>(null) }
+    val openTopic = SettingsTopic.values().firstOrNull { it.name == openTopicName }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -124,460 +211,1427 @@ fun SettingsScreen(
         if (state.deleteStatus != null) onConsumeDeleteStatus()
     }
 
-    Column(
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val success = if (dark) MayaSuccess else MayaSuccessLight
+    val warning = if (dark) MayaWarning else MayaWarningLight
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.10f),
+                        MaterialTheme.colorScheme.background,
+                    ),
+                ),
+            ),
     ) {
-        Text(text = stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleMedium)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        ) {
-            ThemeMode.values().forEach { mode ->
-                val label = when (mode) {
-                    ThemeMode.SYSTEM -> R.string.theme_system
-                    ThemeMode.DARK -> R.string.theme_dark
-                    ThemeMode.LIGHT -> R.string.theme_light
+        if (openTopic == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                SettingsHeader()
+
+                SettingsGroupCard {
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Palette,
+                        title = stringResource(R.string.settings_appearance),
+                        subtitle = "Theme — System, Light or Dark",
+                        accent = primary,
+                        onClick = { openTopicName = SettingsTopic.APPEARANCE.name },
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = when (connectionMode) {
+                            "usb" -> Icons.Outlined.Usb
+                            "bt" -> Icons.Outlined.Bluetooth
+                            else -> Icons.Outlined.Wifi
+                        },
+                        title = "Connection mode",
+                        subtitle = "Wi-Fi, USB or Bluetooth to laptop",
+                        accent = secondary,
+                        onClick = { openTopicName = SettingsTopic.CONNECTION.name },
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Computer,
+                        title = "Pair laptop",
+                        subtitle = "Connect to Maya on your laptop",
+                        accent = secondary,
+                        onClick = onPair,
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.AutoAwesome,
+                        title = "Operating mode",
+                        subtitle = "AI, REMOTE or HYBRID",
+                        accent = tertiary,
+                        onClick = { openTopicName = SettingsTopic.OPERATING_MODE.name },
+                    )
                 }
-                FilterChip(
-                    selected = themeMode == mode,
-                    onClick = { onThemeChange(mode) },
-                    label = { Text(text = stringResource(label)) },
+
+                SettingsGroupCard {
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Smartphone,
+                        title = "Phone control",
+                        subtitle = "Let Maya act on this phone",
+                        accent = success,
+                        onClick = { openTopicName = SettingsTopic.PHONE_CONTROL.name },
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = Icons.AutoMirrored.Outlined.ScreenShare,
+                        title = "Phone remote",
+                        subtitle = "Laptop → phone control & screen",
+                        accent = secondary,
+                        onClick = { openTopicName = SettingsTopic.PHONE_REMOTE.name },
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Language,
+                        title = "Voice language",
+                        subtitle = "Auto, English or Tamil",
+                        accent = tertiary,
+                        onClick = { openTopicName = SettingsTopic.VOICE_LANGUAGE.name },
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.GraphicEq,
+                        title = "Wake listener",
+                        subtitle = "Claps and \"Maya\" wake word",
+                        accent = warning,
+                        onClick = { openTopicName = SettingsTopic.WAKE_LISTENER.name },
+                    )
+                }
+
+                SettingsGroupCard {
+                    SettingsActionRow(
+                        icon = Icons.Outlined.CloudQueue,
+                        title = "Cloud AI (Gemini)",
+                        subtitle = "Optional online fallback",
+                        accent = primary,
+                        onClick = { openTopicName = SettingsTopic.CLOUD_AI.name },
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Memory,
+                        title = "Phone model",
+                        subtitle = "Offline model stored on phone",
+                        accent = success,
+                        onClick = { openTopicName = SettingsTopic.PHONE_MODEL.name },
+                    )
+                }
+
+                SettingsGroupCard {
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Shield,
+                        title = stringResource(R.string.settings_privacy),
+                        subtitle = "Export or delete local data",
+                        accent = secondary,
+                        onClick = { openTopicName = SettingsTopic.PRIVACY.name },
+                    )
+                    SubtleDivider(startIndent = 60.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Info,
+                        title = "About",
+                        subtitle = "Version and licenses",
+                        accent = primary,
+                        onClick = { openTopicName = SettingsTopic.ABOUT.name },
+                    )
+                }
+
+                Text(
+                    text = "Maya AI · Private by design · Data stays on your devices.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
                 )
             }
+        } else {
+            val detailTitle = when (openTopic) {
+                SettingsTopic.APPEARANCE -> stringResource(R.string.settings_appearance)
+                SettingsTopic.CONNECTION -> "Connection mode"
+                SettingsTopic.OPERATING_MODE -> "Operating mode"
+                SettingsTopic.PHONE_CONTROL -> "Phone control"
+                SettingsTopic.PHONE_REMOTE -> "Phone remote"
+                SettingsTopic.CLOUD_AI -> "Cloud AI (Gemini)"
+                SettingsTopic.VOICE_LANGUAGE -> "Voice language"
+                SettingsTopic.WAKE_LISTENER -> "Wake listener"
+                SettingsTopic.PHONE_MODEL -> "Phone model"
+                SettingsTopic.PRIVACY -> stringResource(R.string.settings_privacy)
+                SettingsTopic.ABOUT -> "About"
+            }
+            SettingsDetailScaffold(
+                title = detailTitle,
+                onBack = { openTopicName = null },
+            ) {
+                CompositionLocalProvider(LocalSettingsEmbedded provides true) {
+                    when (openTopic) {
+                        SettingsTopic.APPEARANCE -> AppearanceSection(
+                            themeMode = themeMode,
+                            onThemeChange = onThemeChange,
+                            accent = primary,
+                        )
+
+                        SettingsTopic.CONNECTION -> ConnectionSection(
+                            connectionMode = connectionMode,
+                            onConnectionModeChange = onConnectionModeChange,
+                            onPair = onPair,
+                            accent = secondary,
+                        )
+
+                        SettingsTopic.OPERATING_MODE -> OperatingModeSection(
+                            operatingMode = operatingMode,
+                            onOperatingModeChange = onOperatingModeChange,
+                            accent = primary,
+                        )
+
+                        SettingsTopic.PHONE_CONTROL -> PhoneControlSection(
+                            controlEnabled = controlEnabled,
+                            onControlEnabledChange = onControlEnabledChange,
+                            requireUnlock = requireUnlock,
+                            onRequireUnlockChange = onRequireUnlockChange,
+                            accent = success,
+                        )
+
+                        SettingsTopic.PHONE_REMOTE -> PhoneRemoteSection(
+                            phoneRemoteEnabled = phoneRemoteEnabled,
+                            onPhoneRemoteChange = onPhoneRemoteChange,
+                            screenSharing = screenSharing,
+                            canShareScreen = projectionManager != null,
+                            screenShareError = state.screenShareError,
+                            onStartShare = {
+                                val intent = projectionManager?.createScreenCaptureIntent()
+                                if (intent != null) screenCaptureLauncher.launch(intent)
+                            },
+                            onStopShare = onStopScreenShare,
+                            accent = secondary,
+                            success = success,
+                        )
+
+                        SettingsTopic.CLOUD_AI -> CloudAiSection(
+                            geminiApiKey = geminiApiKey,
+                            onGeminiKeyChange = onGeminiKeyChange,
+                            accent = primary,
+                            success = success,
+                        )
+
+                        SettingsTopic.VOICE_LANGUAGE -> VoiceLanguageSection(
+                            sttLanguage = sttLanguage,
+                            onSttLanguageChange = onSttLanguageChange,
+                            accent = tertiary,
+                        )
+
+                        SettingsTopic.WAKE_LISTENER -> WakeListenerSection(
+                            wakeRunning = wakeRunning,
+                            onWakeToggle = onWakeToggle,
+                            wakeNameEnabled = wakeNameEnabled,
+                            onWakeNameChange = onWakeNameChange,
+                            voskStatus = voskStatus,
+                            voskBusy = voskBusy,
+                            voskProgress = voskProgress,
+                            voskMessage = voskMessage,
+                            onImportClick = {
+                                voskPicker.launch(
+                                    arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
+                                )
+                            },
+                            onRemoveClick = { confirmDeleteVosk = true },
+                            accent = warning,
+                            success = success,
+                        )
+
+                        SettingsTopic.PHONE_MODEL -> PhoneModelSection(
+                            model = state.modelStatus,
+                            modelBusy = state.modelBusy,
+                            modelProgress = state.modelProgress,
+                            modelMessage = state.modelMessage,
+                            onImportClick = {
+                                modelPicker.launch(
+                                    arrayOf("application/octet-stream", "application/gguf", "*/*"),
+                                )
+                            },
+                            onUnload = onUnloadModel,
+                            onDeleteClick = { confirmDeleteModel = true },
+                            accent = primary,
+                            success = success,
+                        )
+
+                        SettingsTopic.PRIVACY -> PrivacySection(
+                            exportStatus = state.exportStatus,
+                            deleteStatus = state.deleteStatus,
+                            onExportClick = { exportLauncher.launch("maya-export.json") },
+                            onDeleteClick = { confirmDelete = true },
+                            accent = success,
+                        )
+
+                        SettingsTopic.ABOUT -> AboutSection(primary = primary, tertiary = tertiary)
+                    }
+                }
+            }
         }
+    }
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = "Connection mode", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = "Choose how this phone reaches the laptop.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Delete all local data?",
+            body = "This removes chats, audit log, notifications and pairing tokens from this phone. This cannot be undone.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                confirmDelete = false
+                onDeleteAll()
+            },
+            onDismiss = { confirmDelete = false },
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            listOf("wifi" to "Wi-Fi", "usb" to "USB", "bt" to "Bluetooth").forEach { (mode, label) ->
-                FilterChip(
-                    selected = connectionMode == mode,
-                    onClick = { onConnectionModeChange(mode) },
-                    label = { Text(label) },
+    }
+
+    if (confirmDeleteModel) {
+        ConfirmDialog(
+            title = "Delete phone model?",
+            body = "This removes the GGUF file from this phone. You can import it again later.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                confirmDeleteModel = false
+                onDeleteModel()
+            },
+            onDismiss = { confirmDeleteModel = false },
+        )
+    }
+
+    if (confirmDeleteVosk) {
+        ConfirmDialog(
+            title = "Remove wake-word model?",
+            body = "Name detection will turn off and the Vosk files are removed from this phone. " +
+                "Clap detection keeps working.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                confirmDeleteVosk = false
+                onDeleteVosk()
+            },
+            onDismiss = { confirmDeleteVosk = false },
+        )
+    }
+}
+
+// --- Sections ---------------------------------------------------------------
+
+@Composable
+private fun SettingsHeader() {
+    Text(
+        text = "Settings",
+        style = MaterialTheme.typography.headlineLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun SettingsDetailScaffold(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 16.dp, top = 10.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onBackground,
                 )
             }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
         }
-        Text(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSection(
+    themeMode: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit,
+    accent: Color,
+) {
+    SettingsCard(
+        icon = Icons.Outlined.Palette,
+        title = stringResource(R.string.settings_appearance),
+        subtitle = "Pick a theme or follow your phone's system setting.",
+        accent = accent,
+    ) {
+        SegmentedControl(
+            options = listOf(
+                ThemeMode.SYSTEM to stringResource(R.string.theme_system),
+                ThemeMode.LIGHT to stringResource(R.string.theme_light),
+                ThemeMode.DARK to stringResource(R.string.theme_dark),
+            ),
+            selected = themeMode,
+            onSelect = onThemeChange,
+        )
+    }
+}
+
+@Composable
+private fun ConnectionSection(
+    connectionMode: String,
+    onConnectionModeChange: (String) -> Unit,
+    onPair: () -> Unit,
+    accent: Color,
+) {
+    val icon = when (connectionMode) {
+        "usb" -> Icons.Outlined.Usb
+        "bt" -> Icons.Outlined.Bluetooth
+        else -> Icons.Outlined.Wifi
+    }
+    SettingsCard(
+        icon = icon,
+        title = "Connection mode",
+        subtitle = "Choose how this phone reaches the laptop.",
+        accent = accent,
+    ) {
+        SegmentedControl(
+            options = listOf(
+                "wifi" to "Wi-Fi",
+                "usb" to "USB",
+                "bt" to "Bluetooth",
+            ),
+            selected = connectionMode,
+            onSelect = onConnectionModeChange,
+        )
+        Spacer(Modifier.height(10.dp))
+        InfoNote(
             text = when (connectionMode) {
                 "usb" -> "USB: run `adb reverse tcp:8420 tcp:8420` on the laptop, then connect to 127.0.0.1."
                 "bt" -> "Bluetooth: pair and enable Bluetooth PAN (tethering) on the laptop, then enter its IP."
                 else -> "Wi-Fi: both devices on the same network."
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
+            tint = accent,
         )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = "Operating mode", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = onPair,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = "Pair laptop")
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = "AI = MAYA works alone. REMOTE = you control the laptop. HYBRID = both, you always win.",
+            text = "Start Maya on your laptop, open Settings → Phone server, tap Start server, then use the pairing PIN.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            OperatingMode.values().forEach { mode ->
-                FilterChip(
-                    selected = operatingMode == mode,
-                    onClick = { onOperatingModeChange(mode) },
-                    label = { Text(mode.name) },
+    }
+}
+
+@Composable
+private fun OperatingModeSection(
+    operatingMode: OperatingMode,
+    onOperatingModeChange: (OperatingMode) -> Unit,
+    accent: Color,
+) {
+    SettingsCard(
+        icon = Icons.Outlined.AutoAwesome,
+        title = "Operating mode",
+        subtitle = "AI = MAYA works alone. REMOTE = you control the laptop. HYBRID = both, you always win.",
+        accent = accent,
+    ) {
+        SegmentedControl(
+            options = OperatingMode.values().map { it to it.name },
+            selected = operatingMode,
+            onSelect = onOperatingModeChange,
+        )
+        Spacer(Modifier.height(10.dp))
+        InfoNote(
+            text = when (operatingMode) {
+                OperatingMode.AI -> "AI — Maya plans and completes tasks on her own."
+                OperatingMode.REMOTE -> "REMOTE — you control the laptop directly from your phone."
+                OperatingMode.HYBRID -> "HYBRID — you and Maya work together; your input always wins."
+            },
+            tint = accent,
+        )
+    }
+}
+
+@Composable
+private fun PhoneControlSection(
+    controlEnabled: Boolean,
+    onControlEnabledChange: (Boolean) -> Unit,
+    requireUnlock: Boolean,
+    onRequireUnlockChange: (Boolean) -> Unit,
+    accent: Color,
+) {
+    SettingsCard(
+        icon = Icons.Outlined.Smartphone,
+        title = "Phone control",
+        subtitle = "Let Maya act on this phone — apps, messages, calls and settings.",
+        accent = accent,
+    ) {
+        ToggleRow(
+            title = "Maya control",
+            subtitle = "Master switch for all phone actions.",
+            checked = controlEnabled,
+            onCheckedChange = onControlEnabledChange,
+        )
+        SubtleDivider()
+        ToggleRow(
+            title = "Require unlock",
+            subtitle = "Only run actions while the phone is unlocked.",
+            checked = requireUnlock,
+            onCheckedChange = onRequireUnlockChange,
+        )
+    }
+}
+
+@Composable
+private fun PhoneRemoteSection(
+    phoneRemoteEnabled: Boolean,
+    onPhoneRemoteChange: (Boolean) -> Unit,
+    screenSharing: Boolean,
+    canShareScreen: Boolean,
+    screenShareError: String?,
+    onStartShare: () -> Unit,
+    onStopShare: () -> Unit,
+    accent: Color,
+    success: Color,
+) {
+    SettingsCard(
+        icon = Icons.AutoMirrored.Outlined.ScreenShare,
+        title = "Phone remote",
+        subtitle = "Laptop → phone · control, files and screen over LAN.",
+        accent = accent,
+    ) {
+        ToggleRow(
+            title = "Allow laptop to control this phone",
+            subtitle = "View the screen, inject input, and transfer files over LAN.",
+            checked = phoneRemoteEnabled,
+            onCheckedChange = onPhoneRemoteChange,
+        )
+        Spacer(Modifier.height(10.dp))
+        SoftPanel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.screen_share_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-        }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = "Phone control", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            FilterChip(selected = controlEnabled, onClick = { onControlEnabledChange(true) }, label = { Text("On") })
-            FilterChip(selected = !controlEnabled, onClick = { onControlEnabledChange(false) }, label = { Text("Off") })
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            FilterChip(selected = requireUnlock, onClick = { onRequireUnlockChange(true) }, label = { Text("Require unlock") })
-            FilterChip(selected = !requireUnlock, onClick = { onRequireUnlockChange(false) }, label = { Text("No unlock") })
-        }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = "Phone remote (laptop → phone)", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = "Allow your laptop to view the screen, inject input, and transfer files over LAN.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            FilterChip(
-                selected = phoneRemoteEnabled,
-                onClick = { onPhoneRemoteChange(true) },
-                label = { Text("Allow laptop to control this phone") },
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.screen_share_title),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-        Text(
-            text = stringResource(R.string.screen_share_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        if (screenSharing) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 8.dp),
-            ) {
-                FilterChip(
-                    selected = true,
-                    onClick = {},
-                    label = { Text(stringResource(R.string.screen_share_on)) },
-                )
-                OutlinedButton(onClick = onStopScreenShare) {
-                    Text(stringResource(R.string.screen_share_stop))
+                if (screenSharing) {
+                    StatusBadge(
+                        text = stringResource(R.string.screen_share_on),
+                        tone = success,
+                    )
                 }
             }
-        } else {
-            OutlinedButton(
-                enabled = projectionManager != null,
-                onClick = {
-                    val intent = projectionManager?.createScreenCaptureIntent() ?: return@OutlinedButton
-                    screenCaptureLauncher.launch(intent)
-                },
-                modifier = Modifier.padding(top = 8.dp),
-            ) {
-                Text(stringResource(R.string.screen_share_start))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.screen_share_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (screenSharing) {
+                OutlinedButton(
+                    onClick = onStopShare,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Stop,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.screen_share_stop))
+                }
+            } else {
+                Button(
+                    onClick = onStartShare,
+                    enabled = canShareScreen,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ScreenShare,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.screen_share_start))
+                }
+            }
+            screenShareError?.let { message ->
+                Text(
+                    text = "Screen share failed: $message",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
         }
-        state.screenShareError?.let { message ->
-            Text(
-                text = "Screen share failed: $message",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
+    }
+}
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
+@Composable
+private fun CloudAiSection(
+    geminiApiKey: String,
+    onGeminiKeyChange: (String) -> Unit,
+    accent: Color,
+    success: Color,
+) {
+    var geminiKey by remember { mutableStateOf(geminiApiKey) }
+    var showKey by remember { mutableStateOf(false) }
+    LaunchedEffect(geminiApiKey) { geminiKey = geminiApiKey }
 
-        Text(text = "Cloud AI (Gemini)", style = MaterialTheme.typography.titleMedium)
+    SettingsCard(
+        icon = Icons.Outlined.CloudQueue,
+        title = "Cloud AI (Gemini)",
+        subtitle = "Optional fallback when laptop and phone models are offline.",
+        accent = accent,
+    ) {
         Text(
             text = "When laptop and phone model are both offline, Maya can use Google Gemini. " +
                 "Your messages go to Google's servers — only prompts, no local files. " +
                 "Get a free key at aistudio.google.com/app/apikey.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
         )
-        var geminiKey by remember { mutableStateOf(geminiApiKey) }
-        LaunchedEffect(geminiApiKey) { geminiKey = geminiApiKey }
+        Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = geminiKey,
-            onValueChange = { geminiKey = it; onGeminiKeyChange(it) },
+            onValueChange = {
+                geminiKey = it
+                onGeminiKeyChange(it)
+            },
             label = { Text("Gemini API key") },
             placeholder = { Text("AIza...") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            shape = RoundedCornerShape(14.dp),
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Key,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            trailingIcon = {
+                if (geminiKey.isNotBlank()) {
+                    IconButton(onClick = { showKey = !showKey }) {
+                        Icon(
+                            imageVector = if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (showKey) "Hide key" else "Show key",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            },
+            visualTransformation = if (showKey) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(10.dp))
         if (geminiKey.isNotBlank()) {
-            Text(
+            StatusBadge(
                 text = "Key saved · ${geminiKey.take(4)}...${geminiKey.takeLast(4)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 2.dp),
+                tone = success,
+            )
+        } else {
+            StatusBadge(
+                text = "Not set",
+                tone = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = "Voice language", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = "Choose the language you speak to Maya. Auto detects Tamil, English and Thanglish. " +
-                "தமிழ் pins Tamil speech recognition.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
+@Composable
+private fun VoiceLanguageSection(
+    sttLanguage: String,
+    onSttLanguageChange: (String) -> Unit,
+    accent: Color,
+) {
+    SettingsCard(
+        icon = Icons.Outlined.Language,
+        title = "Voice language",
+        subtitle = "Choose the language you speak to Maya. Auto detects Tamil, English and Thanglish. " +
+            "தமிழ் pins Tamil speech recognition.",
+        accent = accent,
+    ) {
+        SegmentedControl(
+            options = listOf(
+                "auto" to stringResource(R.string.voice_language_auto),
+                "en" to stringResource(R.string.voice_language_english),
+                "ta" to stringResource(R.string.voice_language_tamil),
+            ),
+            selected = sttLanguage,
+            onSelect = onSttLanguageChange,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            listOf(
-                "auto" to R.string.voice_language_auto,
-                "en" to R.string.voice_language_english,
-                "ta" to R.string.voice_language_tamil,
-            ).forEach { (mode, label) ->
-                FilterChip(
-                    selected = sttLanguage == mode,
-                    onClick = { onSttLanguageChange(mode) },
-                    label = { Text(stringResource(label)) },
+    }
+}
+
+@Composable
+private fun WakeListenerSection(
+    wakeRunning: Boolean,
+    onWakeToggle: (Boolean) -> Unit,
+    wakeNameEnabled: Boolean,
+    onWakeNameChange: (Boolean) -> Unit,
+    voskStatus: VoskModelStatus,
+    voskBusy: Boolean,
+    voskProgress: Int?,
+    voskMessage: String?,
+    onImportClick: () -> Unit,
+    onRemoveClick: () -> Unit,
+    accent: Color,
+    success: Color,
+) {
+    SettingsCard(
+        icon = Icons.Outlined.GraphicEq,
+        title = "Wake listener",
+        subtitle = "Clap twice, or say \"Maya\" three times within 10 seconds.",
+        accent = accent,
+    ) {
+        ToggleRow(
+            title = "Wake listener",
+            subtitle = "Listen in the background for claps and your wake word.",
+            checked = wakeRunning,
+            onCheckedChange = onWakeToggle,
+            modifier = Modifier.testTag("wake_on"),
+        )
+        SubtleDivider()
+        ToggleRow(
+            title = "Name \"Maya\"",
+            subtitle = if (voskStatus.installed) {
+                "Offline name detection · model ${voskStatus.sizeText}"
+            } else {
+                "Needs the offline Vosk model — import it below."
+            },
+            checked = wakeNameEnabled,
+            onCheckedChange = onWakeNameChange,
+            enabled = voskStatus.installed,
+        )
+        Spacer(Modifier.height(10.dp))
+        SoftPanel {
+            StatusBadge(
+                text = if (voskStatus.installed) "Model ready" else "Model missing",
+                tone = if (voskStatus.installed) success else accent,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (voskStatus.installed) {
+                    "Wake-word model ready (${voskStatus.sizeText})."
+                } else {
+                    "No wake-word model yet. Download vosk-model-small-en-us-0.15.zip (about 40 MB) " +
+                        "from alphacephei.com/vosk/models and import the zip below."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (voskBusy) {
+                LinearProgressIndicator(
+                    progress = { ((voskProgress ?: 0).coerceIn(0, 100)) / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = success,
+                    trackColor = success.copy(alpha = 0.18f),
+                    strokeCap = StrokeCap.Round,
+                )
+                Text(
+                    text = voskProgress?.let { "Importing... $it%" } ?: "Working...",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = "Wake listener", style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = "Clap twice, or say \"Maya\" three times within 10 seconds. Name detection runs fully offline " +
-                "and needs a one-time Vosk model import.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            FilterChip(selected = wakeRunning, onClick = { onWakeToggle(true) }, label = { Text("On") }, modifier = Modifier.testTag("wake_on"))
-            FilterChip(selected = !wakeRunning, onClick = { onWakeToggle(false) }, label = { Text("Off") })
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            FilterChip(
-                selected = wakeNameEnabled,
-                enabled = voskStatus.installed,
-                onClick = { onWakeNameChange(!wakeNameEnabled) },
-                label = { Text("Name \"Maya\"") },
-            )
-        }
-        Text(
-            text = if (voskStatus.installed) {
-                "Wake-word model ready (${voskStatus.sizeText})."
-            } else {
-                "No wake-word model yet. Download vosk-model-small-en-us-0.15.zip (about 40 MB) " +
-                    "from alphacephei.com/vosk/models and import the zip below."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        if (voskBusy) {
-            LinearProgressIndicator(
-                progress = { ((voskProgress ?: 0).coerceIn(0, 100)) / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            )
-            Text(
-                text = voskProgress?.let { "Importing... $it%" } ?: "Working...",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             OutlinedButton(
-                onClick = {
-                    voskPicker.launch(
-                        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
-                    )
-                },
+                onClick = onImportClick,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                Text(if (voskStatus.installed) "Replace model (.zip)" else "Import model (.zip)")
+                Icon(
+                    imageVector = Icons.Outlined.UploadFile,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (voskStatus.installed) "Replace model (.zip)" else "Import model (.zip)",
+                    maxLines = 1,
+                )
             }
             if (voskStatus.installed) {
-                TextButton(onClick = { confirmDeleteVosk = true }) { Text("Remove") }
+                TextButton(
+                    onClick = onRemoveClick,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Text("Remove")
+                }
             }
         }
-        voskMessage?.let {
+        StatusMessage(message = voskMessage)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
-                text = it,
+                text = "The Vosk model and microphone audio stay on this phone.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(
-            text = "The Vosk model and microphone audio stay on this phone.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+    }
+}
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
+@Composable
+private fun PhoneModelSection(
+    model: ModelStatus,
+    modelBusy: Boolean,
+    modelProgress: Int?,
+    modelMessage: String?,
+    onImportClick: () -> Unit,
+    onUnload: () -> Unit,
+    onDeleteClick: () -> Unit,
+    accent: Color,
+    success: Color,
+) {
+    val badge: String
+    val tone: Color
+    when {
+        !model.installed -> {
+            badge = "Not installed"
+            tone = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        !model.valid -> {
+            badge = "Invalid file"
+            tone = MaterialTheme.colorScheme.error
+        }
+        model.loaded -> {
+            badge = "Loaded"
+            tone = success
+        }
+        else -> {
+            badge = "Ready"
+            tone = success
+        }
+    }
+    val detail = when {
+        !model.installed ->
+            "Not installed. Import a GGUF file to chat without the laptop."
+        !model.valid ->
+            "Invalid model file: ${model.error ?: "not a GGUF model"}"
+        model.loaded ->
+            "${model.fileName} · ${model.sizeText} · loaded in memory"
+        else ->
+            "${model.fileName} · ${model.sizeText} · ready"
+    }
+    val invalid = model.installed && !model.valid
 
-        Text(text = "Phone model (Phase 9)", style = MaterialTheme.typography.titleMedium)
+    SettingsCard(
+        icon = Icons.Outlined.Memory,
+        title = "Phone model",
+        subtitle = "Run Maya without the laptop.",
+        accent = accent,
+    ) {
         Text(
             text = "Offline fallback: tamil-lm-2b Instruct Q4_K_M (about 1.3 GB, Tamil/Tanglish). " +
                 "Import a .gguf file; it stays in private app storage.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
         )
-        val model = state.modelStatus
-        Text(
-            text = when {
-                !model.installed ->
-                    "Not installed. Import a GGUF file to chat without the laptop."
-                !model.valid ->
-                    "Invalid model file: ${model.error ?: "not a GGUF model"}"
-                model.loaded ->
-                    "${model.fileName} · ${model.sizeText} · loaded in memory"
-                else ->
-                    "${model.fileName} · ${model.sizeText} · ready"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (model.installed && !model.valid) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        if (state.modelBusy) {
-            LinearProgressIndicator(
-                progress = {
-                    (state.modelProgress ?: 0).coerceIn(0, 100) / 100f
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            )
+        Spacer(Modifier.height(10.dp))
+        SoftPanel {
+            StatusBadge(text = badge, tone = tone)
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = state.modelProgress?.let { "Importing… $it%" } ?: "Working…",
+                text = detail,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
+                color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (modelBusy) {
+                LinearProgressIndicator(
+                    progress = { (modelProgress ?: 0).coerceIn(0, 100) / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.18f),
+                    strokeCap = StrokeCap.Round,
+                )
+                Text(
+                    text = modelProgress?.let { "Importing… $it%" } ?: "Working…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Button(
-                enabled = !state.modelBusy,
-                onClick = {
-                    modelPicker.launch(
-                        arrayOf("application/octet-stream", "application/gguf", "*/*"),
-                    )
-                },
+                onClick = onImportClick,
+                enabled = !modelBusy,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                Text("Import GGUF")
+                Icon(
+                    imageVector = Icons.Outlined.UploadFile,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(text = "Import GGUF", maxLines = 1)
             }
             if (model.valid) {
                 OutlinedButton(
-                    enabled = !state.modelBusy,
-                    onClick = onUnloadModel,
+                    onClick = onUnload,
+                    enabled = !modelBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    Text("Unload")
+                    Text(text = "Unload", maxLines = 1)
                 }
                 TextButton(
-                    enabled = !state.modelBusy,
-                    onClick = { confirmDeleteModel = true },
+                    onClick = onDeleteClick,
+                    enabled = !modelBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(text = "Delete", maxLines = 1)
                 }
             }
         }
-        state.modelMessage?.let {
+        StatusMessage(message = modelMessage)
+    }
+}
+
+@Composable
+private fun PrivacySection(
+    exportStatus: String?,
+    deleteStatus: String?,
+    onExportClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    accent: Color,
+) {
+    SettingsGroupCard {
+        SettingsActionRow(
+            icon = Icons.Outlined.FileDownload,
+            title = "Export data",
+            subtitle = "Save chats, settings and audit log to a JSON file.",
+            accent = accent,
+            onClick = onExportClick,
+        )
+        SubtleDivider(startIndent = 60.dp)
+        SettingsActionRow(
+            icon = Icons.Outlined.DeleteOutline,
+            title = "Delete all data",
+            subtitle = "Remove chats, audit log, notifications and pairing tokens.",
+            accent = MaterialTheme.colorScheme.error,
+            onClick = onDeleteClick,
+        )
+        exportStatus?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("Import failed") || it.startsWith("Could not")) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                modifier = Modifier.padding(top = 8.dp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = stringResource(R.string.settings_privacy), style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = stringResource(R.string.settings_privacy_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
-            Button(onClick = { exportLauncher.launch("maya-export.json") }) { Text("Export data") }
-            OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete all data") }
+        deleteStatus?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
-        state.exportStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
-        state.deleteStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(text = "About", style = MaterialTheme.typography.titleMedium)
-        Text(text = "Maya AI ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+@Composable
+private fun AboutSection(primary: Color, tertiary: Color) {
+    SettingsCard(
+        icon = Icons.Outlined.Info,
+        title = "About",
+        accent = primary,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(primary, tertiary))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "M",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Maya AI",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "${stringResource(R.string.settings_version)} ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = "Local-first assistant. No cloud, no telemetry. Licenses: AndroidX, Compose, Room, OkHttp, Retrofit, ZXing, Kotlinx Serialization.",
+            text = "Local-first assistant. No cloud, no telemetry.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Licenses: AndroidX, Compose, Room, OkHttp, Retrofit, ZXing, Kotlinx Serialization.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 24.dp))
-
-        Text(
-            text = "${stringResource(R.string.settings_version)} ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
 
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete all local data?") },
-            text = { Text("This removes chats, audit log, notifications and pairing tokens from this phone. This cannot be undone.") },
-            confirmButton = {
-                TextButton(onClick = { confirmDelete = false; onDeleteAll() }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
-    }
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(text = title) },
+        text = { Text(text = body) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
 
-    if (confirmDeleteModel) {
-        AlertDialog(
-            onDismissRequest = { confirmDeleteModel = false },
-            title = { Text("Delete phone model?") },
-            text = { Text("This removes the GGUF file from this phone. You can import it again later.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDeleteModel = false
-                        onDeleteModel()
-                    },
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+// --- Building blocks ----------------------------------------------------------
+
+@Composable
+private fun SettingsCard(
+    icon: ImageVector,
+    title: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val embedded = LocalSettingsEmbedded.current
+    SettingsGroupCard(modifier = modifier) {
+        if (!embedded) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+            ) {
+                SettingsIconTile(icon = icon, accent = accent)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 1.dp),
+                        )
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteModel = false }) { Text("Cancel") }
-            },
+            }
+            InsetDivider()
+        }
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            content = content,
         )
     }
+}
 
-    if (confirmDeleteVosk) {
-        AlertDialog(
-            onDismissRequest = { confirmDeleteVosk = false },
-            title = { Text("Remove wake-word model?") },
-            text = {
+@Composable
+private fun SettingsGroupCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SettingsIconTile(
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    accent: Color,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsIconTile(icon = icon, accent = accent)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (subtitle != null) {
                 Text(
-                    "Name detection will turn off and the Vosk files are removed from this phone. " +
-                        "Clap detection keeps working.",
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 1.dp),
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDeleteVosk = false
-                        onDeleteVosk()
-                    },
-                ) {
-                    Text("Remove", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteVosk = false }) { Text("Cancel") }
-            },
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
         )
     }
+}
+
+@Composable
+private fun InsetDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 60.dp, end = 8.dp),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+    )
+}
+
+@Composable
+private fun <T> SegmentedControl(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
+            .padding(4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = value == selected
+            val background by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                label = "segmentBackground",
+            )
+            val foreground by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                label = "segmentForeground",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(background)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.Tab,
+                        onClick = { onSelect(value) },
+                    )
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = foreground,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.45f),
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.55f),
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun InfoNote(
+    text: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(tint.copy(alpha = 0.09f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Info,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .size(15.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SoftPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun StatusBadge(
+    text: String,
+    tone: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(tone.copy(alpha = 0.14f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(tone, CircleShape),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = tone,
+        )
+    }
+}
+
+@Composable
+private fun SubtleDivider(startIndent: Dp = 0.dp) {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = startIndent, top = 4.dp, bottom = 4.dp),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+    )
+}
+
+@Composable
+private fun StatusMessage(message: String?, modifier: Modifier = Modifier) {
+    if (message == null) return
+    val isError = message.startsWith("Import failed") || message.startsWith("Could not")
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        modifier = modifier.padding(top = 8.dp),
+    )
 }

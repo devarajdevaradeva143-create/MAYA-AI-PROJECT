@@ -8,5 +8,5 @@ object Routes {
     const val MONITOR = "main/monitor"
     const val SETTINGS = "main/settings"
 
-    val bottomRoutes = listOf(CHAT, VOICE, LAPTOP, PHONE, MONITOR, SETTINGS)
+    val bottomRoutes = listOf(CHAT, VOICE, MONITOR, SETTINGS)
 }

@@ -6,15 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.devaraj.maya.data.prefs.ThemeMode
@@ -24,6 +18,8 @@ import com.devaraj.maya.ui.MayaViewModel
 import com.devaraj.maya.ui.main.MayaMainScreen
 import com.devaraj.maya.ui.onboarding.OnboardingScreen
 import com.devaraj.maya.ui.theme.MayaTheme
+import com.devaraj.maya.ui.theme.NeonAlertDialog
+import com.devaraj.maya.ui.theme.NeonBackground
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
@@ -48,12 +44,7 @@ class MainActivity : ComponentActivity() {
             if (current == null) {
                 // DataStore is still loading: keep the brand background, no flash.
                 MayaTheme {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.background,
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize())
-                    }
+                    NeonBackground { }
                 }
                 return@setContent
             }
@@ -65,10 +56,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MayaTheme(darkTheme = darkTheme) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
+                NeonBackground {
                     if (current.onboardingDone) {
                         MayaMainScreen(
                             themeMode = current.theme,
@@ -82,15 +70,24 @@ class MainActivity : ComponentActivity() {
 
                     val req = pendingRemote
                     if (req != null && req.status.name == "PENDING") {
-                        AlertDialog(
+                        NeonAlertDialog(
                             onDismissRequest = { PhoneRemoteHttpServer.denyRequest(req.id) },
                             title = { Text("Allow remote control?") },
-                            text = { Text("Laptop indha phone-a control panna permission kekkudhu. Allow panna mattum screen/input share aagum.") },
+                            text = {
+                                Text(
+                                    "Laptop indha phone-a control panna permission kekkudhu. " +
+                                        "Allow panna mattum screen/input share aagum.",
+                                )
+                            },
                             confirmButton = {
-                                TextButton(onClick = { PhoneRemoteHttpServer.approveRequest(req.id) }) { Text("Allow") }
+                                TextButton(onClick = { PhoneRemoteHttpServer.approveRequest(req.id) }) {
+                                    Text("Allow")
+                                }
                             },
                             dismissButton = {
-                                TextButton(onClick = { PhoneRemoteHttpServer.denyRequest(req.id) }) { Text("Deny") }
+                                TextButton(onClick = { PhoneRemoteHttpServer.denyRequest(req.id) }) {
+                                    Text("Deny")
+                                }
                             },
                         )
                     }

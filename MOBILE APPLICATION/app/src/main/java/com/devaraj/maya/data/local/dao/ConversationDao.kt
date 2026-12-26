@@ -28,6 +28,9 @@ interface ConversationDao {
     @Query("UPDATE conversations SET title = :title, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateTitle(id: String, title: String, updatedAt: Long)
 
+    @Query("UPDATE conversations SET persona = :persona WHERE id = :id")
+    suspend fun updatePersona(id: String, persona: String)
+
     @Query("UPDATE conversations SET updated_at = :updatedAt WHERE id = :id")
     suspend fun touch(id: String, updatedAt: Long)
 

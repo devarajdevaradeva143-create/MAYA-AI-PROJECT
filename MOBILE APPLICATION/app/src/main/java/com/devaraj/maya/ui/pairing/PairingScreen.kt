@@ -1,8 +1,11 @@
 package com.devaraj.maya.ui.pairing
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,18 +17,20 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,9 +42,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +63,13 @@ import com.devaraj.maya.data.discovery.DiscoveredLaptop
 import com.devaraj.maya.data.discovery.LaptopDiscovery
 import com.devaraj.maya.p2p.P2pState
 import com.devaraj.maya.ui.connection.reasonText
+import com.devaraj.maya.ui.theme.GlassCard
+import com.devaraj.maya.ui.theme.GlassPanel
+import com.devaraj.maya.ui.theme.NeonBadge
+import com.devaraj.maya.ui.theme.NeonPrimaryButton
+import com.devaraj.maya.ui.theme.NeonSecondaryButton
+import com.devaraj.maya.ui.theme.isNeonDark
+import com.devaraj.maya.ui.theme.neonTextFieldColors
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 
@@ -89,12 +107,12 @@ fun PairingScreen(
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.step != PairingStep.CLAIMING) {
@@ -107,12 +125,15 @@ fun PairingScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.pairing_back),
+                            tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }
                 Text(
                     text = stringResource(R.string.pairing_title),
                     style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
@@ -163,13 +184,22 @@ fun PairingScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Text(
-                            text = stringResource(R.string.pairing_pairing),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(top = 16.dp),
-                        )
+                    GlassCard(
+                        shape = RoundedCornerShape(24.dp),
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 24.dp),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            )
+                            Text(
+                                text = stringResource(R.string.pairing_pairing),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 16.dp),
+                            )
+                        }
                     }
                 }
 
@@ -209,25 +239,36 @@ private fun FindLaptopSection(
     onHelperAnswer: () -> Unit,
     onScan: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 24.dp),
+    ) {
         Text(
             text = stringResource(R.string.pairing_find_title),
             style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(top = 12.dp),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(top = 10.dp),
         )
         Text(
             text = stringResource(R.string.pairing_find_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 6.dp),
         )
 
         if (state.discovering) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.padding(top = 14.dp),
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 Text(
                     text = stringResource(R.string.pairing_searching),
                     style = MaterialTheme.typography.bodyMedium,
@@ -237,19 +278,17 @@ private fun FindLaptopSection(
             }
         }
 
-        LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-            items(state.laptops, key = { "${it.host}:${it.port}" }) { laptop ->
+        Column(modifier = Modifier.padding(top = 8.dp)) {
+            state.laptops.forEach { laptop ->
                 LaptopRow(laptop = laptop, onClick = { onSelect(laptop) })
             }
             if (state.laptops.isEmpty() && !state.discovering) {
-                item {
-                    Text(
-                        text = stringResource(R.string.pairing_no_laptops),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.pairing_no_laptops),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
             }
         }
 
@@ -260,59 +299,72 @@ private fun FindLaptopSection(
             )
         }
 
-        Text(
-            text = stringResource(R.string.pairing_manual_title),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
+        GlassCard(
+            shape = RoundedCornerShape(22.dp),
+            contentPadding = PaddingValues(14.dp),
+            modifier = Modifier.padding(top = 10.dp),
         ) {
-            OutlinedTextField(
-                value = state.host,
-                onValueChange = onHostChange,
-                label = { Text(stringResource(R.string.pairing_host)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.weight(1f),
+            Text(
+                text = stringResource(R.string.pairing_manual_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-            OutlinedTextField(
-                value = state.port,
-                onValueChange = onPortChange,
-                label = { Text(stringResource(R.string.pairing_port)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.width(110.dp),
-            )
-        }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            ) {
+                OutlinedTextField(
+                    value = state.host,
+                    onValueChange = onHostChange,
+                    label = { Text(stringResource(R.string.pairing_host)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = neonTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = state.port,
+                    onValueChange = onPortChange,
+                    label = { Text(stringResource(R.string.pairing_port)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = neonTextFieldColors(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(108.dp),
+                )
+            }
 
-        Button(
-            onClick = onContinue,
-            enabled = state.host.isNotBlank(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-        ) {
-            Text(text = stringResource(R.string.pairing_continue))
-        }
+            NeonPrimaryButton(
+                onClick = onContinue,
+                enabled = state.host.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                Text(text = stringResource(R.string.pairing_continue))
+            }
 
-        OutlinedButton(
-            onClick = onScan,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.QrCodeScanner,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = stringResource(R.string.pairing_scan_qr))
+            NeonSecondaryButton(
+                onClick = onScan,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.QrCodeScanner,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = stringResource(R.string.pairing_scan_qr))
+            }
         }
 
         P2pSection(
@@ -362,10 +414,18 @@ private fun P2pSection(
     }
     val relayExpanded = remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+    GlassCard(
+        shape = RoundedCornerShape(22.dp),
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
+    ) {
         Text(
             text = "Internet P2P (direct)",
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             text = "STUN only unless you configure TURN. Paste the offer or answer from the other device.",
@@ -378,26 +438,25 @@ private fun P2pSection(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(top = 8.dp),
         ) {
-            Text(text = "State: ${state.p2pState.name}", style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = "State: ${state.p2pState.name}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             if (state.p2pTurnConfigured) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                ) {
-                    Text(
-                        text = "TURN relay",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
+                NeonBadge(
+                    text = "TURN relay",
+                    color = MaterialTheme.colorScheme.secondary,
+                    showDot = false,
+                )
             }
         }
         if (state.p2pSas.isNotBlank()) {
             Text(
                 text = "SAS: ${state.p2pSas}  (compare with the laptop)",
                 style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 4.dp),
             )
             if (state.p2pPeerFingerprint.isNotBlank()) {
@@ -413,33 +472,32 @@ private fun P2pSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 8.dp),
         ) {
-            Button(onClick = onCreateOffer, modifier = Modifier.weight(1f)) {
-                Text(text = "Create offer")
-            }
-            OutlinedButton(
+            P2pSecondaryButton(
+                text = "Create offer",
+                onClick = onCreateOffer,
+                modifier = Modifier.weight(1f),
+            )
+            P2pSecondaryButton(
+                text = "Paste offer",
                 onClick = { onPasteOffer(pastedText()) },
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(text = "Paste offer")
-            }
+            )
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 6.dp),
         ) {
-            OutlinedButton(
+            P2pSecondaryButton(
+                text = "Paste answer",
                 onClick = { onPasteAnswer(pastedText()) },
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(text = "Paste answer")
-            }
-            OutlinedButton(
+            )
+            P2pSecondaryButton(
+                text = "Disconnect",
                 onClick = onDisconnect,
                 enabled = state.p2pState != P2pState.NEW,
                 modifier = Modifier.weight(1f),
-            ) {
-                Text(text = "Disconnect")
-            }
+            )
         }
 
         if (state.p2pState == P2pState.CONNECTED) {
@@ -452,22 +510,29 @@ private fun P2pSection(
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 6.dp),
             ) {
-                OutlinedButton(onClick = onStartTunnel, modifier = Modifier.weight(1f)) {
-                    Text(text = "Start tunnel")
-                }
-                OutlinedButton(onClick = onStopTunnel, modifier = Modifier.weight(1f)) {
-                    Text(text = "Stop tunnel")
-                }
+                P2pSecondaryButton(
+                    text = "Start tunnel",
+                    onClick = onStartTunnel,
+                    modifier = Modifier.weight(1f),
+                )
+                P2pSecondaryButton(
+                    text = "Stop tunnel",
+                    onClick = onStopTunnel,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
         TextButton(
             onClick = onForgetPeer,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = 2.dp),
         ) {
-            Text(text = "Forget pinned peer key")
+            Text(
+                text = "Forget pinned peer key",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         OutlinedTextField(
@@ -477,13 +542,17 @@ private fun P2pSection(
             readOnly = true,
             minLines = 2,
             maxLines = 4,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = neonTextFieldColors(),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         )
 
         Text(
             text = "Optional WSS helper (offer/answer only)",
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 12.dp),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 10.dp),
         )
         OutlinedTextField(
             value = state.p2pHelperUrl,
@@ -491,6 +560,8 @@ private fun P2pSection(
             label = { Text(text = "Helper URL") },
             placeholder = { Text(text = "wss://helper.example.com") },
             singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = neonTextFieldColors(),
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
         OutlinedTextField(
@@ -498,21 +569,29 @@ private fun P2pSection(
             onValueChange = onHelperRoomChange,
             label = { Text(text = "Room id") },
             singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = neonTextFieldColors(),
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 6.dp),
         ) {
-            OutlinedButton(onClick = onNewHelperRoom, modifier = Modifier.weight(1f)) {
-                Text(text = "New room")
-            }
-            Button(onClick = onHelperOffer, modifier = Modifier.weight(1f)) {
-                Text(text = "Offer")
-            }
-            OutlinedButton(onClick = onHelperAnswer, modifier = Modifier.weight(1f)) {
-                Text(text = "Answer")
-            }
+            P2pSecondaryButton(
+                text = "New room",
+                onClick = onNewHelperRoom,
+                modifier = Modifier.weight(1f),
+            )
+            P2pSecondaryButton(
+                text = "Offer",
+                onClick = onHelperOffer,
+                modifier = Modifier.weight(1f),
+            )
+            P2pSecondaryButton(
+                text = "Answer",
+                onClick = onHelperAnswer,
+                modifier = Modifier.weight(1f),
+            )
         }
 
         state.p2pError?.let { message ->
@@ -526,6 +605,7 @@ private fun P2pSection(
                 } else {
                     "TURN relay: off (optional)"
                 },
+                color = MaterialTheme.colorScheme.primary,
             )
         }
         if (relayExpanded.value) {
@@ -536,6 +616,8 @@ private fun P2pSection(
                 placeholder = { Text(text = "turn.example.com:3478") },
                 singleLine = true,
                 enabled = state.p2pTurnEditable,
+                shape = RoundedCornerShape(14.dp),
+                colors = neonTextFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -544,6 +626,8 @@ private fun P2pSection(
                 label = { Text(text = "TURN username") },
                 singleLine = true,
                 enabled = state.p2pTurnEditable,
+                shape = RoundedCornerShape(14.dp),
+                colors = neonTextFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
             OutlinedTextField(
@@ -552,6 +636,8 @@ private fun P2pSection(
                 label = { Text(text = "TURN credential") },
                 singleLine = true,
                 enabled = state.p2pTurnEditable,
+                shape = RoundedCornerShape(14.dp),
+                colors = neonTextFieldColors(),
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -569,26 +655,59 @@ private fun P2pSection(
 }
 
 @Composable
-private fun LaptopRow(laptop: DiscoveredLaptop, onClick: () -> Unit) {
-    Surface(
+private fun P2pSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    NeonSecondaryButton(
         onClick = onClick,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        enabled = enabled,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LaptopRow(laptop: DiscoveredLaptop, onClick: () -> Unit) {
+    GlassCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(14.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Computer,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Computer,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
             Column(modifier = Modifier.padding(start = 12.dp)) {
-                Text(text = laptop.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = laptop.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(
                     text = "${laptop.host}:${laptop.port}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -613,6 +732,8 @@ private fun PinSection(
         Text(
             text = stringResource(R.string.pairing_pin_title),
             style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(top = 24.dp),
         )
         Text(
@@ -638,7 +759,7 @@ private fun PinSection(
             )
         }
 
-        Button(
+        NeonPrimaryButton(
             onClick = onPair,
             enabled = state.pin.length == PairingViewModel.PIN_LENGTH,
             modifier = Modifier
@@ -648,31 +769,66 @@ private fun PinSection(
             Text(text = stringResource(R.string.pairing_pair))
         }
         TextButton(onClick = onBack) {
-            Text(text = stringResource(R.string.pairing_back))
+            Text(
+                text = stringResource(R.string.pairing_back),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
 
 @Composable
 private fun SuccessSection(laptopName: String, onDone: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = Icons.Filled.CheckCircle,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(72.dp),
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(120.dp)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(primary.copy(alpha = 0.38f), Color.Transparent),
+                        ),
+                        radius = size.minDimension / 2f,
+                    )
+                },
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(78.dp)
+                    .shadow(14.dp, CircleShape, spotColor = primary)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF38BDF8), Color(0xFF3B82F6), Color(0xFF22D3EE)),
+                        ),
+                        CircleShape,
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+        }
         Text(
             text = stringResource(R.string.pairing_success_title, laptopName),
             style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 24.dp),
         )
-        Button(
+        NeonPrimaryButton(
             onClick = onDone,
             modifier = Modifier
                 .fillMaxWidth()
@@ -685,27 +841,30 @@ private fun SuccessSection(laptopName: String, onDone: () -> Unit) {
 
 @Composable
 private fun ErrorCard(message: String, detail: String?) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        shape = MaterialTheme.shapes.small,
+    val error = MaterialTheme.colorScheme.error
+    val dark = isNeonDark()
+    val shape = RoundedCornerShape(16.dp)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 16.dp),
+            .padding(top = 12.dp)
+            .clip(shape)
+            .background(error.copy(alpha = if (dark) 0.14f else 0.09f), shape)
+            .border(1.dp, error.copy(alpha = if (dark) 0.45f else 0.35f), shape)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (dark) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.onErrorContainer,
+        )
+        if (!detail.isNullOrBlank() && detail != message) {
             Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                text = detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (dark) Color(0xFFFCA5A5).copy(alpha = 0.85f) else MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(top = 4.dp),
             )
-            if (!detail.isNullOrBlank() && detail != message) {
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
         }
     }
 }

@@ -1,27 +1,26 @@
 package com.devaraj.maya.ui.laptop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,15 +30,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Computer
 import com.devaraj.maya.R
 import com.devaraj.maya.data.remote.ConnectionState
 import com.devaraj.maya.domain.model.Device
 import com.devaraj.maya.domain.model.OperatingMode
 import com.devaraj.maya.ui.connection.reasonText
+import com.devaraj.maya.ui.theme.GlassCard
+import com.devaraj.maya.ui.theme.GlassPanel
 import com.devaraj.maya.ui.theme.MayaSuccess
+import com.devaraj.maya.ui.theme.MayaSuccessLight
 import com.devaraj.maya.ui.theme.MayaWarning
+import com.devaraj.maya.ui.theme.MayaWarningLight
+import com.devaraj.maya.ui.theme.NeonAlertDialog
+import com.devaraj.maya.ui.theme.NeonBadge
+import com.devaraj.maya.ui.theme.NeonPageHeader
+import com.devaraj.maya.ui.theme.NeonPrimaryButton
+import com.devaraj.maya.ui.theme.NeonSecondaryButton
+import com.devaraj.maya.ui.theme.NeonToggleRow
+import com.devaraj.maya.ui.theme.isNeonDark
 
 @Composable
 fun LaptopScreen(
@@ -79,46 +95,60 @@ fun LaptopScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Text(
-            text = stringResource(R.string.nav_laptop),
-            style = MaterialTheme.typography.headlineMedium,
+        NeonPageHeader(
+            eyebrow = "Laptop link",
+            title = stringResource(R.string.nav_laptop),
         )
 
         if (device == null) {
-            Text(
-                text = stringResource(R.string.laptop_not_paired_title),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 20.dp),
-            )
-            Text(
-                text = stringResource(R.string.laptop_not_paired_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            Spacer(modifier = Modifier.height(16.dp))
+            GlassCard(
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Computer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.laptop_not_paired_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.laptop_not_paired_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
         } else {
             StatusCard(connectionState = connectionState, device = device)
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 20.dp),
+            GlassCard(
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.padding(top = 12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.laptop_auto_connect),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = stringResource(R.string.laptop_auto_connect_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
+                NeonToggleRow(
+                    title = stringResource(R.string.laptop_auto_connect),
+                    subtitle = stringResource(R.string.laptop_auto_connect_hint),
                     checked = device.autoConnect,
                     onCheckedChange = onToggleAutoConnect,
                 )
@@ -126,11 +156,10 @@ fun LaptopScreen(
         }
 
         if (device != null && connectionState !is ConnectionState.Connected) {
-            Button(
+            Spacer(modifier = Modifier.height(14.dp))
+            NeonPrimaryButton(
                 onClick = onConnect,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 20.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = stringResource(
@@ -145,26 +174,24 @@ fun LaptopScreen(
         }
 
         if (device == null) {
-            Button(
+            Spacer(modifier = Modifier.height(14.dp))
+            NeonPrimaryButton(
                 onClick = onPair,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 20.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(text = stringResource(R.string.laptop_pair_button))
             }
         } else {
-            OutlinedButton(
+            Spacer(modifier = Modifier.height(10.dp))
+            NeonSecondaryButton(
                 onClick = onPair,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(text = stringResource(R.string.laptop_pair_button))
             }
 
             if (controlState != null && remoteViewModel == null) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 20.dp))
+                NeonDivider()
                 LaptopControlSection(
                     state = controlState,
                     enabled = connectionState is ConnectionState.Connected,
@@ -190,7 +217,7 @@ fun LaptopScreen(
             }
 
             if (remoteViewModel != null) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 20.dp))
+                NeonDivider()
                 RemoteSection(
                     vm = remoteViewModel,
                     operatingMode = operatingMode,
@@ -224,7 +251,7 @@ fun LaptopScreen(
                 )
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 20.dp))
+            NeonDivider()
 
             TextButton(
                 onClick = { confirmForget = true },
@@ -233,13 +260,15 @@ fun LaptopScreen(
                 Text(
                     text = stringResource(R.string.laptop_forget),
                     color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
+        Spacer(modifier = Modifier.height(16.dp))
     }
 
     if (confirmForget) {
-        AlertDialog(
+        NeonAlertDialog(
             onDismissRequest = { confirmForget = false },
             title = { Text(text = stringResource(R.string.laptop_forget_title)) },
             text = { Text(text = stringResource(R.string.laptop_forget_body)) },
@@ -253,6 +282,7 @@ fun LaptopScreen(
                     Text(
                         text = stringResource(R.string.laptop_forget_confirm),
                         color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             },
@@ -266,55 +296,84 @@ fun LaptopScreen(
 }
 
 @Composable
+private fun NeonDivider() {
+    val dark = isNeonDark()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 16.dp)
+            .height(1.dp)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        Color.Transparent,
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.45f else 0.28f),
+                        Color.Transparent,
+                    ),
+                ),
+            ),
+    )
+}
+
+@Composable
 private fun StatusCard(connectionState: ConnectionState, device: Device) {
+    val dark = isNeonDark()
     val dotColor = when (connectionState) {
-        is ConnectionState.Connected -> MayaSuccess
-        is ConnectionState.Checking -> MayaWarning
+        is ConnectionState.Connected -> if (dark) MayaSuccess else MayaSuccessLight
+        is ConnectionState.Checking -> if (dark) MayaWarning else MayaWarningLight
         is ConnectionState.Failed -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp),
+    GlassCard(
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier.padding(top = 14.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .background(color = dotColor, shape = CircleShape),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = when (connectionState) {
-                        is ConnectionState.Connected ->
-                            stringResource(R.string.laptop_connected_to, device.name)
-                        is ConnectionState.Checking -> stringResource(R.string.connection_checking)
-                        is ConnectionState.NeedsPairing -> stringResource(R.string.error_pair_again)
-                        is ConnectionState.Failed -> reasonText(connectionState.reason)
-                        else -> stringResource(R.string.laptop_never_connected)
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (connectionState is ConnectionState.Checking) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                }
-            }
-
-            Text(
-                text = "${device.host}:${device.port}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .background(color = dotColor, shape = CircleShape),
             )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = when (connectionState) {
+                    is ConnectionState.Connected ->
+                        stringResource(R.string.laptop_connected_to, device.name)
+                    is ConnectionState.Checking -> stringResource(R.string.connection_checking)
+                    is ConnectionState.NeedsPairing -> stringResource(R.string.error_pair_again)
+                    is ConnectionState.Failed -> reasonText(connectionState.reason)
+                    else -> stringResource(R.string.laptop_never_connected)
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (connectionState is ConnectionState.Checking) {
+                Spacer(modifier = Modifier.width(8.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
 
-            if (connectionState is ConnectionState.Connected) {
-                val health = connectionState.health
+        Text(
+            text = "${device.host}:${device.port}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+
+        if (connectionState is ConnectionState.Connected) {
+            val health = connectionState.health
+            GlassPanel(
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.padding(top = 12.dp),
+            ) {
                 DetailRow(
                     label = stringResource(R.string.laptop_model),
                     value = health.model ?: "—",
@@ -339,17 +398,17 @@ private fun StatusCard(connectionState: ConnectionState, device: Device) {
                     )
                 }
             }
+        }
 
-            if (connectionState is ConnectionState.Failed &&
-                connectionState.reason == com.devaraj.maya.data.remote.MayaErrorReason.NON_LOCAL_HOST
-            ) {
-                Text(
-                    text = stringResource(R.string.pairing_find_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
+        if (connectionState is ConnectionState.Failed &&
+            connectionState.reason == com.devaraj.maya.data.remote.MayaErrorReason.NON_LOCAL_HOST
+        ) {
+            Text(
+                text = stringResource(R.string.pairing_find_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }
@@ -360,13 +419,18 @@ private fun DetailRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp),
+            .padding(vertical = 6.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(text = value, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }

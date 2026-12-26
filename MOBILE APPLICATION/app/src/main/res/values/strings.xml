@@ -92,7 +92,7 @@
     <string name="chat_persona_teacher">Teacher</string>
     <string name="chat_source_laptop">Laptop</string>
     <string name="chat_source_phone">Phone</string>
-    <string name="chat_source_cloud">Cloud</string>
+    <string name="chat_source_cloud">Maya</string>
     <string name="chat_empty">No messages yet.</string>
     <string name="chat_you">You</string>
 
@@ -113,6 +113,11 @@
     <string name="voice_language_english">English</string>
     <string name="voice_language_tamil">தமிழ்</string>
     <string name="voice_hint_idle">Tap the mic and speak to Maya.</string>
+    <string name="voice_try_saying">Try Saying</string>
+    <string name="voice_suggestion_alarm">“Set an alarm for 6 AM”</string>
+    <string name="voice_suggestion_translate">“Translate this into Tamil”</string>
+    <string name="voice_suggestion_notes">“Summarize my notes”</string>
+    <string name="voice_footer">Just Speak… I\'m Here for You</string>
     <string name="voice_listening">Listening…</string>
     <string name="voice_transcribing">Heard you…</string>
     <string name="voice_thinking">Maya is thinking…</string>

@@ -18,6 +18,7 @@ import com.devaraj.maya.data.remote.ConnectionState
 import com.devaraj.maya.data.remote.MayaErrorReason
 import com.devaraj.maya.data.repo.ChatRepository
 import com.devaraj.maya.domain.model.AiSource
+import com.devaraj.maya.domain.model.Conversation
 import com.devaraj.maya.domain.model.Message
 import com.devaraj.maya.domain.model.MessageRole
 import com.devaraj.maya.domain.model.MessageStatus
@@ -39,6 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class ChatUiState(
     val conversationId: String? = null,
+    val conversations: List<Conversation> = emptyList(),
     val messages: List<Message> = emptyList(),
     val persona: String = PERSONA_MAYA,
     val connection: ConnectionState = ConnectionState.Offline,
@@ -91,6 +93,11 @@ class ChatViewModel(
             val conversation = chatRepository.latestConversation()
                 ?: chatRepository.ensureConversation()
             openConversation(conversation.id)
+        }
+        viewModelScope.launch {
+            chatRepository.observeConversations().collect { conversations ->
+                _state.update { it.copy(conversations = conversations) }
+            }
         }
         viewModelScope.launch {
             connectionRepository.state.collect { connection ->
@@ -485,9 +492,33 @@ class ChatViewModel(
     fun newChat() {
         if (_state.value.streaming) return
         viewModelScope.launch {
-            val conversation = chatRepository.ensureConversation()
+            val conversation = chatRepository.ensureConversation(persona = _state.value.persona)
             openConversation(conversation.id)
             _state.update { it.copy(errorReason = null, errorMessage = null) }
+        }
+    }
+
+    fun openChat(conversationId: String) {
+        if (_state.value.streaming) return
+        viewModelScope.launch {
+            val conversation = _state.value.conversations
+                .firstOrNull { it.id == conversationId }
+            conversation?.let { chat ->
+                _state.update { it.copy(persona = chat.persona) }
+            }
+            openConversation(conversationId)
+            _state.update { it.copy(errorReason = null, errorMessage = null) }
+        }
+    }
+
+    fun deleteChatById(conversationId: String) {
+        if (_state.value.streaming && conversationId == _state.value.conversationId) return
+        viewModelScope.launch {
+            chatRepository.deleteConversation(conversationId)
+            if (conversationId == _state.value.conversationId) {
+                val conversation = chatRepository.ensureConversation(persona = _state.value.persona)
+                openConversation(conversation.id)
+            }
         }
     }
 
@@ -496,7 +527,7 @@ class ChatViewModel(
         val conversationId = _state.value.conversationId ?: return
         viewModelScope.launch {
             chatRepository.deleteConversation(conversationId)
-            val conversation = chatRepository.ensureConversation()
+            val conversation = chatRepository.ensureConversation(persona = _state.value.persona)
             openConversation(conversation.id)
             _state.update { it.copy(errorReason = null, errorMessage = null) }
         }
@@ -505,6 +536,10 @@ class ChatViewModel(
     fun setPersona(persona: String) {
         if (persona != ChatUiState.PERSONA_MAYA && persona != ChatUiState.PERSONA_TEACHER) return
         _state.update { it.copy(persona = persona) }
+        val conversationId = _state.value.conversationId ?: return
+        viewModelScope.launch {
+            chatRepository.updatePersona(conversationId, persona)
+        }
     }
 
     fun clearError() {

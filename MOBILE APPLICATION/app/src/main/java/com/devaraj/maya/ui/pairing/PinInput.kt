@@ -22,12 +22,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.devaraj.maya.ui.theme.isNeonDark
 
 /**
  * Six digit boxes (plan §14.3) built on one invisible text field so paste and
- * the numeric keyboard work naturally.
+ * the numeric keyboard work naturally. Styled as neon glass tiles.
  */
 @Composable
 fun PinInput(
@@ -38,6 +40,9 @@ fun PinInput(
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    val dark = isNeonDark()
+    val shape = RoundedCornerShape(14.dp)
+    val primary = MaterialTheme.colorScheme.primary
 
     BasicTextField(
         value = pin,
@@ -58,26 +63,32 @@ fun PinInput(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(56.dp)
+                                .height(58.dp)
                                 .padding(horizontal = 4.dp)
                                 .background(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (dark) {
+                                        Color(0xCC102546)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
+                                    shape = shape,
                                 )
                                 .border(
-                                    width = if (active) 2.dp else 1.dp,
+                                    width = if (active) 1.5.dp else 1.dp,
                                     color = if (active) {
-                                        MaterialTheme.colorScheme.primary
+                                        primary
                                     } else {
-                                        MaterialTheme.colorScheme.outline
+                                        primary.copy(alpha = if (filled) 0.55f else 0.24f)
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = shape,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (filled) pin[index].toString() else "",
                                 style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }

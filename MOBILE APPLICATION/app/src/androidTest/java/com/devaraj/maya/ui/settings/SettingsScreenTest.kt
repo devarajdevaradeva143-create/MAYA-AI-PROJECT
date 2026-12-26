@@ -78,6 +78,7 @@ class SettingsScreenTest {
         var selected: ThemeMode? = null
         setSettings(themeMode = ThemeMode.LIGHT, onThemeChange = { selected = it })
 
+        compose.onNodeWithText("Appearance").performClick()
         compose.onNodeWithText(context.getString(R.string.theme_dark)).performClick()
 
         compose.runOnIdle { assertEquals(ThemeMode.DARK, selected) }
@@ -88,6 +89,7 @@ class SettingsScreenTest {
         var mode: String? = null
         setSettings(connectionMode = "wifi", onConnectionModeChange = { mode = it })
 
+        compose.onNodeWithText("Connection mode").performClick()
         compose.onNodeWithText("USB").performScrollTo().performClick()
 
         compose.runOnIdle { assertEquals("usb", mode) }
@@ -96,6 +98,7 @@ class SettingsScreenTest {
     @Test
     fun nameWakeChipIsDisabledWithoutModel() {
         setSettings(voskStatus = VoskModelStatus(installed = false))
+        compose.onNodeWithText("Wake listener").performScrollTo().performClick()
 
         compose.onNodeWithText("Name \"Maya\"").performScrollTo().assertIsNotEnabled()
     }
@@ -108,6 +111,7 @@ class SettingsScreenTest {
             wakeNameEnabled = false,
             onWakeNameChange = { enabled = it },
         )
+        compose.onNodeWithText("Wake listener").performScrollTo().performClick()
 
         compose.onNodeWithText("Name \"Maya\"").performScrollTo().performClick()
 
@@ -118,6 +122,7 @@ class SettingsScreenTest {
     fun wakeToggleCallsBack() {
         var wake = false
         setSettings(wakeRunning = false, onWakeToggle = { wake = it })
+        compose.onNodeWithText("Wake listener").performScrollTo().performClick()
 
         compose.onNodeWithTag("wake_on").performScrollTo().assertIsEnabled().performClick()
 

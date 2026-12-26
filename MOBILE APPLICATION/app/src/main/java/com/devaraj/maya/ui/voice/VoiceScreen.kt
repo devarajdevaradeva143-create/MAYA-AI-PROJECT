@@ -7,36 +7,42 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,13 +51,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.devaraj.maya.R
+import com.devaraj.maya.ui.theme.GlassCard
+import com.devaraj.maya.ui.theme.GlassPanel
+import com.devaraj.maya.ui.theme.NeonPrimaryButton
+import com.devaraj.maya.ui.theme.NeonSecondaryButton
+import com.devaraj.maya.ui.theme.isNeonDark
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun VoiceScreen(
@@ -75,18 +99,52 @@ fun VoiceScreen(
     }
 
     val scroll = rememberScrollState()
+    val active = state.phase == VoicePhase.Listening ||
+        state.phase == VoicePhase.Thinking ||
+        state.phase == VoicePhase.Speaking
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scroll)
+                    .heightIn(min = maxHeight),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
         Text(
-            text = stringResource(R.string.voice_title),
-            style = MaterialTheme.typography.headlineMedium,
+            text = stringResource(R.string.voice_title).uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.6.sp,
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Speak naturally",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.voice_hint_idle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Spacer(modifier = Modifier.height(18.dp))
 
         if (!hasMicPermission) {
             PermissionCard(
@@ -99,39 +157,96 @@ fun VoiceScreen(
                 },
             )
         } else {
-            VoiceOrb(phase = state.phase)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                VoiceWaveform(
+                    phase = state.phase,
+                    reverse = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(88.dp),
+                )
+                VoiceOrb(phase = state.phase)
+                VoiceWaveform(
+                    phase = state.phase,
+                    reverse = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(88.dp),
+                )
+            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = phaseLabel(state.phase),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = stringResource(R.string.voice_hint_idle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            Spacer(modifier = Modifier.height(18.dp))
 
-            Spacer(modifier = Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (state.phase == VoicePhase.Listening || state.phase == VoicePhase.Thinking || state.phase == VoicePhase.Speaking) {
-                    FilledTonalButton(onClick = onStop) {
-                        Icon(Icons.Filled.Stop, contentDescription = null)
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(stringResource(R.string.voice_stop))
-                    }
-                } else {
-                    Button(onClick = {
+            if (active) {
+                NeonSecondaryButton(
+                    onClick = onStop,
+                    modifier = Modifier.fillMaxWidth(0.72f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 20.dp,
+                        vertical = 13.dp,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.GraphicEq,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.voice_stop),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            } else {
+                NeonPrimaryButton(
+                    onClick = {
                         if (hasMicPermission) onStartListening()
                         else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }) {
-                        Icon(Icons.Filled.Mic, contentDescription = null)
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(stringResource(R.string.voice_tap_to_speak))
+                    },
+                    modifier = Modifier.fillMaxWidth(0.72f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 20.dp,
+                        vertical = 13.dp,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.voice_tap_to_speak),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+            }
+
+            if (state.phase != VoicePhase.Idle) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    val statusColor = if (state.phase == VoicePhase.Error) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(statusColor, CircleShape),
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = phaseLabel(state.phase),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = statusColor,
+                    )
                 }
             }
 
@@ -145,29 +260,154 @@ fun VoiceScreen(
                 )
             }
 
+            Spacer(modifier = Modifier.height(16.dp))
+            TrySayingCard()
+
             if (state.transcript.isNotBlank()) {
-                Spacer(modifier = Modifier.height(20.dp))
-                InfoCard(label = stringResource(R.string.voice_transcript_label), body = state.transcript)
+                Spacer(modifier = Modifier.height(18.dp))
+                InfoCard(
+                    label = stringResource(R.string.voice_transcript_label),
+                    body = state.transcript,
+                    icon = Icons.Outlined.Mic,
+                )
             }
             if (state.reply.isNotBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))
-                InfoCard(label = stringResource(R.string.voice_reply_label), body = state.reply)
+                InfoCard(
+                    label = stringResource(R.string.voice_reply_label),
+                    body = state.reply,
+                    icon = Icons.Outlined.AutoAwesome,
+                    accent = MaterialTheme.colorScheme.tertiary,
+                )
             }
             if (state.recent.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(20.dp))
-                Text(
-                    text = stringResource(R.string.voice_recent),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.fillMaxWidth(),
+                Spacer(modifier = Modifier.height(18.dp))
+                GlassCard(
+                    shape = RoundedCornerShape(22.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.GraphicEq,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.voice_recent),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    state.recent.take(10).forEachIndexed { index, item ->
+                        if (index > 0) Spacer(modifier = Modifier.height(8.dp))
+                        GlassPanel(
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                horizontal = 12.dp,
+                                vertical = 11.dp,
+                            ),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = item,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Favorite,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(12.dp),
                 )
-                state.recent.take(10).forEach { item ->
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.voice_footer),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun TrySayingCard() {
+    GlassCard(
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.Lightbulb,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.voice_try_saying),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        val suggestions = listOf(
+            R.string.voice_suggestion_alarm,
+            R.string.voice_suggestion_translate,
+            R.string.voice_suggestion_notes,
+        )
+        suggestions.forEachIndexed { index, resId ->
+            if (index > 0) Spacer(modifier = Modifier.height(8.dp))
+            GlassPanel(
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 12.dp,
+                    vertical = 12.dp,
+                ),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Mic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "• $item",
+                        text = stringResource(resId),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
@@ -177,53 +417,160 @@ fun VoiceScreen(
 
 @Composable
 private fun VoiceOrb(phase: VoicePhase) {
-    val active = phase == VoicePhase.Listening || phase == VoicePhase.Speaking || phase == VoicePhase.Thinking
+    val active = phase == VoicePhase.Listening ||
+        phase == VoicePhase.Speaking ||
+        phase == VoicePhase.Thinking
     val transition = rememberInfiniteTransition(label = "voice-orb")
     val pulse by transition.animateFloat(
         initialValue = 1f,
-        targetValue = if (active) 1.18f else 1.03f,
+        targetValue = if (active) 1.05f else 1.015f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (active) 700 else 1400, easing = LinearEasing),
+            animation = tween(if (active) 700 else 1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "pulse",
     )
     val ring by transition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = if (active) 1.35f else 1.05f,
+        initialValue = 0.95f,
+        targetValue = if (active) 1.07f else 1.02f,
         animationSpec = infiniteRepeatable(
-            animation = tween(if (active) 900 else 1600, easing = LinearEasing),
+            animation = tween(if (active) 1100 else 2400, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "ring",
     )
-    val color = when (phase) {
-        VoicePhase.Listening -> MaterialTheme.colorScheme.primary
-        VoicePhase.Speaking -> MaterialTheme.colorScheme.secondary
-        VoicePhase.Thinking -> MaterialTheme.colorScheme.tertiary
+    val glow by transition.animateFloat(
+        initialValue = if (active) 0.45f else 0.28f,
+        targetValue = if (active) 0.8f else 0.42f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (active) 900 else 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "glow",
+    )
+    val glowColor = when (phase) {
         VoicePhase.Error -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+        VoicePhase.Speaking -> MaterialTheme.colorScheme.tertiary
+        VoicePhase.Thinking -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val orbBrush = when (phase) {
+        VoicePhase.Error -> Brush.linearGradient(listOf(Color(0xFFF87171), Color(0xFFB91C1C)))
+        VoicePhase.Speaking -> Brush.linearGradient(listOf(Color(0xFF67E8F9), Color(0xFF2563EB)))
+        VoicePhase.Thinking -> Brush.linearGradient(listOf(Color(0xFF818CF8), Color(0xFF1D4ED8)))
+        VoicePhase.Listening -> Brush.linearGradient(
+            listOf(Color(0xFF60A5FA), Color(0xFF3B82F6), Color(0xFF2563EB)),
+        )
+        else -> Brush.linearGradient(listOf(Color(0xFF60A5FA), Color(0xFF2563EB)))
     }
 
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(180.dp)) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(156.dp)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            glowColor.copy(alpha = glow),
+                            glowColor.copy(alpha = glow * 0.35f),
+                            Color.Transparent,
+                        ),
+                    ),
+                    radius = size.minDimension / 2f,
+                )
+            },
+    ) {
         Box(
             modifier = Modifier
-                .size(150.dp)
+                .size(144.dp)
                 .scale(ring)
-                .background(color.copy(alpha = 0.15f), CircleShape),
+                .border(1.dp, glowColor.copy(alpha = 0.55f), CircleShape),
         )
         Box(
             modifier = Modifier
-                .size(110.dp)
+                .size(126.dp)
                 .scale(pulse)
-                .background(color.copy(alpha = 0.9f), CircleShape),
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+        )
+        Box(
+            modifier = Modifier
+                .size(108.dp)
+                .scale(pulse)
+                .shadow(
+                    elevation = 18.dp,
+                    shape = CircleShape,
+                    ambientColor = glowColor,
+                    spotColor = glowColor,
+                )
+                .clip(CircleShape)
+                .background(orbBrush, CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (phase == VoicePhase.Speaking) Icons.Filled.Stop else Icons.Filled.Mic,
+                imageVector = Icons.Filled.Mic,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(40.dp),
+                tint = Color.White,
+                modifier = Modifier.size(42.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceWaveform(
+    phase: VoicePhase,
+    reverse: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val active = phase == VoicePhase.Listening ||
+        phase == VoicePhase.Speaking ||
+        phase == VoicePhase.Thinking
+    val transition = rememberInfiniteTransition(label = "voice-wave")
+    val wave by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1300, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wave",
+    )
+    val dark = isNeonDark()
+    val topColor = if (dark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.primary
+    val bottomColor = if (dark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+    val baseFractions = if (reverse) {
+        listOf(0.60f, 0.85f, 0.70f, 0.95f, 0.75f, 0.55f, 0.40f, 0.26f)
+    } else {
+        listOf(0.26f, 0.40f, 0.55f, 0.75f, 0.95f, 0.70f, 0.85f, 0.60f)
+    }
+
+    Canvas(modifier = modifier) {
+        val barCount = baseFractions.size
+        val gap = size.width * 0.075f / (barCount - 1)
+        val barWidth = (size.width - gap * (barCount - 1)) / barCount
+        for (i in 0 until barCount) {
+            val phaseOffset = i / barCount.toFloat()
+            val pulse = if (active) {
+                val s = (sin((wave + phaseOffset) * 2f * PI.toFloat()) + 1f) / 2f
+                0.38f + 0.62f * s
+            } else {
+                0.32f
+            }
+            val fraction = (baseFractions[i] * pulse).coerceIn(0.08f, 1f)
+            val barHeight = size.height * fraction
+            val x = i * (barWidth + gap)
+            val top = (size.height - barHeight) / 2f
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(topColor, bottomColor),
+                    startY = top,
+                    endY = top + barHeight,
+                ),
+                topLeft = Offset(x, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
             )
         }
     }
@@ -231,42 +578,95 @@ private fun VoiceOrb(phase: VoicePhase) {
 
 @Composable
 private fun PermissionCard(onGrant: () -> Unit, onOpenSettings: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
+    GlassCard(
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Mic,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = stringResource(R.string.voice_mic_permission_title),
                 style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                text = stringResource(R.string.voice_mic_permission_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(onClick = onGrant) { Text(stringResource(R.string.voice_mic_permission_grant)) }
-            OutlinedButton(onClick = onOpenSettings) { Text(stringResource(R.string.voice_mic_permission_settings)) }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = stringResource(R.string.voice_mic_permission_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        NeonPrimaryButton(
+            onClick = onGrant,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(R.string.voice_mic_permission_grant))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        NeonSecondaryButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(R.string.voice_mic_permission_settings))
         }
     }
 }
 
 @Composable
-private fun InfoCard(label: String, body: String) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
+private fun InfoCard(
+    label: String,
+    body: String,
+    icon: ImageVector,
+    accent: Color = MaterialTheme.colorScheme.primary,
+) {
+    GlassCard(
+        shape = RoundedCornerShape(22.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(text = body, style = MaterialTheme.typography.bodyLarge)
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

@@ -206,124 +206,6 @@ fun MonitorScreen(
                 )
             }
 
-            if (state.laptopError != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x33F87171))
-                        .border(1.dp, Color(0x66F87171), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = state.laptopError,
-                        color = Color(0xFFFCA5A5),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-
-            // --- hardware summary band ----------------------------------
-            val bandText = bandParts(state)
-            GlassPanel(
-                radius = 12.dp,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-            ) {
-                Text(
-                    text = bandText,
-                    color = MonitorTextSoft,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 16.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            // --- five stat cards ----------------------------------------
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard(
-                    title = "CPU",
-                    value = fmtPercent(cpuPct),
-                    detail = fmtCpuDetail(laptop?.cpu, tempC),
-                    accent = MonitorCpu,
-                    modifier = Modifier.weight(1f),
-                )
-                StatCard(
-                    title = fmtRamTitle(laptop?.ram),
-                    value = fmtPercent(ramPct),
-                    detail = fmtRamDetail(laptop?.ram),
-                    accent = MonitorRam,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard(
-                    title = fmtStorageTitle(disk),
-                    value = fmtPercent(storagePct),
-                    detail = fmtStorageDetail(disk),
-                    accent = MonitorStorage,
-                    modifier = Modifier.weight(1f),
-                )
-                StatCard(
-                    title = "GPU — $gpuShort",
-                    value = fmtPercent(gpuPct),
-                    detail = "—",
-                    accent = MonitorGpu,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            StatCard(
-                title = if (adapter != null) "NETWORK — $adapter" else "NETWORK",
-                value = netTotal?.let { fmtMbps(it) } ?: "—",
-                detail = netDetail(laptop != null, down, up, adapter),
-                accent = MonitorNet,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // --- unified 60 s chart -------------------------------------
-            GlassPanel {
-                Text(
-                    text = "UNIFIED REAL-TIME SYSTEM PERFORMANCE (LAST 60 SECONDS)",
-                    color = MonitorTitle,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    lineHeight = 15.sp,
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(contentAlignment = Alignment.Center) {
-                    UnifiedChart(
-                        series = listOf(
-                            ChartSeries(state.gpuHistory, MonitorGpu),
-                            ChartSeries(state.ramHistory, MonitorRam),
-                            ChartSeries(state.storageHistory, MonitorStorage),
-                            ChartSeries(state.cpuHistory, MonitorCpu),
-                            ChartSeries(state.netHistory, MonitorNet),
-                        ),
-                    )
-                    if (!hasChartData) {
-                        Text(
-                            text = "Waiting for laptop telemetry…",
-                            color = MonitorAxis,
-                            fontSize = 10.sp,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LegendChip(MonitorCpu, legendCpu)
-                    LegendChip(MonitorRam, legendRam)
-                    LegendChip(MonitorStorage, legendSsd)
-                    LegendChip(MonitorGpu, legendGpu)
-                    LegendChip(MonitorNet, legendNet)
-                }
-            }
-
             // --- this phone (compact single row) ------------------------
             val phone = state.phone
             GlassPanel {
@@ -403,73 +285,211 @@ fun MonitorScreen(
                 }
             }
 
-            // --- events stream ------------------------------------------
-            GlassPanel {
-                Text(
-                    text = "EVENTS",
-                    color = MonitorTitle,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (state.eventsConnected) {
-                        "Events stream: live"
-                    } else {
-                        "Events stream: offline (polling)"
-                    },
-                    color = MonitorTextDim,
-                    fontSize = 10.sp,
-                )
-                if (state.events.isEmpty()) {
-                    Spacer(Modifier.height(4.dp))
+
+            if (state.laptop == null) {
+                GlassPanel {
                     Text(
-                        text = "No events yet.",
-                        color = MonitorTextDim,
-                        fontSize = 10.sp,
+                        text = "LAPTOP NOT CONNECTED",
+                        color = MonitorTitle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
                     )
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                    state.events.take(15).forEach { event ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = state.laptopError ?: "Connect your laptop to see live system stats.",
+                        color = MonitorTextDim,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            } else {
+                if (state.laptopError != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x33F87171))
+                            .border(1.dp, Color(0x66F87171), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
                         Text(
-                            text = event,
-                            color = MonitorTextSoft,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
+                            text = state.laptopError,
+                            color = Color(0xFFFCA5A5),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
-            }
 
-            // --- status footer ------------------------------------------
-            val footerText = buildString {
-                append("System Status: ")
-                append(systemStatus(cpuPct, ramPct, tempC))
-                append("  •  ")
-                append(host ?: "—")
-                append("  •  Power: ")
-                append(fmtPower(laptop?.battery))
-                append("  •  Uptime: ")
-                append(fmtUptime(laptop?.uptimeS))
-                append("  •  Poll Rate: ")
-                append(String.format(Locale.US, "%.1fs", POLL_SECONDS))
-            }
-            GlassPanel(
-                radius = 12.dp,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = footerText,
-                    color = MonitorTextDim,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 14.sp,
+                // --- hardware summary band ----------------------------------
+                val bandText = bandParts(state)
+                GlassPanel(
+                    radius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        text = bandText,
+                        color = MonitorTextSoft,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // --- five stat cards ----------------------------------------
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatCard(
+                        title = "CPU",
+                        value = fmtPercent(cpuPct),
+                        detail = fmtCpuDetail(laptop?.cpu, tempC),
+                        accent = MonitorCpu,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCard(
+                        title = fmtRamTitle(laptop?.ram),
+                        value = fmtPercent(ramPct),
+                        detail = fmtRamDetail(laptop?.ram),
+                        accent = MonitorRam,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatCard(
+                        title = fmtStorageTitle(disk),
+                        value = fmtPercent(storagePct),
+                        detail = fmtStorageDetail(disk),
+                        accent = MonitorStorage,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatCard(
+                        title = "GPU — $gpuShort",
+                        value = fmtPercent(gpuPct),
+                        detail = "—",
+                        accent = MonitorGpu,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                StatCard(
+                    title = if (adapter != null) "NETWORK — $adapter" else "NETWORK",
+                    value = netTotal?.let { fmtMbps(it) } ?: "—",
+                    detail = netDetail(true, down, up, adapter),
+                    accent = MonitorNet,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
-        }
+
+                // --- unified 60 s chart -------------------------------------
+                GlassPanel {
+                    Text(
+                        text = "UNIFIED REAL-TIME SYSTEM PERFORMANCE (LAST 60 SECONDS)",
+                        color = MonitorTitle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        lineHeight = 15.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        UnifiedChart(
+                            series = listOf(
+                                ChartSeries(state.gpuHistory, MonitorGpu),
+                                ChartSeries(state.ramHistory, MonitorRam),
+                                ChartSeries(state.storageHistory, MonitorStorage),
+                                ChartSeries(state.cpuHistory, MonitorCpu),
+                                ChartSeries(state.netHistory, MonitorNet),
+                            ),
+                        )
+                        if (!hasChartData) {
+                            Text(
+                                text = "Waiting for laptop telemetry…",
+                                color = MonitorAxis,
+                                fontSize = 10.sp,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LegendChip(MonitorCpu, legendCpu)
+                        LegendChip(MonitorRam, legendRam)
+                        LegendChip(MonitorStorage, legendSsd)
+                        LegendChip(MonitorGpu, legendGpu)
+                        LegendChip(MonitorNet, legendNet)
+                    }
+                }
+
+                // --- events stream ------------------------------------------
+                GlassPanel {
+                    Text(
+                        text = "EVENTS",
+                        color = MonitorTitle,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (state.eventsConnected) {
+                            "Events stream: live"
+                        } else {
+                            "Events stream: offline (polling)"
+                        },
+                        color = MonitorTextDim,
+                        fontSize = 10.sp,
+                    )
+                    if (state.events.isEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "No events yet.",
+                            color = MonitorTextDim,
+                            fontSize = 10.sp,
+                        )
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                        state.events.take(15).forEach { event ->
+                            Text(
+                                text = event,
+                                color = MonitorTextSoft,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // --- status footer ------------------------------------------
+                val footerText = buildString {
+                    append("System Status: ")
+                    append(systemStatus(cpuPct, ramPct, tempC))
+                    append("  •  ")
+                    append(host ?: "—")
+                    append("  •  Power: ")
+                    append(fmtPower(laptop?.battery))
+                    append("  •  Uptime: ")
+                    append(fmtUptime(laptop?.uptimeS))
+                    append("  •  Poll Rate: ")
+                    append(String.format(Locale.US, "%.1fs", POLL_SECONDS))
+                }
+                GlassPanel(
+                    radius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = footerText,
+                        color = MonitorTextDim,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 14.sp,
+                    )
+                }
+
+            }        }
     }
 }
 

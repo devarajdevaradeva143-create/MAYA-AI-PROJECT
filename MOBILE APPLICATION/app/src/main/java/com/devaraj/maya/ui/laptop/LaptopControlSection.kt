@@ -2,15 +2,13 @@ package com.devaraj.maya.ui.laptop
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -20,13 +18,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.devaraj.maya.R
+import com.devaraj.maya.ui.theme.GlassCard
+import com.devaraj.maya.ui.theme.GlassPanel
+import com.devaraj.maya.ui.theme.NeonAlertDialog
+import com.devaraj.maya.ui.theme.NeonPrimaryButton
+import com.devaraj.maya.ui.theme.NeonSecondaryButton
+import com.devaraj.maya.ui.theme.neonTextFieldColors
 
 @Composable
 fun LaptopControlSection(
@@ -53,7 +58,12 @@ fun LaptopControlSection(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(text = "Laptop control", style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = "Laptop control",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
 
         if (!enabled) {
             Text(
@@ -63,74 +73,178 @@ fun LaptopControlSection(
             )
         }
 
-        // App open
-        OutlinedTextField(
-            value = state.appName,
-            onValueChange = onAppNameChange,
-            label = { Text("App to open") },
-            singleLine = true,
-            enabled = enabled && !state.busy,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onOpenApp, enabled = enabled && !state.busy) { Text("Open app") }
-            Button(onClick = onNotify, enabled = enabled && !state.busy) { Text("Notify") }
-        }
+        GlassCard(
+            shape = RoundedCornerShape(22.dp),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // App open
+                OutlinedTextField(
+                    value = state.appName,
+                    onValueChange = onAppNameChange,
+                    label = { Text("App to open") },
+                    singleLine = true,
+                    enabled = enabled && !state.busy,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = neonTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeonPrimaryButton(
+                        onClick = onOpenApp,
+                        enabled = enabled && !state.busy,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    ) { Text("Open app") }
+                    NeonSecondaryButton(
+                        onClick = onNotify,
+                        enabled = enabled && !state.busy,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+                    ) { Text("Notify") }
+                }
 
-        // System actions
-        Text(text = "System", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onLock, enabled = enabled && !state.busy) { Text("Lock") }
-            Button(onClick = onSleep, enabled = enabled && !state.busy) { Text("Sleep") }
-            Button(onClick = onScreenshot, enabled = enabled && !state.busy) { Text("Screenshot") }
+                SectionLabel("System")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeonSecondaryButton(
+                        onClick = onLock,
+                        enabled = enabled && !state.busy,
+                        contentPadding = smallButtonPadding(),
+                    ) { Text("Lock", style = MaterialTheme.typography.labelLarge) }
+                    NeonSecondaryButton(
+                        onClick = onSleep,
+                        enabled = enabled && !state.busy,
+                        contentPadding = smallButtonPadding(),
+                    ) { Text("Sleep", style = MaterialTheme.typography.labelLarge) }
+                    NeonSecondaryButton(
+                        onClick = onScreenshot,
+                        enabled = enabled && !state.busy,
+                        contentPadding = smallButtonPadding(),
+                    ) { Text("Screenshot", style = MaterialTheme.typography.labelLarge) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeonSecondaryButton(
+                        onClick = onMute,
+                        enabled = enabled && !state.busy,
+                        contentPadding = smallButtonPadding(),
+                    ) { Text("Mute", style = MaterialTheme.typography.labelLarge) }
+                    NeonSecondaryButton(
+                        onClick = onUnmute,
+                        enabled = enabled && !state.busy,
+                        contentPadding = smallButtonPadding(),
+                    ) { Text("Unmute", style = MaterialTheme.typography.labelLarge) }
+                }
+                Text(
+                    text = "Volume: ${state.volumeLevel}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = state.volumeLevel.toFloat(),
+                    onValueChange = { onVolumeChange(it.toInt()) },
+                    valueRange = 0f..100f,
+                    enabled = enabled && !state.busy,
+                )
+                NeonPrimaryButton(
+                    onClick = onVolume,
+                    enabled = enabled && !state.busy,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                ) { Text("Set volume") }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onMute, enabled = enabled && !state.busy) { Text("Mute") }
-            Button(onClick = onUnmute, enabled = enabled && !state.busy) { Text("Unmute") }
-        }
-        Text(text = "Volume: ${state.volumeLevel}%", style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = state.volumeLevel.toFloat(),
-            onValueChange = { onVolumeChange(it.toInt()) },
-            valueRange = 0f..100f,
-            enabled = enabled && !state.busy,
-        )
-        Button(onClick = onVolume, enabled = enabled && !state.busy) { Text("Set volume") }
 
         // Media
-        Text(text = "Media", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onMediaPlay, enabled = enabled && !state.busy) { Text("Play") }
-            Button(onClick = onMediaPause, enabled = enabled && !state.busy) { Text("Pause") }
-            Button(onClick = onMediaPrev, enabled = enabled && !state.busy) { Text("Prev") }
-            Button(onClick = onMediaNext, enabled = enabled && !state.busy) { Text("Next") }
+        GlassCard(
+            shape = RoundedCornerShape(22.dp),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            SectionLabel("Media")
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NeonSecondaryButton(
+                    onClick = onMediaPlay,
+                    enabled = enabled && !state.busy,
+                    contentPadding = smallButtonPadding(),
+                ) { Text("Play", style = MaterialTheme.typography.labelLarge) }
+                NeonSecondaryButton(
+                    onClick = onMediaPause,
+                    enabled = enabled && !state.busy,
+                    contentPadding = smallButtonPadding(),
+                ) { Text("Pause", style = MaterialTheme.typography.labelLarge) }
+                NeonSecondaryButton(
+                    onClick = onMediaPrev,
+                    enabled = enabled && !state.busy,
+                    contentPadding = smallButtonPadding(),
+                ) { Text("Prev", style = MaterialTheme.typography.labelLarge) }
+                NeonSecondaryButton(
+                    onClick = onMediaNext,
+                    enabled = enabled && !state.busy,
+                    contentPadding = smallButtonPadding(),
+                ) { Text("Next", style = MaterialTheme.typography.labelLarge) }
+            }
         }
 
         // Clipboard
-        Text(text = "Clipboard", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = state.clipboardText,
-            onValueChange = onClipboardChange,
-            label = { Text("Text to send") },
-            minLines = 2,
-            enabled = enabled && !state.busy,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(onClick = onClipboardSet, enabled = enabled && !state.busy) { Text("Set clipboard") }
+        GlassCard(
+            shape = RoundedCornerShape(22.dp),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            SectionLabel("Clipboard")
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = state.clipboardText,
+                onValueChange = onClipboardChange,
+                label = { Text("Text to send") },
+                minLines = 2,
+                enabled = enabled && !state.busy,
+                shape = RoundedCornerShape(16.dp),
+                colors = neonTextFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            NeonPrimaryButton(
+                onClick = onClipboardSet,
+                enabled = enabled && !state.busy,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) { Text("Set clipboard") }
+        }
 
         state.error?.let {
-            Text(text = it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            GlassPanel(
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(12.dp),
+            ) {
+                Text(
+                    text = it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
 
         // Activity log
-        Text(text = "Activity log", style = MaterialTheme.typography.titleMedium)
-        if (state.log.isEmpty()) {
-            Text(text = "No commands yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            state.log.take(20).forEach { entry ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(text = "${entry.action} — ${entry.status}", style = MaterialTheme.typography.bodyMedium)
+        GlassCard(
+            shape = RoundedCornerShape(22.dp),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            SectionLabel("Activity log")
+            Spacer(modifier = Modifier.height(8.dp))
+            if (state.log.isEmpty()) {
+                Text(
+                    text = "No commands yet.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                state.log.take(20).forEach { entry ->
+                    GlassPanel(
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    ) {
+                        Text(
+                            text = "${entry.action} — ${entry.status}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                         Text(
                             text = entry.message,
                             style = MaterialTheme.typography.bodySmall,
@@ -138,7 +252,6 @@ fun LaptopControlSection(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
@@ -155,7 +268,7 @@ fun LaptopControlSection(
                 kotlinx.coroutines.delay(1000)
             }
         }
-        AlertDialog(
+        NeonAlertDialog(
             onDismissRequest = onCancel,
             title = { Text("Confirm action") },
             text = {
@@ -169,8 +282,27 @@ fun LaptopControlSection(
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = onConfirm, enabled = remaining > 0) { Text("Allow") } },
-            dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.laptop_cancel)) } },
+            confirmButton = {
+                TextButton(onClick = onConfirm, enabled = remaining > 0) {
+                    Text("Allow", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.laptop_cancel)) }
+            },
         )
     }
 }
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.4.sp,
+    )
+}
+
+private fun smallButtonPadding(): PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp)

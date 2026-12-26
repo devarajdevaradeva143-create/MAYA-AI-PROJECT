@@ -1,36 +1,41 @@
 package com.devaraj.maya.ui.chat
 
-import androidx.core.net.toUri
-
-import androidx.compose.foundation.layout.PaddingValues
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,12 +45,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,16 +61,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.devaraj.maya.R
 import com.devaraj.maya.domain.model.AiSource
 import com.devaraj.maya.domain.model.Message
 import com.devaraj.maya.domain.model.MessageRole
 import com.devaraj.maya.domain.model.MessageStatus
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import com.devaraj.maya.ui.connection.reasonText
+import com.devaraj.maya.ui.theme.GlassCard
+import com.devaraj.maya.ui.theme.glassBorderBrush
+import com.devaraj.maya.ui.theme.isNeonDark
+import com.devaraj.maya.ui.theme.neonTextFieldColors
 
 @Composable
 fun ChatScreen(
@@ -71,16 +82,45 @@ fun ChatScreen(
     onStop: () -> Unit,
     onRetry: () -> Unit,
     onNewChat: () -> Unit,
-    onDeleteChat: () -> Unit,
     onPersonaChange: (String) -> Unit,
     onDismissError: () -> Unit,
     onSendToWhatsApp: (String) -> String = { "" },
+    onOpenChat: (String) -> Unit = {},
+    onDeleteChatById: (String) -> Unit = {},
+    menuRequest: Int = 0,
+    onMenuConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var showMenu by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
+
+    LaunchedEffect(menuRequest) {
+        if (menuRequest > 0) {
+            showMenu = true
+            onMenuConsumed()
+        }
+    }
+
+    if (showMenu) {
+        ChatMenuScreen(
+            state = state,
+            onBack = { showMenu = false },
+            onSelectPersona = onPersonaChange,
+            onNewChat = {
+                onNewChat()
+                showMenu = false
+            },
+            onOpenChat = { id ->
+                onOpenChat(id)
+                showMenu = false
+            },
+            onDeleteChat = onDeleteChatById,
+            modifier = modifier,
+        )
+        return
+    }
 
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.content?.length) {
         if (state.messages.isNotEmpty()) {
@@ -93,43 +133,28 @@ fun ChatScreen(
             .fillMaxSize()
             .imePadding(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        ) {
-            FilterChip(
-                selected = state.persona == ChatUiState.PERSONA_MAYA,
-                onClick = { onPersonaChange(ChatUiState.PERSONA_MAYA) },
-                label = { Text(text = stringResource(R.string.chat_persona_maya)) },
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            FilterChip(
-                selected = state.persona == ChatUiState.PERSONA_TEACHER,
-                onClick = { onPersonaChange(ChatUiState.PERSONA_TEACHER) },
-                label = { Text(text = stringResource(R.string.chat_persona_teacher)) },
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onNewChat) {
-                Text(text = stringResource(R.string.chat_new))
-            }
-            IconButton(onClick = { confirmDelete = true }) {
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = stringResource(R.string.chat_delete),
-                )
-            }
-        }
-
-        if (!state.connected) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.small,
+        if (!state.connected && !state.cloudReady) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        RoundedCornerShape(16.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(
                         if (state.phoneModelReady) {
@@ -140,7 +165,7 @@ fun ChatScreen(
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -157,48 +182,9 @@ fun ChatScreen(
         ) {
             if (state.messages.isEmpty()) {
                 item {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 40.dp, horizontal = 24.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.chat_greeting),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(R.string.chat_prompt_hint),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
-                        )
-                        AssistChip(
-                            onClick = {
-                                input = context.getString(R.string.chat_prompt_explain)
-                            },
-                            label = {
-                                Text(text = stringResource(R.string.chat_prompt_explain))
-                            },
-                        )
-                        AssistChip(
-                            onClick = {
-                                input = context.getString(R.string.chat_prompt_message)
-                            },
-                            label = {
-                                Text(text = stringResource(R.string.chat_prompt_message))
-                            },
-                        )
-                        AssistChip(
-                            onClick = {
-                                input = context.getString(R.string.chat_prompt_translate)
-                            },
-                            label = {
-                                Text(text = stringResource(R.string.chat_prompt_translate))
-                            },
-                        )
-                    }
+                    EmptyChatHero(
+                        onPrompt = { input = it },
+                    )
                 }
             }
             items(state.messages, key = { it.id }) { message ->
@@ -238,30 +224,134 @@ fun ChatScreen(
             onStop = onStop,
         )
     }
+}
 
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(text = stringResource(R.string.chat_delete_title)) },
-            text = { Text(text = stringResource(R.string.chat_delete_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDelete = false
-                        onDeleteChat()
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.chat_delete_confirm),
-                        color = MaterialTheme.colorScheme.error,
+@Composable
+private fun EmptyChatHero(onPrompt: (String) -> Unit) {
+    val context = LocalContext.current
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 24.dp, horizontal = 6.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(92.dp)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(primary.copy(alpha = 0.40f), androidx.compose.ui.graphics.Color.Transparent),
+                        ),
+                        radius = size.minDimension / 2f,
                     )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) {
-                    Text(text = stringResource(R.string.laptop_cancel))
-                }
-            },
+                },
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(64.dp)
+                    .shadow(14.dp, CircleShape, spotColor = primary)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(primary, secondary))),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.size(14.dp))
+        Text(
+            text = stringResource(R.string.chat_greeting),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(
+            text = stringResource(R.string.chat_prompt_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.size(16.dp))
+        GlassCard(
+            shape = RoundedCornerShape(24.dp),
+            contentPadding = PaddingValues(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Lightbulb,
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Try Saying",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Spacer(modifier = Modifier.size(10.dp))
+            PromptItem(
+                text = stringResource(R.string.chat_prompt_explain),
+                onClick = { onPrompt(context.getString(R.string.chat_prompt_explain)) },
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            PromptItem(
+                text = stringResource(R.string.chat_prompt_message),
+                onClick = { onPrompt(context.getString(R.string.chat_prompt_message)) },
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            PromptItem(
+                text = stringResource(R.string.chat_prompt_translate),
+                onClick = { onPrompt(context.getString(R.string.chat_prompt_translate)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PromptItem(text: String, onClick: () -> Unit) {
+    val dark = isNeonDark()
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = if (dark) 0.35f else 0.70f),
+                shape = shape,
+            )
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.22f else 0.18f),
+                shape = shape,
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Mic,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -274,41 +364,68 @@ private fun MessageBubble(
 ) {
     val isUser = message.role == MessageRole.USER
     val isAssistant = message.role == MessageRole.MAYA || message.role == MessageRole.ASSISTANT
+    val dark = isNeonDark()
+    val shape = RoundedCornerShape(
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomStart = if (isUser) 20.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 20.dp,
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
-        Surface(
-            color = if (isUser) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isUser) 18.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 18.dp,
-            ),
-            modifier = Modifier.fillMaxWidth(0.85f),
-        ) {
-            val baseText = buildString {
-                append(message.content)
-                if (message.status == MessageStatus.STREAMING) append("▌")
+        val baseText = buildString {
+            append(message.content)
+            if (message.status == MessageStatus.STREAMING) append("▌")
+        }
+        val rendered = parseSimpleMarkdown(baseText.ifBlank { "…" })
+        if (isUser) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.85f)
+                    .clip(shape)
+                    .background(
+                        brush = Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.secondary,
+                            ),
+                        ),
+                        shape = shape,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = rendered,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
             }
-            val rendered = parseSimpleMarkdown(baseText.ifBlank { "…" })
-            Text(
-                text = rendered,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (isUser) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.85f)
+                    .clip(shape)
+                    .background(
+                        color = if (dark) {
+                            androidx.compose.ui.graphics.Color(0xCC122A4D)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        shape = shape,
+                    )
+                    .border(1.dp, glassBorderBrush(dark), shape)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = rendered,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -354,38 +471,48 @@ private fun ErrorBar(
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        shape = MaterialTheme.shapes.small,
+    val shape = RoundedCornerShape(16.dp)
+    val error = MaterialTheme.colorScheme.error
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(error.copy(alpha = 0.14f), shape)
+            .border(1.dp, error.copy(alpha = 0.45f), shape)
+            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+        Icon(
+            imageVector = Icons.Outlined.ErrorOutline,
+            contentDescription = null,
+            tint = error,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            if (!detail.isNullOrBlank() && detail != message) {
                 Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                if (!detail.isNullOrBlank() && detail != message) {
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
-            }
-            TextButton(onClick = onRetry) {
-                Text(text = stringResource(R.string.chat_retry))
-            }
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
                 )
             }
+        }
+        TextButton(onClick = onRetry) {
+            Text(text = stringResource(R.string.chat_retry))
+        }
+        IconButton(onClick = onDismiss) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+            )
         }
     }
 }
@@ -398,6 +525,8 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
     Row(
         verticalAlignment = Alignment.Bottom,
         modifier = Modifier
@@ -417,6 +546,8 @@ private fun Composer(
             placeholder = { Text(text = stringResource(R.string.chat_composer_hint)) },
             modifier = Modifier.weight(1f),
             maxLines = 4,
+            shape = RoundedCornerShape(22.dp),
+            colors = neonTextFieldColors(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(
                 onSend = {
@@ -425,10 +556,17 @@ private fun Composer(
             ),
         )
 
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(6.dp))
 
         if (streaming) {
-            IconButton(onClick = onStop) {
+            IconButton(
+                onClick = onStop,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.18f), CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f), CircleShape),
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Stop,
                     contentDescription = stringResource(R.string.chat_stop),
@@ -436,15 +574,32 @@ private fun Composer(
                 )
             }
         } else {
+            val canSend = input.isNotBlank()
             IconButton(
                 onClick = onSend,
-                enabled = input.isNotBlank(),
+                enabled = canSend,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        brush = if (canSend) {
+                            Brush.linearGradient(listOf(primary, secondary))
+                        } else {
+                            SolidColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                        },
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (canSend) primary.copy(alpha = 0.6f) else primary.copy(alpha = 0.22f),
+                        shape = CircleShape,
+                    ),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = stringResource(R.string.chat_send),
-                    tint = if (input.isNotBlank()) {
-                        MaterialTheme.colorScheme.primary
+                    tint = if (canSend) {
+                        MaterialTheme.colorScheme.onPrimary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -453,7 +608,6 @@ private fun Composer(
         }
     }
 }
-
 
 // ---- simple markdown (bold / italic / inline code) ----
 private val MD_REGEX = Regex("""\*\*(.+?)\*\*|\*(.+?)\*|`([^`]+)`""")

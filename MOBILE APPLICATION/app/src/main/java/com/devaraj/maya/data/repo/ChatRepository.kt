@@ -153,6 +153,10 @@ class ChatRepository(
         db.conversationDao().delete(id)
     }
 
+    suspend fun updatePersona(id: String, persona: String) {
+        db.conversationDao().updatePersona(id, persona)
+    }
+
     companion object {
         const val NEW_CHAT_TITLE = "New chat"
         const val TITLE_MAX_CHARS = 40
