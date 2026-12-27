@@ -8,8 +8,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,19 +42,24 @@ import androidx.compose.material.icons.automirrored.outlined.ScreenShare
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Visibility
@@ -82,6 +91,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -549,15 +559,33 @@ private fun SettingsDetailScaffold(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 16.dp, top = 10.dp),
+                .padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
+            Spacer(Modifier.width(12.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
@@ -589,14 +617,30 @@ private fun AppearanceSection(
         subtitle = "Pick a theme or follow your phone's system setting.",
         accent = accent,
     ) {
-        SegmentedControl(
+        OptionPicker(
             options = listOf(
-                ThemeMode.SYSTEM to stringResource(R.string.theme_system),
-                ThemeMode.LIGHT to stringResource(R.string.theme_light),
-                ThemeMode.DARK to stringResource(R.string.theme_dark),
+                ChoiceOption(
+                    value = ThemeMode.SYSTEM,
+                    label = stringResource(R.string.theme_system),
+                    description = "Follow your phone's light or dark setting",
+                    icon = Icons.Outlined.BrightnessAuto,
+                ),
+                ChoiceOption(
+                    value = ThemeMode.LIGHT,
+                    label = stringResource(R.string.theme_light),
+                    description = "Bright surfaces with dark text",
+                    icon = Icons.Outlined.LightMode,
+                ),
+                ChoiceOption(
+                    value = ThemeMode.DARK,
+                    label = stringResource(R.string.theme_dark),
+                    description = "Dim surfaces, easy on the eyes at night",
+                    icon = Icons.Outlined.DarkMode,
+                ),
             ),
             selected = themeMode,
             onSelect = onThemeChange,
+            accent = accent,
         )
     }
 }
@@ -619,14 +663,30 @@ private fun ConnectionSection(
         subtitle = "Choose how this phone reaches the laptop.",
         accent = accent,
     ) {
-        SegmentedControl(
+        OptionPicker(
             options = listOf(
-                "wifi" to "Wi-Fi",
-                "usb" to "USB",
-                "bt" to "Bluetooth",
+                ChoiceOption(
+                    value = "wifi",
+                    label = "Wi-Fi",
+                    description = "Both devices on the same home network",
+                    icon = Icons.Outlined.Wifi,
+                ),
+                ChoiceOption(
+                    value = "usb",
+                    label = "USB",
+                    description = "Stable wired connection over USB cable",
+                    icon = Icons.Outlined.Usb,
+                ),
+                ChoiceOption(
+                    value = "bt",
+                    label = "Bluetooth",
+                    description = "Pair over Bluetooth PAN tethering",
+                    icon = Icons.Outlined.Bluetooth,
+                ),
             ),
             selected = connectionMode,
             onSelect = onConnectionModeChange,
+            accent = accent,
         )
         Spacer(Modifier.height(10.dp))
         InfoNote(
@@ -662,22 +722,33 @@ private fun OperatingModeSection(
     SettingsCard(
         icon = Icons.Outlined.AutoAwesome,
         title = "Operating mode",
-        subtitle = "AI = MAYA works alone. REMOTE = you control the laptop. HYBRID = both, you always win.",
+        subtitle = "Choose how Maya works with you and your laptop.",
         accent = accent,
     ) {
-        SegmentedControl(
-            options = OperatingMode.values().map { it to it.name },
+        OptionPicker(
+            options = listOf(
+                ChoiceOption(
+                    value = OperatingMode.AI,
+                    label = "AI",
+                    description = "Maya plans and completes tasks on her own",
+                    icon = Icons.Outlined.AutoAwesome,
+                ),
+                ChoiceOption(
+                    value = OperatingMode.REMOTE,
+                    label = "REMOTE",
+                    description = "You control the laptop directly from this phone",
+                    icon = Icons.Outlined.Computer,
+                ),
+                ChoiceOption(
+                    value = OperatingMode.HYBRID,
+                    label = "HYBRID",
+                    description = "You and Maya work together — your input always wins",
+                    icon = Icons.Outlined.People,
+                ),
+            ),
             selected = operatingMode,
             onSelect = onOperatingModeChange,
-        )
-        Spacer(Modifier.height(10.dp))
-        InfoNote(
-            text = when (operatingMode) {
-                OperatingMode.AI -> "AI — Maya plans and completes tasks on her own."
-                OperatingMode.REMOTE -> "REMOTE — you control the laptop directly from your phone."
-                OperatingMode.HYBRID -> "HYBRID — you and Maya work together; your input always wins."
-            },
-            tint = accent,
+            accent = accent,
         )
     }
 }
@@ -894,14 +965,30 @@ private fun VoiceLanguageSection(
             "தமிழ் pins Tamil speech recognition.",
         accent = accent,
     ) {
-        SegmentedControl(
+        OptionPicker(
             options = listOf(
-                "auto" to stringResource(R.string.voice_language_auto),
-                "en" to stringResource(R.string.voice_language_english),
-                "ta" to stringResource(R.string.voice_language_tamil),
+                ChoiceOption(
+                    value = "auto",
+                    label = stringResource(R.string.voice_language_auto),
+                    description = "Detects Tamil, English and Thanglish automatically",
+                    icon = Icons.Outlined.AutoAwesome,
+                ),
+                ChoiceOption(
+                    value = "en",
+                    label = stringResource(R.string.voice_language_english),
+                    description = "English speech recognition",
+                    icon = Icons.Outlined.Translate,
+                ),
+                ChoiceOption(
+                    value = "ta",
+                    label = stringResource(R.string.voice_language_tamil),
+                    description = "Tamil speech recognition",
+                    icon = Icons.Outlined.Language,
+                ),
             ),
             selected = sttLanguage,
             onSelect = onSttLanguageChange,
+            accent = accent,
         )
     }
 }
@@ -1434,58 +1521,158 @@ private fun InsetDivider() {
     )
 }
 
+private data class ChoiceOption<T>(
+    val value: T,
+    val label: String,
+    val description: String,
+    val icon: ImageVector,
+)
+
+/**
+ * Polished single-choice list: illustrated option cards with an animated
+ * radio indicator, tinted glass background and colored border for the
+ * selected value.
+ */
 @Composable
-private fun <T> SegmentedControl(
-    options: List<Pair<T, String>>,
+private fun <T> OptionPicker(
+    options: List<ChoiceOption<T>>,
     selected: T,
     onSelect: (T) -> Unit,
+    accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
-            .padding(4.dp)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        options.forEach { (value, label) ->
-            val isSelected = value == selected
-            val background by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                label = "segmentBackground",
+        options.forEach { option ->
+            ChoiceRow(
+                option = option,
+                selected = option.value == selected,
+                accent = accent,
+                onClick = { onSelect(option.value) },
             )
-            val foreground by animateColorAsState(
-                targetValue = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                label = "segmentForeground",
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoiceRow(
+    option: ChoiceOption<T>,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val neutralFill = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val startColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.22f) else neutralFill,
+        animationSpec = tween(180),
+        label = "choiceStart",
+    )
+    val endColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.06f) else neutralFill,
+        animationSpec = tween(180),
+        label = "choiceEnd",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) {
+            accent.copy(alpha = 0.85f)
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+        },
+        animationSpec = tween(180),
+        label = "choiceBorder",
+    )
+    val tileColor by animateColorAsState(
+        targetValue = if (selected) accent else accent.copy(alpha = 0.13f),
+        animationSpec = tween(180),
+        label = "choiceTile",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.surface else accent,
+        animationSpec = tween(180),
+        label = "choiceIcon",
+    )
+    val radioRing by animateColorAsState(
+        targetValue = if (selected) {
+            accent
+        } else {
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(180),
+        label = "choiceRing",
+    )
+    val radioWidth by animateDpAsState(
+        targetValue = if (selected) 2.dp else 1.dp,
+        animationSpec = tween(180),
+        label = "choiceRingWidth",
+    )
+    val dotScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(180),
+        label = "choiceDot",
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(startColor, endColor)), shape)
+            .border(1.dp, borderColor, shape)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
             )
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(tileColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = option.icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = option.label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = option.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .border(radioWidth, radioRing, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(background)
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.Tab,
-                        onClick = { onSelect(value) },
-                    )
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = foreground,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                )
-            }
+                    .size(10.dp)
+                    .scale(dotScale)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
         }
     }
 }
