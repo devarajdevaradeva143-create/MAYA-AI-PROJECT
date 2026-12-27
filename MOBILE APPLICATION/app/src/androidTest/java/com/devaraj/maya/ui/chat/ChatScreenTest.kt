@@ -14,11 +14,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.devaraj.maya.R
 import com.devaraj.maya.data.remote.ConnectionState
 import com.devaraj.maya.data.remote.HealthDto
+import com.devaraj.maya.domain.model.AiSource
 import com.devaraj.maya.domain.model.Device
+import com.devaraj.maya.domain.model.Message
+import com.devaraj.maya.domain.model.MessageRole
+import com.devaraj.maya.domain.model.MessageStatus
 import com.devaraj.maya.ui.theme.MayaTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,8 +33,6 @@ class ChatScreenTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val send = context.getString(R.string.chat_send)
-    private val cancel = context.getString(R.string.laptop_cancel)
-    private val deleteChat = context.getString(R.string.chat_delete)
 
     private val connected = ConnectionState.Connected(
         device = Device("dev-1", "Laptop", "10.0.0.5", 8420, lastSeen = 0),
@@ -47,17 +47,18 @@ class ChatScreenTest {
 
     private fun setChat(
         onSend: (String) -> Unit = {},
-        onDeleteChat: () -> Unit = {},
+        onEditMessage: (String, String) -> Unit = { _, _ -> },
+        messages: List<Message> = emptyList(),
     ) {
         compose.setContent {
             MayaTheme(darkTheme = false) {
                 ChatScreen(
-                    state = ChatUiState(connection = connected),
+                    state = ChatUiState(connection = connected, messages = messages),
                     onSend = onSend,
+                    onEditMessage = onEditMessage,
                     onStop = {},
                     onRetry = {},
                     onNewChat = {},
-                    onDeleteChat = onDeleteChat,
                     onPersonaChange = {},
                     onDismissError = {},
                 )
@@ -86,26 +87,25 @@ class ChatScreenTest {
     }
 
     @Test
-    fun deleteDialogCancelKeepsChat() {
-        var deleted = false
-        setChat(onDeleteChat = { deleted = true })
+    fun tappingUserMessageShowsActionsAndEditUpdatesIt() {
+        var edited: Pair<String, String>? = null
+        val message = Message(
+            id = "m1",
+            conversationId = "c1",
+            role = MessageRole.USER,
+            content = "hello maya",
+            status = MessageStatus.SENT,
+            source = AiSource.NONE,
+            createdAt = 1L,
+        )
+        setChat(messages = listOf(message), onEditMessage = { id, text -> edited = id to text })
 
-        compose.onNodeWithContentDescription(deleteChat).performClick()
-        compose.onNodeWithText(context.getString(R.string.chat_delete_title)).assertExists()
-        compose.onNodeWithText(cancel).performClick()
+        compose.onNodeWithText("hello maya").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_copy)).assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_edit)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_update)).assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_update)).performClick()
 
-        compose.runOnIdle { assertFalse(deleted) }
-        compose.onNodeWithText(context.getString(R.string.chat_delete_title)).assertDoesNotExist()
-    }
-
-    @Test
-    fun deleteDialogConfirmDeletesChat() {
-        var deleted = false
-        setChat(onDeleteChat = { deleted = true })
-
-        compose.onNodeWithContentDescription(deleteChat).performClick()
-        compose.onNodeWithText(context.getString(R.string.chat_delete_confirm)).performClick()
-
-        compose.runOnIdle { assertTrue(deleted) }
+        compose.runOnIdle { assertEquals("m1" to "hello maya", edited) }
     }
 }

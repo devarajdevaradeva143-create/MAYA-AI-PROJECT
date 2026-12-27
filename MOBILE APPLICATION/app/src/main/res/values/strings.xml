@@ -95,6 +95,14 @@
     <string name="chat_source_cloud">Maya</string>
     <string name="chat_empty">No messages yet.</string>
     <string name="chat_you">You</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_copied">Message copied</string>
+    <string name="chat_edit">Edit</string>
+    <string name="chat_editing">Editing message</string>
+    <string name="chat_edit_cancel">Cancel edit</string>
+    <string name="chat_update">Update message</string>
+    <string name="chat_message_actions">Message options</string>
+    <string name="chat_send_whatsapp">Send to WhatsApp</string>
 
     <!-- Onboarding -->
     <string name="onboarding_title_1">Maya AI</string>
@@ -141,6 +149,24 @@
     <string name="voice_error_tamil_unavailable">Tamil speech is not available yet. In Google app settings, download Tamil voice input, or switch the voice language to English.</string>
     <string name="voice_error_tts_unavailable">Voice output is not available on this device.</string>
     <string name="voice_error_generic">Something went wrong. Try again.</string>
+    <string name="voice_quick_voice">Voice</string>
+    <string name="voice_quick_language">Language</string>
+    <string name="voice_quick_volume">Volume</string>
+    <string name="voice_quick_mode">Mode</string>
+    <string name="voice_engine_system">System voice</string>
+    <string name="voice_engine_system_desc">Phone\'s built-in text to speech</string>
+    <string name="voice_engine_piper">Piper offline</string>
+    <string name="voice_engine_piper_desc">Tamil neural voice on this phone</string>
+    <string name="voice_engine_piper_missing">Not installed yet — falls back to System voice</string>
+    <string name="voice_language_auto_desc">Detects Tamil, English and Thanglish</string>
+    <string name="voice_language_english_desc">English speech recognition</string>
+    <string name="voice_language_tamil_desc">Tamil speech recognition</string>
+    <string name="voice_volume_title">Speech volume</string>
+    <string name="voice_volume_value">%1$d%%</string>
+    <string name="voice_mode_ai_desc">Maya plans and completes tasks on her own</string>
+    <string name="voice_mode_remote_desc">You control the laptop from your phone</string>
+    <string name="voice_mode_hybrid_desc">You and Maya work together; your input wins</string>
+    <string name="voice_done">Done</string>
 
     <!-- Phone control (Phase 6) -->
     <string name="phone_control_title">Phone control</string>

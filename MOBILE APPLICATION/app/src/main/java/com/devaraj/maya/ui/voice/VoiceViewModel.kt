@@ -25,6 +25,7 @@ import com.devaraj.maya.data.remote.ConnectionState
 import com.devaraj.maya.data.repo.ChatRepository
 import com.devaraj.maya.domain.model.AiSource
 import com.devaraj.maya.domain.model.MessageRole
+import com.devaraj.maya.domain.model.OperatingMode
 import com.devaraj.maya.service.WakeForegroundService
 import com.devaraj.maya.voice.GeminiVoicePlayer
 import com.devaraj.maya.voice.PiperTts
@@ -58,6 +59,12 @@ data class VoiceUiState(
     val recognizerAvailable: Boolean = true,
     /** "auto", "en" or "ta". */
     val sttLanguage: String = "auto",
+    /** "system" or "piper". */
+    val ttsEngine: String = "system",
+    /** Speech output volume, 0f..1f. */
+    val ttsVolume: Float = 1.0f,
+    val operatingMode: OperatingMode = OperatingMode.AI,
+    val piperAvailable: Boolean = false,
 )
 
 class VoiceViewModel(
@@ -84,6 +91,7 @@ class VoiceViewModel(
     private var pendingSpeak: String? = null
     private var currentTtsEngine: String = "system"
     private var currentTtsSpeed: Float = 1.0f
+    private var currentTtsVolume: Float = 1.0f
     private var currentGeminiKey: String = ""
     private var currentSttLanguage: String = "auto"
     private var resumeWakeMicAfterListening = false
@@ -95,15 +103,28 @@ class VoiceViewModel(
     }
 
     init {
-        _state.update { it.copy(recognizerAvailable = SpeechRecognizer.isRecognitionAvailable(app)) }
+        _state.update {
+            it.copy(
+                recognizerAvailable = SpeechRecognizer.isRecognitionAvailable(app),
+                piperAvailable = piperTts?.isLoaded == true,
+            )
+        }
         initTts()
         viewModelScope.launch {
             settingsStore.settings.collect { s ->
                 currentTtsEngine = s.ttsEngine
                 currentTtsSpeed = s.ttsSpeed
+                currentTtsVolume = s.ttsVolume
                 currentGeminiKey = s.geminiApiKey
                 currentSttLanguage = s.sttLanguage
-                _state.update { it.copy(sttLanguage = s.sttLanguage) }
+                _state.update {
+                    it.copy(
+                        sttLanguage = s.sttLanguage,
+                        ttsEngine = s.ttsEngine,
+                        ttsVolume = s.ttsVolume,
+                        operatingMode = s.operatingMode,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -219,6 +240,25 @@ class VoiceViewModel(
         currentSttLanguage = mode
         _state.update { it.copy(sttLanguage = mode) }
         viewModelScope.launch { settingsStore.setSttLanguage(mode) }
+    }
+
+    fun setTtsEngine(engine: String) {
+        if (engine != "system" && engine != "piper") return
+        currentTtsEngine = engine
+        _state.update { it.copy(ttsEngine = engine) }
+        viewModelScope.launch { settingsStore.setTtsEngine(engine) }
+    }
+
+    fun setTtsVolume(volume: Float) {
+        val level = volume.coerceIn(0f, 1f)
+        currentTtsVolume = level
+        _state.update { it.copy(ttsVolume = level) }
+        viewModelScope.launch { settingsStore.setTtsVolume(level) }
+    }
+
+    fun setOperatingMode(mode: OperatingMode) {
+        _state.update { it.copy(operatingMode = mode) }
+        viewModelScope.launch { settingsStore.setOperatingMode(mode) }
     }
 
     /**
@@ -543,6 +583,7 @@ class VoiceViewModel(
                 val wav = geminiTts!!.synthesize(text)
                 val started = geminiVoicePlayer!!.play(
                     wav = wav,
+                    volume = currentTtsVolume,
                     onDone = {
                         _state.update { s ->
                             if (s.phase == VoicePhase.Speaking) s.copy(phase = VoicePhase.Idle) else s
@@ -616,8 +657,16 @@ class VoiceViewModel(
             return
         }
         _state.update { it.copy(phase = VoicePhase.Speaking, errorResId = null) }
+        try {
+            engine.setSpeechRate(currentTtsSpeed.coerceIn(0.5f, 2.0f))
+        } catch (_: Exception) {
+            // Some engines reject speech-rate changes; keep the default rate.
+        }
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, currentTtsVolume.coerceIn(0f, 1f))
+        }
         val result = try {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "maya-voice-reply")
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "maya-voice-reply")
         } catch (_: Exception) {
             TextToSpeech.ERROR
         }

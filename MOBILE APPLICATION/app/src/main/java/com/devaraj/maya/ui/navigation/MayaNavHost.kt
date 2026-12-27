@@ -114,6 +114,7 @@ private fun ChatPage(
     ChatScreen(
         state = chatState,
         onSend = chatViewModel::send,
+        onEditMessage = chatViewModel::editUserMessage,
         onStop = chatViewModel::stopStreaming,
         onRetry = chatViewModel::retry,
         onNewChat = chatViewModel::newChat,
@@ -161,6 +162,10 @@ private fun VoicePage(
         state = voiceState,
         onStartListening = voiceViewModel::startListening,
         onStop = voiceViewModel::stop,
+        onSttLanguageChange = voiceViewModel::setSttLanguage,
+        onTtsEngineChange = voiceViewModel::setTtsEngine,
+        onTtsVolumeChange = voiceViewModel::setTtsVolume,
+        onOperatingModeChange = voiceViewModel::setOperatingMode,
     )
 }
 

@@ -32,6 +32,7 @@ class GeminiVoicePlayer(private val context: Context) {
      */
     fun play(
         wav: ByteArray,
+        volume: Float = 1f,
         onDone: () -> Unit = {},
         onError: (Throwable) -> Unit = {},
     ): Boolean {
@@ -50,6 +51,8 @@ class GeminiVoicePlayer(private val context: Context) {
                         .build()
                 )
                 setDataSource(file.absolutePath)
+                val level = volume.coerceIn(0f, 1f)
+                setVolume(level, level)
                 setOnCompletionListener {
                     releasePlayer()
                     onDone()

@@ -131,6 +131,28 @@ class ChatRepository(
         db.messageDao().delete(messageId)
     }
 
+    /** Updates the text of an existing user message in place. */
+    suspend fun updateUserMessageContent(messageId: String, content: String) {
+        db.messageDao().updateContent(messageId, content)
+    }
+
+    /**
+     * Removes every message that came after [messageId] in the conversation so
+     * an edited user message can be answered again from scratch.
+     * Returns the number of deleted messages.
+     */
+    suspend fun deleteMessagesAfter(conversationId: String, messageId: String): Int {
+        val all = db.messageDao().getByConversation(conversationId)
+        val index = all.indexOfFirst { it.id == messageId }
+        if (index < 0) return 0
+        val followUpIds = all.drop(index + 1).map { it.id }
+        if (followUpIds.isNotEmpty()) {
+            db.messageDao().deleteByIds(followUpIds)
+            db.conversationDao().touch(conversationId, now())
+        }
+        return followUpIds.size
+    }
+
     /**
      * Repairs a reply left in STREAMING when the process died mid-generation.
      * Called only when a conversation is opened, so no live generation exists.

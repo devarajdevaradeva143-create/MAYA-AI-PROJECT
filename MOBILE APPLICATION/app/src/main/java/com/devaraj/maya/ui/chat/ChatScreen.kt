@@ -1,6 +1,10 @@
 package com.devaraj.maya.ui.chat
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,15 +27,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +62,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -85,6 +97,7 @@ fun ChatScreen(
     onPersonaChange: (String) -> Unit,
     onDismissError: () -> Unit,
     onSendToWhatsApp: (String) -> String = { "" },
+    onEditMessage: (String, String) -> Unit = { _, _ -> },
     onOpenChat: (String) -> Unit = {},
     onDeleteChatById: (String) -> Unit = {},
     menuRequest: Int = 0,
@@ -93,6 +106,9 @@ fun ChatScreen(
 ) {
     var input by rememberSaveable { mutableStateOf("") }
     var showMenu by rememberSaveable { mutableStateOf(false) }
+    var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedMessageId by remember { mutableStateOf<String?>(null) }
+    var lastConversationId by remember { mutableStateOf(state.conversationId) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
@@ -100,6 +116,66 @@ fun ChatScreen(
         if (menuRequest > 0) {
             showMenu = true
             onMenuConsumed()
+        }
+    }
+
+    LaunchedEffect(state.conversationId) {
+        if (state.conversationId != lastConversationId) {
+            lastConversationId = state.conversationId
+            editingMessageId = null
+            selectedMessageId = null
+            input = ""
+        }
+    }
+
+    LaunchedEffect(state.streaming) {
+        if (state.streaming) {
+            editingMessageId = null
+            selectedMessageId = null
+        }
+    }
+
+    val copyMessage: (Message) -> Unit = { message ->
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Maya message", message.content))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(context, context.getString(R.string.chat_copied), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val startEdit: (Message) -> Unit = { message ->
+        if (!state.streaming && message.role == MessageRole.USER) {
+            editingMessageId = message.id
+            input = message.content
+            selectedMessageId = null
+        }
+    }
+
+    val openWhatsApp: (Message) -> Unit = { message ->
+        val url = onSendToWhatsApp(message.content)
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(context, "WhatsApp not available", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val submit: () -> Unit = {
+        val text = input
+        val editId = editingMessageId
+        if (editId != null) {
+            if (text.isNotBlank() && !state.streaming) {
+                onEditMessage(editId, text)
+                editingMessageId = null
+                input = ""
+            }
+        } else {
+            // Keep the draft when there is no AI source so the user does
+            // not lose what they typed.
+            if (state.canSend) input = ""
+            onSend(text)
         }
     }
 
@@ -188,7 +264,45 @@ fun ChatScreen(
                 }
             }
             items(state.messages, key = { it.id }) { message ->
-                MessageBubble(message = message, onRetry = onRetry, onSendToWhatsApp = onSendToWhatsApp)
+                val selected = selectedMessageId == message.id
+                val isAssistant = message.role == MessageRole.MAYA ||
+                    message.role == MessageRole.ASSISTANT
+                MessageBubble(
+                    message = message,
+                    selected = selected,
+                    onPress = {
+                        selectedMessageId = if (selected) null else message.id
+                    },
+                    onCopy = if (message.content.isNotBlank()) {
+                        {
+                            copyMessage(message)
+                            selectedMessageId = null
+                        }
+                    } else {
+                        null
+                    },
+                    onEdit = if (message.role == MessageRole.USER && !state.streaming) {
+                        { startEdit(message) }
+                    } else {
+                        null
+                    },
+                    onWhatsApp = if (isAssistant && message.content.isNotBlank()) {
+                        {
+                            selectedMessageId = null
+                            openWhatsApp(message)
+                        }
+                    } else {
+                        null
+                    },
+                    onRetry = if (message.status == MessageStatus.FAILED) {
+                        {
+                            selectedMessageId = null
+                            onRetry()
+                        }
+                    } else {
+                        null
+                    },
+                )
             }
         }
 
@@ -210,17 +324,49 @@ fun ChatScreen(
             )
         }
 
+        if (editingMessageId != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.chat_editing),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = {
+                        editingMessageId = null
+                        input = ""
+                    },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.chat_edit_cancel),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
         Composer(
             input = input,
             onInputChange = { input = it },
             streaming = state.streaming,
-            onSend = {
-                val text = input
-                // Keep the draft when there is no AI source so the user does
-                // not lose what they typed.
-                if (state.canSend) input = ""
-                onSend(text)
-            },
+            editing = editingMessageId != null,
+            onSend = submit,
             onStop = onStop,
         )
     }
@@ -359,11 +505,14 @@ private fun PromptItem(text: String, onClick: () -> Unit) {
 @Composable
 private fun MessageBubble(
     message: Message,
-    onRetry: () -> Unit,
-    onSendToWhatsApp: (String) -> String,
+    selected: Boolean,
+    onPress: () -> Unit,
+    onCopy: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+    onWhatsApp: (() -> Unit)?,
+    onRetry: (() -> Unit)?,
 ) {
     val isUser = message.role == MessageRole.USER
-    val isAssistant = message.role == MessageRole.MAYA || message.role == MessageRole.ASSISTANT
     val dark = isNeonDark()
     val shape = RoundedCornerShape(
         topStart = 20.dp,
@@ -396,13 +545,16 @@ private fun MessageBubble(
                         ),
                         shape = shape,
                     )
+                    .clickable(onClick = onPress)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Text(
-                    text = rendered,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
+                SelectionContainer {
+                    Text(
+                        text = rendered,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
             }
         } else {
             Box(
@@ -418,13 +570,16 @@ private fun MessageBubble(
                         shape = shape,
                     )
                     .border(1.dp, glassBorderBrush(dark), shape)
+                    .clickable(onClick = onPress)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Text(
-                    text = rendered,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                SelectionContainer {
+                    Text(
+                        text = rendered,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
 
@@ -440,27 +595,56 @@ private fun MessageBubble(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (isAssistant && message.content.isNotBlank()) {
-                val context = LocalContext.current
-                TextButton(onClick = {
-                    val url = onSendToWhatsApp(message.content)
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                    } catch (e: Exception) {
-                        Toast.makeText(context, "WhatsApp not available", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    Text(text = "Send to WhatsApp", style = MaterialTheme.typography.labelSmall)
+            if (selected) {
+                onCopy?.let {
+                    MessageActionIcon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = stringResource(R.string.chat_copy),
+                        onClick = it,
+                    )
                 }
-            }
-            if (message.status == MessageStatus.FAILED) {
-                TextButton(onClick = onRetry) {
-                    Text(text = stringResource(R.string.chat_retry))
+                onEdit?.let {
+                    MessageActionIcon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = stringResource(R.string.chat_edit),
+                        onClick = it,
+                    )
+                }
+                onWhatsApp?.let {
+                    MessageActionIcon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = stringResource(R.string.chat_send_whatsapp),
+                        onClick = it,
+                    )
+                }
+                onRetry?.let {
+                    MessageActionIcon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.chat_retry),
+                        onClick = it,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MessageActionIcon(
+    imageVector: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(34.dp),
+    ) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -522,6 +706,7 @@ private fun Composer(
     input: String,
     onInputChange: (String) -> Unit,
     streaming: Boolean,
+    editing: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -596,8 +781,10 @@ private fun Composer(
                     ),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = stringResource(R.string.chat_send),
+                    imageVector = if (editing) Icons.Filled.Check else Icons.AutoMirrored.Filled.Send,
+                    contentDescription = stringResource(
+                        if (editing) R.string.chat_update else R.string.chat_send,
+                    ),
                     tint = if (canSend) {
                         MaterialTheme.colorScheme.onPrimary
                     } else {

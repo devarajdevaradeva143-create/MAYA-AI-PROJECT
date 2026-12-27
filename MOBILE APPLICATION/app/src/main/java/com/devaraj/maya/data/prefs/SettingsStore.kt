@@ -50,6 +50,7 @@ data class MayaSettings(
     val geminiApiKey: String = "",
     val ttsEngine: String = "system",
     val ttsSpeed: Float = 1.0f,
+    val ttsVolume: Float = 1.0f,
     /** Speech input language: "auto", "en" or "ta". */
     val sttLanguage: String = "auto",
     /** Pinned P2P peer key, set after the first successful signed exchange. */
@@ -90,6 +91,7 @@ class SettingsStore(private val context: Context) {
         val GEMINI_API_KEY_LEGACY = stringPreferencesKey("gemini_api_key")
         val TTS_ENGINE = stringPreferencesKey("tts_engine")
         val TTS_SPEED = floatPreferencesKey("tts_speed")
+        val TTS_VOLUME = floatPreferencesKey("tts_volume")
         val STT_LANGUAGE = stringPreferencesKey("stt_language")
         val P2P_PEER_KEY = stringPreferencesKey("p2p_peer_public_key")
         val P2P_PEER_FP = stringPreferencesKey("p2p_peer_fingerprint")
@@ -115,6 +117,7 @@ class SettingsStore(private val context: Context) {
                 geminiApiKey = secretStore.decrypt(prefs[Keys.GEMINI_API_KEY_ENC] ?: ""),
                 ttsEngine = prefs[Keys.TTS_ENGINE] ?: "system",
                 ttsSpeed = prefs[Keys.TTS_SPEED] ?: 1.0f,
+                ttsVolume = prefs[Keys.TTS_VOLUME] ?: 1.0f,
                 sttLanguage = prefs[Keys.STT_LANGUAGE] ?: "auto",
                 p2pPeerPublicKey = prefs[Keys.P2P_PEER_KEY] ?: "",
                 p2pPeerFingerprint = prefs[Keys.P2P_PEER_FP] ?: "",
@@ -233,6 +236,12 @@ class SettingsStore(private val context: Context) {
     suspend fun setTtsSpeed(speed: Float) {
         context.mayaDataStore.edit { prefs ->
             prefs[Keys.TTS_SPEED] = speed
+        }
+    }
+
+    suspend fun setTtsVolume(volume: Float) {
+        context.mayaDataStore.edit { prefs ->
+            prefs[Keys.TTS_VOLUME] = volume.coerceIn(0f, 1f)
         }
     }
 

@@ -154,16 +154,50 @@ class ChatViewModel(
 
         viewModelScope.launch {
             chatRepository.addUserMessage(conversationId, trimmed)
-            when {
-                _state.value.connected -> beginStream(conversationId)
-                _state.value.phoneModelReady -> beginLocalReply(conversationId)
-                _state.value.cloudReady -> beginCloudReply(conversationId)
-                else -> _state.update {
+            startReply(conversationId)
+        }
+    }
+
+    /**
+     * Edits one of the user's own messages. Everything after it is removed and
+     * Maya answers the edited message again. Without an AI source the edit is
+     * still saved and an error explains how to enable replies.
+     */
+    fun editUserMessage(messageId: String, newText: String) {
+        val trimmed = newText.trim()
+        val conversationId = _state.value.conversationId ?: return
+        if (trimmed.isEmpty() || _state.value.streaming) return
+        val existing = _state.value.messages.firstOrNull { it.id == messageId }
+        if (existing == null || existing.role != MessageRole.USER) return
+
+        viewModelScope.launch {
+            chatRepository.updateUserMessageContent(messageId, trimmed)
+            if (!_state.value.canSend) {
+                _state.update {
                     it.copy(
                         errorReason = MayaErrorReason.NO_CONNECTION,
-                        errorMessage = "No AI source available (laptop offline, no phone model, no Gemini key)",
+                        errorMessage = "No AI source: connect to the laptop, download the " +
+                            "phone model, or add a Gemini API key in Settings.",
                     )
                 }
+                return@launch
+            }
+            chatRepository.deleteMessagesAfter(conversationId, messageId)
+            _state.update { it.copy(errorReason = null, errorMessage = null) }
+            startReply(conversationId)
+        }
+    }
+
+    private suspend fun startReply(conversationId: String) {
+        when {
+            _state.value.connected -> beginStream(conversationId)
+            _state.value.phoneModelReady -> beginLocalReply(conversationId)
+            _state.value.cloudReady -> beginCloudReply(conversationId)
+            else -> _state.update {
+                it.copy(
+                    errorReason = MayaErrorReason.NO_CONNECTION,
+                    errorMessage = "No AI source available (laptop offline, no phone model, no Gemini key)",
+                )
             }
         }
     }
