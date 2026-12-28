@@ -90,7 +90,7 @@
     <string name="chat_offline_phone_banner">Laptop offline. Using the phone model (tamil-lm-2b) — replies may be slower.</string>
     <string name="chat_persona_maya">Maya</string>
     <string name="chat_persona_teacher">Teacher</string>
-    <string name="chat_source_laptop">Laptop</string>
+    <string name="chat_source_laptop">Maya</string>
     <string name="chat_source_phone">Phone</string>
     <string name="chat_source_cloud">Maya</string>
     <string name="chat_empty">No messages yet.</string>
