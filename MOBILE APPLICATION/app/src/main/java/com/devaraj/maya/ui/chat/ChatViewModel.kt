@@ -384,10 +384,15 @@ class ChatViewModel(
 
         val result = withContext(Dispatchers.IO) {
             runCatching {
-                geminiRepository.chat(
+                // Stream the reply so the bubble fills in as tokens arrive
+                // instead of sitting on the typing indicator until the end.
+                geminiRepository.chatStream(
                     messages = messages,
                     systemPrompt = PersonaPrompts.forPersona(_state.value.persona),
                     maxTokens = 1024,
+                    onDelta = { delta ->
+                        if (!localStopRequested) streamBuffer.append(delta)
+                    },
                 )
             }
         }

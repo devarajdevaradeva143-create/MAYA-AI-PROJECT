@@ -117,10 +117,12 @@
 
     <!-- Voice -->
     <string name="voice_title">Voice</string>
+    <string name="voice_headline">Speak naturally</string>
     <string name="voice_language_auto">Auto</string>
     <string name="voice_language_english">English</string>
     <string name="voice_language_tamil">தமிழ்</string>
     <string name="voice_hint_idle">Tap the mic and speak to Maya.</string>
+    <string name="voice_hint_continuous">Hands-free — Maya keeps listening until you tap Stop.</string>
     <string name="voice_try_saying">Try Saying</string>
     <string name="voice_suggestion_alarm">“Set an alarm for 6 AM”</string>
     <string name="voice_suggestion_translate">“Translate this into Tamil”</string>
@@ -167,6 +169,16 @@
     <string name="voice_mode_remote_desc">You control the laptop from your phone</string>
     <string name="voice_mode_hybrid_desc">You and Maya work together; your input wins</string>
     <string name="voice_done">Done</string>
+    <string name="voice_sheet_voice_desc">Choose how Maya speaks</string>
+    <string name="voice_sheet_language_desc">Pick the language you speak to Maya</string>
+    <string name="voice_sheet_volume_desc">How loud Maya\'s voice is</string>
+    <string name="voice_sheet_mode_desc">How Maya works with your laptop</string>
+    <string name="voice_volume_readout">Current level</string>
+    <string name="voice_engine_short_system">System</string>
+    <string name="voice_engine_short_piper">Piper</string>
+    <string name="voice_mode_short_ai">AI</string>
+    <string name="voice_mode_short_remote">Remote</string>
+    <string name="voice_mode_short_hybrid">Hybrid</string>
 
     <!-- Phone control (Phase 6) -->
     <string name="phone_control_title">Phone control</string>

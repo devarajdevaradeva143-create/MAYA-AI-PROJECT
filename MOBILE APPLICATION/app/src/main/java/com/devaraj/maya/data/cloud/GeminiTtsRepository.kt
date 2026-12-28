@@ -2,7 +2,9 @@ package com.devaraj.maya.data.cloud
 
 import android.util.Base64
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
@@ -90,13 +92,22 @@ class GeminiTtsRepository(
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        client.newCall(request).execute().use { response ->
-            val raw = response.body?.string()
-                ?: throw RuntimeException("Empty response from Gemini TTS")
-            if (!response.isSuccessful) {
-                throw RuntimeException("Gemini TTS HTTP ${response.code}: ${raw.take(300)}")
+        val call = client.newCall(request)
+        // Abort the HTTP request when the caller is cancelled (Stop tapped).
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
+        try {
+            call.execute().use { response ->
+                val raw = response.body?.string()
+                    ?: throw RuntimeException("Empty response from Gemini TTS")
+                if (!response.isSuccessful) {
+                    throw RuntimeException("Gemini TTS HTTP ${response.code}: ${raw.take(300)}")
+                }
+                parseAudio(raw)
             }
-            parseAudio(raw)
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 

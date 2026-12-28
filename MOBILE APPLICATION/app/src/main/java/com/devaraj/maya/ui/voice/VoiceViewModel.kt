@@ -3,6 +3,7 @@ package com.devaraj.maya.ui.voice
 import android.app.Application
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -29,15 +30,24 @@ import com.devaraj.maya.domain.model.OperatingMode
 import com.devaraj.maya.service.WakeForegroundService
 import com.devaraj.maya.voice.GeminiVoicePlayer
 import com.devaraj.maya.voice.PiperTts
+import com.devaraj.maya.voice.SentenceBuffer
 import com.devaraj.maya.voice.SpeechText
 import java.util.Locale
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.text.isNotBlank
 
@@ -65,6 +75,8 @@ data class VoiceUiState(
     val ttsVolume: Float = 1.0f,
     val operatingMode: OperatingMode = OperatingMode.AI,
     val piperAvailable: Boolean = false,
+    /** True while a hands-free session is running (auto re-listens after each reply). */
+    val handsFree: Boolean = false,
 )
 
 class VoiceViewModel(
@@ -80,6 +92,8 @@ class VoiceViewModel(
     private val geminiVoicePlayer: GeminiVoicePlayer?,
 ) : ViewModel() {
 
+    private data class PendingSpeak(val text: String, val generation: Int)
+
     private val _state = MutableStateFlow(VoiceUiState())
     val state: StateFlow<VoiceUiState> = _state.asStateFlow()
 
@@ -88,14 +102,22 @@ class VoiceViewModel(
     private var ttsReady = false
     private var ttsInitFailed = false
     private var activeConversationId: String? = null
-    private var pendingSpeak: String? = null
+    private var pendingSpeak: PendingSpeak? = null
     private var currentTtsEngine: String = "system"
     private var currentTtsSpeed: Float = 1.0f
     private var currentTtsVolume: Float = 1.0f
     private var currentGeminiKey: String = ""
     private var currentSttLanguage: String = "auto"
-    private var resumeWakeMicAfterListening = false
+    private var wakeMicPaused = false
     private var listenGeneration = 0
+    private var turnGeneration = 0
+    private var listenStartedAt = 0L
+    private var turnStartedAt = 0L
+    private var conversationActive = false
+    private var autoListenJob: Job? = null
+    private var turnJob: Job? = null
+    private var systemUtteranceId: String? = null
+    private var utteranceCounter = 0
     private var rmsLogTick = 0
 
     private fun log(message: String) {
@@ -138,101 +160,122 @@ class VoiceViewModel(
             ttsReady = status == TextToSpeech.SUCCESS
             ttsInitFailed = !ttsReady
             if (!ttsReady) {
-                // Never leave the orb stuck on "Speaking..." when the engine
-                // could not start (disabled engine, missing voice data, ...).
+                // Never leave the orb stuck on "Speaking..." / listening when
+                // the engine could not start (disabled engine, missing data).
                 pendingSpeak = null
-                _state.update { s ->
-                    if (s.phase == VoicePhase.Speaking) {
-                        s.copy(
-                            phase = VoicePhase.Idle,
+                if (conversationActive) {
+                    stop()
+                    _state.update {
+                        it.copy(
+                            phase = VoicePhase.Error,
                             errorResId = com.devaraj.maya.R.string.voice_error_tts_unavailable,
                         )
-                    } else {
-                        s
                     }
                 }
             } else {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
-                        _state.update { s ->
-                            if (s.phase == VoicePhase.Speaking) s.copy(phase = VoicePhase.Idle) else s
-                        }
+                        handleSystemUtteranceEnded(utteranceId)
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        _state.update { s ->
-                            if (s.phase == VoicePhase.Speaking) s.copy(phase = VoicePhase.Idle) else s
-                        }
+                        handleSystemUtteranceEnded(utteranceId)
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {
-                        _state.update { s ->
-                            if (s.phase == VoicePhase.Speaking) s.copy(phase = VoicePhase.Idle) else s
-                        }
+                        handleSystemUtteranceEnded(utteranceId)
                     }
                 })
-                pendingSpeak?.let { speak(it); pendingSpeak = null }
+                val queued = pendingSpeak
+                pendingSpeak = null
+                if (queued != null && queued.generation == turnGeneration) {
+                    speakSystem(queued.text, queued.generation)
+                }
             }
         }
     }
 
+    /**
+     * Starts a hands-free conversation. Maya listens, answers, and then
+     * listens again automatically until the user taps Stop, leaves the
+     * voice page, or a turn fails.
+     */
     fun startListening() {
         if (_state.value.phase == VoicePhase.Listening) return
+        autoListenJob?.cancel()
+        autoListenJob = null
+        turnJob?.cancel()
+        turnJob = null
+        turnGeneration++
+        systemUtteranceId = null
+        pendingSpeak = null
         stopSpeakingInternal()
+        conversationActive = true
+        _state.update { it.copy(handsFree = true) }
+        beginListening()
+    }
+
+    private fun beginListening() {
+        if (!conversationActive) return
         if (!SpeechRecognizer.isRecognitionAvailable(app)) {
-            _state.update {
-                it.copy(
-                    phase = VoicePhase.Error,
-                    errorResId = com.devaraj.maya.R.string.voice_error_stt_unavailable,
-                    recognizerAvailable = false,
-                )
-            }
+            failTurn(turnGeneration, com.devaraj.maya.R.string.voice_error_stt_unavailable)
+            _state.update { it.copy(recognizerAvailable = false) }
             return
         }
         val intent = buildSttIntent()
 
-        // The background wake listener keeps the mic open. Pause it so the
-        // recognizer hears the user instead of silence.
-        val wakeWasRunning = WakeForegroundService.isRunning
-        if (wakeWasRunning) {
-            resumeWakeMicAfterListening = true
-            WakeForegroundService.pauseMic()
-        }
+        // The background wake listener keeps the mic open. Pause it for the
+        // whole conversation so the recognizer hears the user instead of
+        // silence; it is resumed by endConversation()/stop().
+        val pausedNow = pauseWakeMic()
 
         val generation = ++listenGeneration
-        log("start mode=$currentSttLanguage lang=${intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)} wake=$wakeWasRunning")
+        listenStartedAt = SystemClock.elapsedRealtime()
+        log("start mode=$currentSttLanguage lang=${intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)} wakePaused=$pausedNow")
         _state.update {
             it.copy(phase = VoicePhase.Listening, transcript = "", reply = "", errorResId = null)
         }
         viewModelScope.launch {
-            if (wakeWasRunning) delay(300) // let AudioRecord release the mic
+            if (pausedNow) delay(300) // let AudioRecord release the mic
             if (generation != listenGeneration) return@launch
             try {
                 speechRecognizer?.destroy()
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(app).apply {
-                    setRecognitionListener(listener)
+                    setRecognitionListener(createListener(generation))
                     startListening(intent)
                 }
             } catch (e: Exception) {
                 log("recognizer create failed: ${e.message}")
-                resumeWakeMic()
-                _state.update {
-                    it.copy(
-                        phase = VoicePhase.Error,
-                        errorResId = com.devaraj.maya.R.string.voice_error_stt_unavailable,
-                    )
-                }
+                failTurn(turnGeneration, com.devaraj.maya.R.string.voice_error_stt_unavailable)
             }
         }
     }
 
+    /** Pauses the wake listener's mic for a conversation. True only when it just paused. */
+    private fun pauseWakeMic(): Boolean {
+        if (wakeMicPaused) return false
+        if (!WakeForegroundService.isRunning) return false
+        wakeMicPaused = true
+        WakeForegroundService.pauseMic()
+        return true
+    }
+
     /** Give the mic back to the wake listener after the voice session. */
     private fun resumeWakeMic() {
-        if (!resumeWakeMicAfterListening) return
-        resumeWakeMicAfterListening = false
+        if (!wakeMicPaused) return
+        wakeMicPaused = false
         WakeForegroundService.resumeMic()
+    }
+
+    /** Ends a hands-free conversation, cancelling pending auto-listen. */
+    private fun endConversation() {
+        conversationActive = false
+        autoListenJob?.cancel()
+        autoListenJob = null
+        resumeWakeMic()
+        _state.update { if (it.handsFree) it.copy(handsFree = false) else it }
     }
 
     fun setSttLanguage(mode: String) {
@@ -304,20 +347,32 @@ class VoiceViewModel(
         return intent
     }
 
+    /** Ends the conversation immediately (Stop button, page left, app in background). */
     fun stop() {
         listenGeneration++
+        turnGeneration++
+        autoListenJob?.cancel()
+        autoListenJob = null
+        turnJob?.cancel()
+        turnJob = null
+        systemUtteranceId = null
+        pendingSpeak = null
         try { speechRecognizer?.stopListening() } catch (_: Exception) {}
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
-        resumeWakeMic()
         stopSpeakingInternal()
+        conversationActive = false
+        resumeWakeMic()
         _state.update { s ->
-            if (s.phase == VoicePhase.Speaking || s.phase == VoicePhase.Listening || s.phase == VoicePhase.Thinking) {
-                s.copy(phase = VoicePhase.Idle)
-            } else s
+            s.copy(
+                phase = VoicePhase.Idle,
+                errorResId = null,
+                handsFree = false,
+            )
         }
     }
 
     fun stopSpeaking() {
+        systemUtteranceId = null
         stopSpeakingInternal()
         _state.update { s -> if (s.phase == VoicePhase.Speaking) s.copy(phase = VoicePhase.Idle) else s }
     }
@@ -328,33 +383,51 @@ class VoiceViewModel(
         geminiVoicePlayer?.stop()
     }
 
-    private val listener = object : RecognitionListener {
+    /**
+     * One listener per recognizer instance. Callbacks from a recognizer that
+     * was already destroyed/restarted (stale generation) are ignored so they
+     * can never fail or corrupt the current turn.
+     */
+    private fun createListener(generation: Int): RecognitionListener = object : RecognitionListener {
+        private fun active(): Boolean = generation == listenGeneration && conversationActive
+
         override fun onReadyForSpeech(params: Bundle?) {
-            log("ready")
+            if (!active()) return
+            log("ready t=${SystemClock.elapsedRealtime() - listenStartedAt}ms")
             _state.update { it.copy(phase = VoicePhase.Listening, errorResId = null) }
         }
 
         override fun onBeginningOfSpeech() {
-            log("speech start")
+            if (!active()) return
+            log("speech start t=${SystemClock.elapsedRealtime() - listenStartedAt}ms")
         }
 
         override fun onRmsChanged(rmsdB: Float) {
+            if (!active()) return
             if (rmsLogTick++ % 25 == 0) log("rms=$rmsdB")
         }
 
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {
-            log("speech end")
+            if (!active()) return
+            log("speech end t=${SystemClock.elapsedRealtime() - listenStartedAt}ms")
             _state.update { it.copy(phase = VoicePhase.Transcribing) }
         }
 
         override fun onError(error: Int) {
-            log("error=$error")
+            if (!active()) return
+            log("error=$error t=${SystemClock.elapsedRealtime() - listenStartedAt}ms")
             listenGeneration++
-            resumeWakeMic()
+            // In hands-free mode silence is not an error: just listen again
+            // until the user speaks or taps Stop.
+            if (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            ) {
+                log("no speech detected, re-listening")
+                scheduleAutoListen(turnGeneration, SILENCE_RETRY_DELAY_MS)
+                return
+            }
             val res = when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH,
-                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> com.devaraj.maya.R.string.voice_error_no_match
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> com.devaraj.maya.R.string.voice_mic_permission_body
                 SpeechRecognizer.ERROR_AUDIO -> com.devaraj.maya.R.string.voice_error_audio
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> com.devaraj.maya.R.string.voice_error_mic_busy
@@ -368,10 +441,11 @@ class VoiceViewModel(
                 }
                 else -> com.devaraj.maya.R.string.voice_error_generic
             }
-            _state.update { it.copy(phase = VoicePhase.Error, errorResId = res) }
+            failTurn(turnGeneration, res)
         }
 
         override fun onLanguageDetection(results: Bundle) {
+            if (!active()) return
             val language = results.getString(SpeechRecognizer.DETECTED_LANGUAGE)
             val confidence = results.getInt(
                 SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL,
@@ -381,24 +455,24 @@ class VoiceViewModel(
         }
 
         override fun onResults(results: Bundle?) {
+            if (!active()) return
             listenGeneration++
-            resumeWakeMic()
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
                 ?.trim()
                 .orEmpty()
-            log("results=${text.take(100)}")
+            log("results=${text.take(100)} stt=${SystemClock.elapsedRealtime() - listenStartedAt}ms")
             if (text.isBlank()) {
-                _state.update {
-                    it.copy(phase = VoicePhase.Error, errorResId = com.devaraj.maya.R.string.voice_error_no_match)
-                }
+                log("blank result, re-listening")
+                scheduleAutoListen(turnGeneration, SILENCE_RETRY_DELAY_MS)
                 return
             }
             onTranscriptFinal(text)
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
+            if (!active()) return
             val text = partialResults
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull()
@@ -426,7 +500,10 @@ class VoiceViewModel(
     }
 
     private fun sendToMaya(text: String) {
-        viewModelScope.launch {
+        val gen = ++turnGeneration
+        turnJob?.cancel()
+        turnStartedAt = SystemClock.elapsedRealtime()
+        turnJob = viewModelScope.launch {
             try {
                 val conversationId = activeConversationId ?: chatRepository.ensureConversation().id.also {
                     activeConversationId = it
@@ -446,9 +523,9 @@ class VoiceViewModel(
                 val geminiReady = geminiRepository != null && currentGeminiKey.isNotBlank()
                 log("send connected=${connection is ConnectionState.Connected} model=$modelReady gemini=$geminiReady")
 
-                val reply = withContext(Dispatchers.IO) {
-                    when {
-                        connection is ConnectionState.Connected -> {
+                when {
+                    connection is ConnectionState.Connected -> {
+                        val replyText = withContext(Dispatchers.IO) {
                             val response = apiClient.api(connection.device.host, connection.device.port).chat(
                                 ChatRequest(
                                     conversationId = conversationId,
@@ -456,15 +533,19 @@ class VoiceViewModel(
                                     messages = history,
                                 ),
                             )
+                            val cleaned = response.reply.trim()
                             chatRepository.addMayaMessage(
                                 conversationId = conversationId,
-                                text = response.reply.trim(),
+                                text = cleaned,
                                 model = response.model,
                                 source = AiSource.LAPTOP,
                             )
-                            response.reply.trim() to AiSource.LAPTOP
+                            cleaned
                         }
-                        modelReady -> {
+                        deliverReply(gen, replyText, AiSource.LAPTOP)
+                    }
+                    modelReady -> {
+                        val replyText = withContext(Dispatchers.IO) {
                             val prompt = buildVoicePrompt(history)
                             val result = onDeviceModel!!.generate(prompt, 1024)
                             val reply = result.getOrDefault("").trim()
@@ -475,62 +556,263 @@ class VoiceViewModel(
                                     source = AiSource.PHONE,
                                 )
                             }
-                            reply to AiSource.PHONE
+                            reply
                         }
-                        geminiReady -> {
-                            val messages = history.mapNotNull { msg ->
-                                when (msg.role) {
-                                    "user" -> GeminiRepository.GeminiMessage("user", msg.content)
-                                    "assistant" -> if (msg.content.isNotBlank()) {
-                                        GeminiRepository.GeminiMessage("assistant", msg.content)
-                                    } else null
-                                    else -> null
-                                }
+                        deliverReply(gen, replyText, AiSource.PHONE)
+                    }
+                    geminiReady -> {
+                        val messages = history.mapNotNull { msg ->
+                            when (msg.role) {
+                                "user" -> GeminiRepository.GeminiMessage("user", msg.content)
+                                "assistant" -> if (msg.content.isNotBlank()) {
+                                    GeminiRepository.GeminiMessage("assistant", msg.content)
+                                } else null
+                                else -> null
                             }
-                            if (messages.isEmpty()) "" to AiSource.NONE else {
-                                val reply = geminiRepository!!.chat(
+                        }
+                        val usePiper = currentTtsEngine == "piper" && piperTts?.isLoaded == true
+                        if (messages.isEmpty()) {
+                            failTurn(gen, com.devaraj.maya.R.string.voice_error_generic)
+                        } else if (!usePiper && geminiTts != null && geminiVoicePlayer != null) {
+                            streamCloudReply(gen, conversationId, messages)
+                        } else {
+                            val reply = withContext(Dispatchers.IO) {
+                                geminiRepository!!.chat(
                                     messages = messages,
                                     systemPrompt = PersonaPrompts.forVoice(),
                                     maxTokens = 1024,
                                 )
+                            }
+                            withContext(Dispatchers.IO) {
                                 chatRepository.addMayaMessage(
                                     conversationId = conversationId,
                                     text = reply.text,
                                     model = reply.model,
                                     source = AiSource.CLOUD,
                                 )
-                                reply.text.trim() to AiSource.CLOUD
                             }
+                            deliverReply(gen, reply.text.trim(), AiSource.CLOUD)
                         }
-                        else -> "" to AiSource.NONE
                     }
+                    else -> failTurn(gen, com.devaraj.maya.R.string.voice_error_no_connection)
                 }
-
-                val (replyText, replySource) = reply
-                log("reply source=$replySource len=${replyText.length}")
-                if (replyText.isBlank()) {
-                    _state.update {
-                        it.copy(
-                            phase = VoicePhase.Error,
-                            errorResId = if (!geminiReady && connection !is ConnectionState.Connected && !modelReady) {
-                                com.devaraj.maya.R.string.voice_error_no_connection
-                            } else {
-                                com.devaraj.maya.R.string.voice_error_generic
-                            },
-                        )
-                    }
-                    return@launch
-                }
-                _state.update { it.copy(reply = replyText) }
-                speak(replyText, replySource)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 log("send failed: ${e.message}")
-                _state.update {
-                    it.copy(phase = VoicePhase.Error, errorResId = com.devaraj.maya.R.string.voice_error_generic)
-                }
+                failTurn(gen, com.devaraj.maya.R.string.voice_error_generic)
             }
         }
     }
+
+    private fun deliverReply(gen: Int, replyText: String, source: AiSource) {
+        if (gen != turnGeneration) return
+        val elapsed = SystemClock.elapsedRealtime() - turnStartedAt
+        log("reply source=$source len=${replyText.length} in ${elapsed}ms")
+        if (replyText.isBlank()) {
+            failTurn(gen, com.devaraj.maya.R.string.voice_error_generic)
+            return
+        }
+        _state.update { it.copy(reply = replyText) }
+        speak(replyText, source, gen)
+    }
+
+    /**
+     * Streams a Gemini reply and speaks it sentence by sentence.
+     *
+     * The first completed sentence goes to Gemini TTS while the rest of the
+     * reply is still generating, and the next clip is synthesised while the
+     * current one plays — so audio starts much sooner than waiting for the
+     * whole reply and then for a whole-reply TTS request.
+     */
+    private suspend fun streamCloudReply(
+        gen: Int,
+        conversationId: String,
+        messages: List<GeminiRepository.GeminiMessage>,
+    ) {
+        val ttsRepo = geminiTts ?: return
+        val player = geminiVoicePlayer ?: return
+        val sentences = Channel<String>(Channel.UNLIMITED)
+        val fullText = StringBuilder()
+        var spokenAny = false
+        var fallbackText: String? = null
+
+        coroutineScope {
+            val producer = launch(Dispatchers.IO) {
+                val buffer = SentenceBuffer()
+                try {
+                    val reply = geminiRepository!!.chatStream(
+                        messages = messages,
+                        systemPrompt = PersonaPrompts.forVoice(),
+                        maxTokens = 1024,
+                        onDelta = { delta ->
+                            synchronized(fullText) { fullText.append(delta) }
+                            for (sentence in buffer.append(delta)) {
+                                val clean = SpeechText.strip(sentence)
+                                if (clean.isNotBlank()) sentences.trySend(clean)
+                            }
+                            val partial = synchronized(fullText) { fullText.toString().trim() }
+                            _state.update { s ->
+                                if (s.phase == VoicePhase.Thinking) s.copy(reply = partial) else s
+                            }
+                        },
+                    )
+                    val tail = SpeechText.strip(buffer.flush())
+                    if (tail.isNotBlank()) sentences.trySend(tail)
+                    val finalText = synchronized(fullText) { fullText.toString().trim() }
+                    log(
+                        "cloud stream done model=${reply.model} len=${finalText.length} " +
+                            "in ${SystemClock.elapsedRealtime() - turnStartedAt}ms",
+                    )
+                    if (finalText.isNotBlank() && gen == turnGeneration) {
+                        chatRepository.addMayaMessage(
+                            conversationId = conversationId,
+                            text = finalText,
+                            model = reply.model,
+                            source = AiSource.CLOUD,
+                        )
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    log("cloud stream failed: ${t.message}")
+                    // Keep whatever was already generated so the user still
+                    // gets an answer when the connection drops mid-reply.
+                    val tail = SpeechText.strip(buffer.flush())
+                    if (tail.isNotBlank()) sentences.trySend(tail)
+                    val partial = synchronized(fullText) { fullText.toString().trim() }
+                    if (partial.isNotBlank() && gen == turnGeneration) {
+                        runCatching {
+                            chatRepository.addMayaMessage(
+                                conversationId = conversationId,
+                                text = partial,
+                                source = AiSource.CLOUD,
+                            )
+                        }
+                    }
+                } finally {
+                    sentences.close()
+                }
+            }
+
+            var current = sentences.receiveCatching().getOrNull()
+            var currentWav = current?.let { sentence ->
+                async(Dispatchers.IO) { runCatching { ttsRepo.synthesize(sentence) } }
+            }
+            try {
+                while (current != null) {
+                    if (gen != turnGeneration) break
+                    val wavResult = currentWav!!.await()
+                    val wav = wavResult.getOrNull()
+                    if (wav == null || wav.isEmpty()) {
+                        log("gemini tts failed: ${wavResult.exceptionOrNull()?.message}")
+                        fallbackText = collectRemaining(current, null, sentences)
+                        break
+                    }
+                    if (!spokenAny) {
+                        spokenAny = true
+                        log("first audio in ${SystemClock.elapsedRealtime() - turnStartedAt}ms")
+                        _state.update { s ->
+                            if (s.phase == VoicePhase.Thinking) {
+                                s.copy(phase = VoicePhase.Speaking, errorResId = null)
+                            } else {
+                                s
+                            }
+                        }
+                    }
+                    var next: String? = null
+                    var nextWav: Deferred<Result<ByteArray>>? = null
+                    // Play the current clip while the next sentence is received
+                    // and synthesised in parallel, so audio starts immediately
+                    // and never waits for the next sentence.
+                    val played = coroutineScope {
+                        val playback = async { playClip(player, wav) }
+                        val upcoming = sentences.receiveCatching().getOrNull()
+                        next = upcoming
+                        if (upcoming != null) {
+                            nextWav = async(Dispatchers.IO) {
+                                runCatching { ttsRepo.synthesize(upcoming) }
+                            }
+                        }
+                        val ok = playback.await()
+                        if (!ok) nextWav?.cancel()
+                        ok
+                    }
+                    if (!played) {
+                        fallbackText = collectRemaining(current, next, sentences)
+                        break
+                    }
+                    current = next
+                    currentWav = nextWav
+                }
+            } finally {
+                if (gen != turnGeneration) {
+                    producer.cancel()
+                    currentWav?.cancel()
+                }
+            }
+            // Wait for the stream to finish so the chat row is saved and any
+            // failure is known before deciding how the turn ends.
+            producer.join()
+        }
+
+        if (gen != turnGeneration) return
+        val fallback = fallbackText
+        if (fallback != null) {
+            val clean = SpeechText.strip(fallback)
+            log("gemini tts fallback to system voice len=${clean.length}")
+            if (clean.isNotBlank()) {
+                speakSystem(clean, gen)
+            } else {
+                onReplySpoken(gen)
+            }
+            return
+        }
+        if (!spokenAny) {
+            val reply = synchronized(fullText) { fullText.toString().trim() }
+            if (reply.isBlank()) {
+                failTurn(gen, com.devaraj.maya.R.string.voice_error_generic)
+            } else {
+                // Text existed but had nothing speakable (for example only emoji).
+                onReplySpoken(gen)
+            }
+            return
+        }
+        log("reply source=CLOUD spoken in ${SystemClock.elapsedRealtime() - turnStartedAt}ms")
+        onReplySpoken(gen)
+    }
+
+    /** Collects the current sentence plus every not-yet-spoken sentence. */
+    private suspend fun collectRemaining(
+        current: String?,
+        next: String?,
+        channel: Channel<String>,
+    ): String {
+        val parts = ArrayList<String>()
+        if (!current.isNullOrBlank()) parts.add(current)
+        if (!next.isNullOrBlank()) parts.add(next)
+        while (true) {
+            val item = channel.receiveCatching().getOrNull() ?: break
+            if (item.isNotBlank()) parts.add(item)
+        }
+        return parts.joinToString(" ")
+    }
+
+    private suspend fun playClip(player: GeminiVoicePlayer, wav: ByteArray): Boolean =
+        suspendCancellableCoroutine { cont ->
+            val started = player.play(
+                wav = wav,
+                volume = currentTtsVolume,
+                onDone = {
+                    if (cont.isActive) cont.resume(true)
+                },
+                onError = {
+                    if (cont.isActive) cont.resume(false)
+                },
+            )
+            if (!started && cont.isActive) cont.resume(false)
+            cont.invokeOnCancellation { player.stop() }
+        }
 
     private fun buildVoicePrompt(history: List<ChatMessageDto>): String {
         val sb = StringBuilder()
@@ -543,18 +825,12 @@ class VoiceViewModel(
         return sb.toString()
     }
 
-    private fun speak(text: String, source: AiSource = AiSource.NONE) {
+    private fun speak(text: String, source: AiSource, gen: Int) {
+        if (gen != turnGeneration) return
         val clean = SpeechText.strip(text)
         log("speak source=$source len=${clean.length}")
         if (clean.isBlank()) {
-            _state.update { it.copy(phase = VoicePhase.Idle) }
-            return
-        }
-
-        // Gemini voice is used ONLY for Gemini (cloud) replies.
-        // Laptop and on-device replies keep the system TTS.
-        if (source == AiSource.CLOUD && geminiTts != null && geminiVoicePlayer != null) {
-            speakGemini(clean)
+            onReplySpoken(gen)
             return
         }
 
@@ -564,40 +840,20 @@ class VoiceViewModel(
             _state.update { it.copy(phase = VoicePhase.Speaking, errorResId = null) }
             val ok = piperTts?.speak(clean, currentTtsSpeed) ?: false
             if (!ok) {
-                speakSystem(clean)
+                speakSystem(clean, gen)
+            } else {
+                // Piper is still a stub without a completion callback; assume
+                // a speaking duration so the hands-free loop keeps going.
+                val estimate = (clean.length * 70L).coerceIn(800L, 20000L)
+                viewModelScope.launch {
+                    delay(estimate)
+                    onReplySpoken(gen)
+                }
             }
             return
         }
 
-        speakSystem(clean)
-    }
-
-    /**
-     * Speak a Gemini reply with the Gemini TTS voice. Any failure (offline,
-     * rate limit, missing key) falls back to the on-device system voice.
-     */
-    private fun speakGemini(text: String) {
-        _state.update { it.copy(phase = VoicePhase.Speaking, errorResId = null) }
-        viewModelScope.launch {
-            try {
-                val wav = geminiTts!!.synthesize(text)
-                val started = geminiVoicePlayer!!.play(
-                    wav = wav,
-                    volume = currentTtsVolume,
-                    onDone = {
-                        _state.update { s ->
-                            if (s.phase == VoicePhase.Speaking) s.copy(phase = VoicePhase.Idle) else s
-                        }
-                    },
-                    onError = {
-                        viewModelScope.launch { speakSystem(text) }
-                    },
-                )
-                if (!started) speakSystem(text)
-            } catch (_: Exception) {
-                speakSystem(text)
-            }
-        }
+        speakSystem(clean, gen)
     }
 
     /**
@@ -629,31 +885,22 @@ class VoiceViewModel(
         return fallback != TextToSpeech.LANG_MISSING_DATA && fallback != TextToSpeech.LANG_NOT_SUPPORTED
     }
 
-    private fun speakSystem(text: String) {
+    private fun speakSystem(text: String, gen: Int) {
+        if (gen != turnGeneration) return
         val engine = tts
         if (!ttsReady || engine == null) {
             if (ttsInitFailed || engine == null) {
                 pendingSpeak = null
-                _state.update {
-                    it.copy(
-                        phase = VoicePhase.Idle,
-                        errorResId = com.devaraj.maya.R.string.voice_error_tts_unavailable,
-                    )
-                }
+                failTurn(gen, com.devaraj.maya.R.string.voice_error_tts_unavailable)
                 return
             }
             // TTS is still initialising; queue the first reply.
-            pendingSpeak = text
-            _state.update { it.copy(phase = VoicePhase.Speaking) }
+            pendingSpeak = PendingSpeak(text, gen)
+            _state.update { it.copy(phase = VoicePhase.Speaking, errorResId = null) }
             return
         }
         if (!applyTtsLanguage(text)) {
-            _state.update {
-                it.copy(
-                    phase = VoicePhase.Idle,
-                    errorResId = com.devaraj.maya.R.string.voice_error_tts_unavailable,
-                )
-            }
+            failTurn(gen, com.devaraj.maya.R.string.voice_error_tts_unavailable)
             return
         }
         _state.update { it.copy(phase = VoicePhase.Speaking, errorResId = null) }
@@ -665,18 +912,60 @@ class VoiceViewModel(
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, currentTtsVolume.coerceIn(0f, 1f))
         }
+        val utteranceId = "maya-voice-${++utteranceCounter}"
+        systemUtteranceId = utteranceId
         val result = try {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "maya-voice-reply")
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
         } catch (_: Exception) {
             TextToSpeech.ERROR
         }
         if (result == TextToSpeech.ERROR) {
-            _state.update {
-                it.copy(
-                    phase = VoicePhase.Idle,
-                    errorResId = com.devaraj.maya.R.string.voice_error_tts_unavailable,
-                )
+            systemUtteranceId = null
+            failTurn(gen, com.devaraj.maya.R.string.voice_error_tts_unavailable)
+        }
+    }
+
+    private fun handleSystemUtteranceEnded(utteranceId: String?) {
+        if (utteranceId == null || utteranceId != systemUtteranceId) return
+        systemUtteranceId = null
+        log("tts done in ${SystemClock.elapsedRealtime() - turnStartedAt}ms")
+        onReplySpoken(turnGeneration)
+    }
+
+    /** Called when Maya finished speaking (or there was nothing to say). */
+    private fun onReplySpoken(gen: Int) {
+        if (gen != turnGeneration) return
+        if (!conversationActive) {
+            _state.update { s ->
+                if (s.phase == VoicePhase.Speaking || s.phase == VoicePhase.Thinking) {
+                    s.copy(phase = VoicePhase.Idle)
+                } else {
+                    s
+                }
             }
+            return
+        }
+        log("reply done in ${SystemClock.elapsedRealtime() - turnStartedAt}ms, re-listening")
+        scheduleAutoListen(gen)
+    }
+
+    private fun scheduleAutoListen(gen: Int, delayMs: Long = AUTO_LISTEN_DELAY_MS) {
+        autoListenJob?.cancel()
+        autoListenJob = viewModelScope.launch {
+            delay(delayMs)
+            if (gen == turnGeneration && conversationActive) {
+                beginListening()
+            }
+        }
+    }
+
+    /** A turn could not complete: show the error and end the hands-free loop. */
+    private fun failTurn(gen: Int, errorResId: Int) {
+        if (gen != turnGeneration) return
+        log("turn failed resId=$errorResId")
+        endConversation()
+        _state.update { s ->
+            s.copy(phase = VoicePhase.Error, errorResId = errorResId, handsFree = false)
         }
     }
 
@@ -685,6 +974,9 @@ class VoiceViewModel(
     }
 
     override fun onCleared() {
+        conversationActive = false
+        autoListenJob?.cancel()
+        turnJob?.cancel()
         resumeWakeMic()
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         try { tts?.stop() } catch (_: Exception) {}
@@ -717,5 +1009,13 @@ class VoiceViewModel(
                 geminiTts, geminiVoicePlayer,
             ) as T
         }
+    }
+
+    private companion object {
+        /** Brief pause after a clip ends so the mic never picks up the tail. */
+        const val AUTO_LISTEN_DELAY_MS = 350L
+
+        /** Short gap before re-opening the mic after silence/no-match. */
+        const val SILENCE_RETRY_DELAY_MS = 150L
     }
 }
