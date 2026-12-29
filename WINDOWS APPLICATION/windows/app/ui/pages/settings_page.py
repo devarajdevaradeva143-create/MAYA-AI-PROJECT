@@ -1,10 +1,13 @@
-"""Settings page — professional two-pane glass workspace.
+"""Settings page — mobile-style settings flow.
 
 Every save goes through `SettingsRepository`: validate, timestamped backup,
 ruamel round-trip write. The page never edits YAML itself.
 
-Engine and connection switches persist immediately; appearance and startup
-values are staged in the sticky action bar until **Save settings** is pressed.
+The landing screen is a Section list (icon, title, subtitle, chevron) like a
+phone's Settings app. Tapping a row drills into that section with a Back
+button. Engine and connection switches persist immediately; appearance and
+startup values are staged in the sticky action bar until **Save changes** is
+pressed (or dropped with **Discard**).
 """
 
 from __future__ import annotations
@@ -68,7 +71,7 @@ logger = logging.getLogger("maya.ui.settings")
 # The UI hides them at the same point and never keeps an expired QR on screen.
 QR_VISIBLE_SECONDS = 120
 
-# Left-hand section navigation: (key, label, description).
+# Settings landing list: (key, label, description shown as the row subtitle).
 NAV_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("general", "General", "Appearance, startup and tray behaviour"),
     ("security", "Security", "PIN lock, Windows Hello, voiceprint and auto-lock"),
@@ -76,12 +79,6 @@ NAV_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("connections", "Connections", "Phone Remote, Bluetooth and Internet/WAN"),
     ("server", "Phone Server", "LAN pairing server, PIN and QR code"),
     ("p2p", "Internet P2P", "Direct remote link, tunnel and helper relay"),
-)
-
-# Mobile-app hub format: two rounded group cards of icon action rows.
-NAV_GROUPS: tuple[tuple[str, ...], ...] = (
-    ("general", "security", "engine"),
-    ("connections", "server", "p2p"),
 )
 
 # Per-section icon tile (glyph name, tile accent token).
@@ -549,11 +546,13 @@ def _divider() -> QFrame:
     return line
 
 
-def _inset_divider(left: int = 56) -> QWidget:
+def _nav_divider() -> QWidget:
+    """Inset hairline between two rows of the mobile-style settings list."""
     host = QWidget()
+    host.setFixedHeight(1)
     host.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
     row = QHBoxLayout(host)
-    row.setContentsMargins(left, 0, 8, 0)
+    row.setContentsMargins(64, 0, 14, 0)
     row.setSpacing(0)
     line = QFrame()
     line.setObjectName("settingsNavDivider")
@@ -582,7 +581,7 @@ def _card_search_text(card: QFrame) -> str:
 
 
 class SettingsPage(QWidget):
-    """Two-pane settings workspace; emits `theme_changed` after a successful save."""
+    """Mobile-style settings flow; emits `theme_changed` after a successful save."""
 
     theme_changed = Signal(str)
     settings_saved = Signal(dict)
@@ -623,8 +622,10 @@ class SettingsPage(QWidget):
         self._section_meta: dict[str, tuple[str, str]] = {}
         self._section_cards: dict[str, list[QFrame]] = {}
         self._nav_buttons: dict[str, QPushButton] = {}
+        self._nav_dividers: dict[str, QWidget] = {}
         self._theme_choice_rows: dict[str, _ChoiceRow] = {}
         self._current_section = "general"
+        self._search_active = False
         self._native_test_running = False
         self._native_rows: dict[str, dict[str, QWidget]] = {}
         self._native_badges: dict[str, _StatusLabel] = {}
@@ -645,15 +646,23 @@ class SettingsPage(QWidget):
         self.setObjectName("settingsPage")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 18, 24, 20)
-        root.setSpacing(14)
-        self._build_header(root)
+        root.setContentsMargins(24, 16, 24, 18)
+        root.setSpacing(0)
 
-        content = QHBoxLayout()
-        content.setSpacing(16)
-        content.addWidget(self._build_navigation())
-        content.addWidget(self._build_right_pane(), 1)
-        root.addLayout(content, 1)
+        # Mobile-style single column, centred like a phone settings screen.
+        self._column = QWidget()
+        self._column.setObjectName("settingsColumn")
+        self._column.setMaximumWidth(780)
+        column_layout = QVBoxLayout(self._column)
+        column_layout.setContentsMargins(0, 0, 0, 0)
+        column_layout.setSpacing(14)
+        self._index_view = self._build_index_view()
+        self._detail_view = self._build_detail_view()
+        column_layout.addWidget(self._index_view, 1)
+        column_layout.addWidget(self._detail_view, 1)
+        column_layout.addWidget(self._build_footer())
+        self._column.setFixedWidth(min(780, max(420, self.width() - 48)))
+        root.addWidget(self._column, 1, Qt.AlignmentFlag.AlignHCenter)
 
         # Build order is the on-screen section order in the scroll area.
         self._build_appearance()
@@ -671,26 +680,20 @@ class SettingsPage(QWidget):
         self._refresh_security_state()
         self._apply_search("")
 
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        super().resizeEvent(event)
+        if hasattr(self, "_column"):
+            # Keep the phone-like column capped at 780px and centred.
+            self._column.setFixedWidth(min(780, max(420, self.width() - 48)))
+
     # -- layout scaffolding -------------------------------------------
 
     @property
     def current_section(self) -> str:
         return self._current_section
 
-    def _build_header(self, root: QVBoxLayout) -> None:
-        header = QVBoxLayout()
-        header.setSpacing(2)
-        title = QLabel("Settings")
-        title.setObjectName("settingsPageTitle")
-        subtitle = QLabel("Make Maya yours — appearance, AI engine, security and connections.")
-        subtitle.setObjectName("settingsPageSubtitle")
-        subtitle.setWordWrap(True)
-        header.addWidget(title)
-        header.addWidget(subtitle)
-        root.addLayout(header)
-
     def _make_nav_row(self, key: str, label: str, description: str) -> QPushButton:
-        """One mobile-style action row: accent tile, title, subtitle, chevron."""
+        """One mobile-style settings row: tile + title/subtitle + chevron."""
         glyph, accent = _SECTION_STYLE.get(key, ("sliders", "primary"))
         button = _LayoutButton()
         button.setObjectName("settingsNavButton")
@@ -698,25 +701,25 @@ class SettingsPage(QWidget):
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setToolTip(description)
         button.setAccessibleName(label)
-        button.setMinimumHeight(64)
+        button.setFixedHeight(64)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         row = QHBoxLayout(button)
-        row.setContentsMargins(8, 8, 8, 8)
+        row.setContentsMargins(14, 8, 12, 8)
         row.setSpacing(12)
         row.addWidget(
-            GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 40),
+            GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 38),
             0,
             Qt.AlignmentFlag.AlignVCenter,
         )
 
         text_layout = QVBoxLayout()
-        text_layout.setSpacing(1)
+        text_layout.setContentsMargins(0, 0, 0, 0)
+        text_layout.setSpacing(2)
         title = QLabel(label)
         title.setObjectName("settingsNavTitle")
         subtitle = QLabel(description)
         subtitle.setObjectName("settingsNavSubtitle")
-        subtitle.setWordWrap(True)
         for widget in (title, subtitle):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         text_layout.addWidget(title)
@@ -725,6 +728,7 @@ class SettingsPage(QWidget):
 
         chevron = QLabel("›")
         chevron.setObjectName("settingsNavChevron")
+        chevron.setAlignment(Qt.AlignmentFlag.AlignCenter)
         chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         row.addWidget(chevron, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -733,11 +737,11 @@ class SettingsPage(QWidget):
         )
         return button
 
-    def _build_navigation(self) -> QFrame:
-        panel = QFrame()
-        panel.setObjectName("settingsNavPanel")
-        panel.setFixedWidth(300)
-        layout = QVBoxLayout(panel)
+    def _build_index_view(self) -> QWidget:
+        """Settings home: title, search and the list of setting categories."""
+        view = QWidget()
+        view.setObjectName("settingsIndexView")
+        layout = QVBoxLayout(view)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
@@ -746,56 +750,77 @@ class SettingsPage(QWidget):
         self._search_input.setPlaceholderText("Search settings")
         self._search_input.setClearButtonEnabled(True)
         self._search_input.setAccessibleName("Search settings")
+        self._search_input.setFixedHeight(42)
+        self._search_input.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         self._search_input.textChanged.connect(self._apply_search)
         layout.addWidget(self._search_input)
 
+        panel = QFrame()
+        panel.setObjectName("settingsNavPanel")
+        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(6, 6, 6, 6)
+        panel_layout.setSpacing(0)
+        entries = list(NAV_SECTIONS)
+        for position, (key, label, description) in enumerate(entries):
+            button = self._make_nav_row(key, label, description)
+            panel_layout.addWidget(button)
+            self._nav_buttons[key] = button
+            if position < len(entries) - 1:
+                divider = _nav_divider()
+                panel_layout.addWidget(divider)
+                self._nav_dividers[key] = divider
+        self._nav_panel = panel
+
+        # Long lists scroll on short windows instead of squeezing rows.
+        self._nav_scroll = QScrollArea()
+        self._nav_scroll.setObjectName("settingsNavScroll")
+        self._nav_scroll.setWidgetResizable(True)
+        self._nav_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._nav_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._nav_scroll.setWidget(panel)
+        layout.addWidget(self._nav_scroll, 1)
+
         self._nav_empty = QLabel("No matching sections")
         self._nav_empty.setObjectName("settingsNavEmpty")
-        self._nav_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._nav_empty.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
         self._nav_empty.hide()
         layout.addWidget(self._nav_empty)
 
-        meta = {key: (label, description) for key, label, description in NAV_SECTIONS}
-        for group_keys in NAV_GROUPS:
-            group = QFrame()
-            group.setObjectName("settingsNavGroup")
-            group_layout = QVBoxLayout(group)
-            group_layout.setContentsMargins(8, 6, 8, 6)
-            group_layout.setSpacing(2)
-            for index, key in enumerate(group_keys):
-                if index:
-                    group_layout.addWidget(_inset_divider())
-                label, description = meta[key]
-                button = self._make_nav_row(key, label, description)
-                group_layout.addWidget(button)
-                self._nav_buttons[key] = button
-            layout.addWidget(group)
-
-        layout.addStretch(1)
-
-        nav_hint = QLabel(
-            "Engine and connection switches apply instantly. "
-            "Appearance, startup and auto-lock are saved with Save settings."
+        self._no_results = QLabel("No settings match your search.")
+        self._no_results.setObjectName("settingsNavEmpty")
+        self._no_results.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
-        nav_hint.setObjectName("settingsRowHint")
-        nav_hint.setWordWrap(True)
-        layout.addWidget(nav_hint)
+        self._no_results.hide()
+        layout.addWidget(self._no_results)
+        return view
 
-        tagline = QLabel("Maya AI · Private by design · Data stays on your devices.")
-        tagline.setObjectName("settingsTagline")
-        tagline.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        tagline.setWordWrap(True)
-        layout.addWidget(tagline)
-
-        self._nav_buttons["general"].setChecked(True)
-        return panel
-
-    def _build_right_pane(self) -> QWidget:
-        pane = QWidget()
-        pane.setObjectName("settingsRightPane")
-        layout = QVBoxLayout(pane)
+    def _build_detail_view(self) -> QWidget:
+        """One setting section at a time, with a mobile-style Back button."""
+        view = QWidget()
+        view.setObjectName("settingsDetailView")
+        layout = QVBoxLayout(view)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(10)
+        self._back_button = QPushButton("‹  Settings")
+        self._back_button.setObjectName("settingsBackButton")
+        self._back_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._back_button.setAccessibleName("Back to Settings")
+        self._back_button.setToolTip("Back to settings list")
+        self._back_button.clicked.connect(lambda _checked=False: self._go_back())
+        top.addWidget(self._back_button)
+        top.addStretch(1)
+        layout.addLayout(top)
 
         self._scroll = QScrollArea()
         self._scroll.setObjectName("settingsScroll")
@@ -808,19 +833,13 @@ class SettingsPage(QWidget):
         content.setObjectName("settingsSectionPage")
         self._scroll_layout = QVBoxLayout(content)
         self._scroll_layout.setContentsMargins(0, 0, 10, 4)
-        self._scroll_layout.setSpacing(24)
+        self._scroll_layout.setSpacing(20)
         self._layout = self._scroll_layout  # kept for older page helpers
-
-        self._no_results = QLabel("No settings match your search.")
-        self._no_results.setObjectName("settingsNavEmpty")
-        self._no_results.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._no_results.hide()
-        self._scroll_layout.addWidget(self._no_results)
 
         self._scroll.setWidget(content)
         layout.addWidget(self._scroll, 1)
-        layout.addWidget(self._build_footer())
-        return pane
+        view.hide()
+        return view
 
     def _build_footer(self) -> QFrame:
         bar = QFrame()
@@ -839,12 +858,17 @@ class SettingsPage(QWidget):
 
         self._backups_button = self._make_button("Open backups folder")
         self._backups_button.clicked.connect(self._open_backups)
-        self._save_button = self._make_button("Save settings", primary=True)
+        self._discard_button = self._make_button("Discard")
+        self._discard_button.setToolTip("Discard staged changes")
+        self._discard_button.setEnabled(False)
+        self._discard_button.clicked.connect(self.discard_changes)
+        self._save_button = self._make_button("Save changes", primary=True)
         self._save_button.clicked.connect(self.save)
 
         row.addWidget(self._status, 1)
         row.addWidget(self._dirty_chip, 0, Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self._backups_button)
+        row.addWidget(self._discard_button)
         row.addWidget(self._save_button)
         return bar
 
@@ -945,64 +969,137 @@ class SettingsPage(QWidget):
         label.setMinimumWidth(width)
         return label
 
+    def _reset_search_visibility(self) -> None:
+        """Restore every row and card after a search filter was active."""
+        for key, button in self._nav_buttons.items():
+            button.setEnabled(True)
+            button.setVisible(True)
+            button.setChecked(False)
+            divider = self._nav_dividers.get(key)
+            if divider is not None:
+                divider.setVisible(True)
+            for card in self._section_cards.get(key, []):
+                card.setVisible(True)
+        self._nav_panel.setVisible(True)
+        self._nav_scroll.setVisible(True)
+        self._nav_empty.hide()
+        self._no_results.hide()
+
+    def _show_index(self) -> None:
+        """Back to the mobile-style settings list."""
+        for button in self._nav_buttons.values():
+            button.blockSignals(True)
+            button.setChecked(False)
+            button.blockSignals(False)
+        for section in self._sections.values():
+            section.hide()
+        self._detail_view.hide()
+        self._index_view.show()
+        self._scroll.verticalScrollBar().setValue(0)
+
+    def _go_back(self) -> None:
+        if self._search_input.text():
+            self._search_active = False
+            self._search_input.blockSignals(True)
+            self._search_input.clear()
+            self._search_input.blockSignals(False)
+            self._reset_search_visibility()
+        self._show_index()
+
     def _select_section(self, key: str, *, scroll: bool = True) -> None:
         if key not in self._sections:
             return
         self._current_section = key
+        if self._search_input.text():
+            self._search_active = False
+            self._search_input.blockSignals(True)
+            self._search_input.clear()
+            self._search_input.blockSignals(False)
+            self._reset_search_visibility()
         for section_key, button in self._nav_buttons.items():
             button.blockSignals(True)
             button.setChecked(section_key == key)
             button.blockSignals(False)
+        self._show_section(key)
         if scroll:
             self._scroll_to_section(key)
 
+    def _show_section(self, key: str) -> None:
+        """One section at a time in the detail view."""
+        for section_key, section in self._sections.items():
+            section.setVisible(section_key == key)
+        self._index_view.hide()
+        self._detail_view.show()
+
     def _scroll_to_section(self, key: str) -> None:
-        section = self._sections.get(key)
-        if section is None:
+        if key not in self._sections:
             return
-        self._scroll.ensureWidgetVisible(section, 0, 12)
-        bar = self._scroll.verticalScrollBar()
-        bar.setValue(max(0, min(section.y() - 6, bar.maximum())))
+        self._scroll.verticalScrollBar().setValue(0)
 
     def _visible_sections(self) -> list[str]:
-        return [key for key, section in self._sections.items() if not section.isHidden()]
+        """Sections matching the active search (enabled rows)."""
+        return [
+            key
+            for key in self._sections
+            if key in self._nav_buttons and self._nav_buttons[key].isEnabled()
+        ]
 
     def _apply_search(self, text: str = "") -> None:
         query = " ".join(str(text).lower().split())
+        if not query:
+            self._reset_search_visibility()
+            if self._search_active:
+                self._search_active = False
+                self._show_index()
+            return
+
+        self._search_active = True
         any_visible = False
         for key, button in self._nav_buttons.items():
             section = self._sections.get(key)
             if section is None:
                 continue
             title, hint = self._section_meta.get(key, ("", ""))
-            heading_match = bool(query) and query in f"{title} {hint}".lower()
+            heading_match = query in f"{title} {hint}".lower()
             cards = self._section_cards.get(key, [])
-            if not query:
-                for card in cards:
-                    card.setVisible(True)
-                section_visible = True
-            else:
-                matches = [card for card in cards if query in _card_search_text(card)]
-                section_visible = heading_match or bool(matches)
-                for card in cards:
-                    card.setVisible(heading_match or card in matches)
-            section.setVisible(section_visible)
+            matches = [card for card in cards if query in _card_search_text(card)]
+            section_visible = heading_match or bool(matches)
+            for card in cards:
+                card.setVisible(heading_match or card in matches)
             button.setEnabled(section_visible)
+            button.setVisible(section_visible)
+            divider = self._nav_dividers.get(key)
+            if divider is not None:
+                divider.setVisible(section_visible)
             any_visible = any_visible or section_visible
 
-        no_match = bool(query) and not any_visible
+        no_match = not any_visible
+        self._nav_scroll.setVisible(not no_match)
+        self._nav_panel.setVisible(not no_match)
         self._nav_empty.setVisible(no_match)
         self._no_results.setVisible(no_match)
         if no_match:
             self._no_results.setText(f'No settings match "{str(text).strip()}".')
-        if any_visible and self._current_section not in self._visible_sections():
-            self._select_section(self._visible_sections()[0], scroll=False)
+            for section in self._sections.values():
+                section.hide()
+            self._detail_view.hide()
+            self._index_view.show()
+        else:
+            visible_keys = self._visible_sections()
+            if self._current_section not in visible_keys:
+                self._current_section = visible_keys[0]
+                for section_key, button in self._nav_buttons.items():
+                    button.blockSignals(True)
+                    button.setChecked(section_key == self._current_section)
+                    button.blockSignals(False)
+            self._show_section(self._current_section)
 
     def _update_dirty_state(self) -> None:
         if self._loading:
             return
         dirty = self._changes() != self._saved_changes
         self._dirty_chip.setVisible(dirty)
+        self._discard_button.setEnabled(dirty)
 
     # -- sections -----------------------------------------------------
 
@@ -1010,7 +1107,7 @@ class SettingsPage(QWidget):
         self._section_layout(
             "general",
             "General",
-            "Appearance, startup and tray behaviour. Nothing here touches your data.",
+            "Theme, startup and tray behaviour.",
         )
         card, layout = _card(
             "Appearance",
@@ -1056,8 +1153,7 @@ class SettingsPage(QWidget):
     def _build_startup(self) -> None:
         card, layout = _card(
             "Startup & background",
-            "Saved to settings.yaml with Save settings. The Windows startup entry "
-            "changes immediately.",
+            "Saved with Save changes. The Windows startup entry applies immediately.",
             glyph="power",
             accent="primary",
         )
@@ -1323,8 +1419,7 @@ class SettingsPage(QWidget):
         self._section_layout(
             "security",
             "Security",
-            "Protect Maya on this laptop with an app PIN, Windows Hello, voiceprint "
-            "and auto-lock. Everything stays local.",
+            "PIN lock, Windows Hello, voiceprint and auto-lock — all local.",
         )
 
         # -- App PIN lock ------------------------------------------------
@@ -1449,7 +1544,7 @@ class SettingsPage(QWidget):
         lock_card, lock_layout = _card(
             "Auto-lock (watchdog)",
             "Thresholds used by the Maya security watchdog. Use 0 to turn a check "
-            "off. Saved to settings.yaml with Save settings.",
+            "off. Saved with Save changes.",
             glyph="timer",
             accent="success",
         )
@@ -1744,8 +1839,7 @@ class SettingsPage(QWidget):
         self._section_layout(
             "engine",
             "AI Engine",
-            "Pick who answers. Lemonade runs privately on this laptop; Gemini is "
-            "Google's cloud model. Both switches apply immediately.",
+            "Choose Lemonade on this laptop or Gemini in the cloud. Switches apply immediately.",
         )
 
         # -- Local engine -------------------------------------------------
@@ -2159,8 +2253,7 @@ class SettingsPage(QWidget):
         self._section_layout(
             "server",
             "Phone Server",
-            "Pair the Maya phone app with this laptop. The server listens only "
-            "on your local network.",
+            "LAN-only pairing server for the Maya phone app.",
         )
         card, layout = _card(
             "Phone server",
@@ -2239,8 +2332,7 @@ class SettingsPage(QWidget):
         self._section_layout(
             "connections",
             "Connections",
-            "Phone Remote, Bluetooth and Internet/WAN controls. Each switch "
-            "applies immediately.",
+            "Phone Remote, Bluetooth and WAN controls. Switches apply immediately.",
         )
         card, layout = _card(
             "Phone Remote",
@@ -2427,7 +2519,7 @@ class SettingsPage(QWidget):
         self._section_layout(
             "p2p",
             "Internet P2P",
-            "Direct WebRTC from anywhere. Manual QR/code only — no cloud data server.",
+            "Direct WebRTC — manual QR/code only, no cloud data server.",
         )
         card, layout = _card(
             "Direct connection",
@@ -2785,6 +2877,9 @@ class SettingsPage(QWidget):
         self._refresh_server_state()
         self._refresh_p2p_state()
         super().showEvent(event)
+        # Clicking Settings in the sidebar always lands on the settings list.
+        if hasattr(self, "_index_view") and not self._index_view.isVisible():
+            self._go_back()
 
     def shutdown(self) -> None:
         """Wait for a pending start before the page is destroyed (QThread safety)."""
@@ -3025,6 +3120,7 @@ class SettingsPage(QWidget):
             self._loading = False
         self._saved_changes = self._changes()
         self._dirty_chip.hide()
+        self._discard_button.setEnabled(False)
 
     def _changes(self) -> dict[str, Any]:
         changes: dict[str, Any] = {
@@ -3064,6 +3160,27 @@ class SettingsPage(QWidget):
 
         self.theme_changed.emit(changes["ui.theme"])
         return True
+
+    def discard_changes(self) -> None:
+        """Reload the saved YAML values and drop any staged edits."""
+        self._load()
+        self._set_status("Changes discarded.", "neutral")
+
+    def sync_theme(self, mode: str) -> None:
+        """Mirror a theme picked from the header toggle without dirtying settings."""
+        if mode not in MODES:
+            return
+        index = self._theme_combo.findData(mode)
+        if index < 0:
+            return
+        self._loading = True
+        try:
+            self._theme_combo.setCurrentIndex(index)
+            self._sync_theme_choices()
+        finally:
+            self._loading = False
+        self._saved_changes["ui.theme"] = mode
+        self._update_dirty_state()
 
     def _open_backups(self) -> None:
         folder = self._repository.backup_dir

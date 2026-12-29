@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
 from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, Signal, Slot
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -25,7 +27,7 @@ from app.services.engine_service import EngineAdapter
 from app.services.security_service import SecurityService
 from app.services.voice_service import VoiceAdapter
 from app.services.wake_service import WakeAdapter
-from app.settings_repository import SettingsRepository
+from app.settings_repository import SettingsError, SettingsRepository
 from app.ui.pages.chat_page import ChatPage
 from app.ui.pages.monitor_page import MonitorPage
 from app.ui.pages.phone_remote_page import PhoneRemotePage
@@ -35,11 +37,25 @@ from app.ui.pages.teacher_page import TeacherPage
 from app.ui.pages.voice_page import VoicePage
 from app.ui.sidebar import NAV_ITEMS, Sidebar
 from app.ui.theme import DEFAULT_MODE, HEADER_HEIGHT, ThemeManager
+from app.ui.widgets.command_palette import CommandPalette, PaletteAction
 from app.ui.widgets.empty_state import PlaceholderPage
 from app.ui.widgets.glass import ClockLabel
+from app.ui.widgets.quick_ask import QuickAskDialog
+
+logger = logging.getLogger("maya.ui.main_window")
 
 MIN_WIDTH = 980
 MIN_HEIGHT = 640
+
+NAV_SUBTITLES: dict[str, str] = {
+    "chat": "Talk with Maya — local AI assistant",
+    "voice": "Speech recognition and natural text-to-speech",
+    "monitor": "Live CPU, memory, GPU, disk and network telemetry",
+    "phone_remote": "Pair your phone over the local network",
+    "teacher": "Daily word, grammar, pronunciation and idioms",
+    "security": "PIN lock, session state and unauthorized alerts",
+    "settings": "Preferences and app controls",
+}
 
 PAGE_HINTS: dict[str, tuple[str, str]] = {
     "chat": ("💬", "Streaming chat with Maya and the English Teacher arrives in Phase 3."),
@@ -181,9 +197,16 @@ class MayaMainWindow(QMainWindow):
 
         self._pages: dict[str, int] = {}
         self._titles = {key: label for key, _icon, label in NAV_ITEMS}
+        self._palette: CommandPalette | None = None
+        self._quick_ask: QuickAskDialog | None = None
         self.set_status("Connecting…", "neutral")
 
         self.sidebar.navigate.connect(self.navigate)
+        self._build_shortcuts()
+        if self._theme is not None:
+            self._theme.changed.connect(self._update_theme_button)
+        self._update_theme_button()
+        self._subtitle_label.setVisible(self.width() >= 1080)
         self.navigate("chat")
 
     # -- pages --------------------------------------------------------
@@ -194,11 +217,17 @@ class MayaMainWindow(QMainWindow):
         header.setFixedHeight(HEADER_HEIGHT)
 
         layout = QHBoxLayout(header)
-        layout.setContentsMargins(24, 0, 24, 0)
+        layout.setContentsMargins(22, 8, 18, 8)
         layout.setSpacing(8)
 
+        titles = QVBoxLayout()
+        titles.setSpacing(0)
         self._title_label = QLabel("Chat")
         self._title_label.setObjectName("pageTitle")
+        self._subtitle_label = QLabel(NAV_SUBTITLES.get("chat", ""))
+        self._subtitle_label.setObjectName("pageSubtitle")
+        titles.addWidget(self._title_label)
+        titles.addWidget(self._subtitle_label)
 
         self._status_label = QLabel("Starting…")
         self._status_label.setObjectName("statusChip")
@@ -208,22 +237,257 @@ class MayaMainWindow(QMainWindow):
 
         # Live clock sits left of the status chip (header stays 64px tall).
         self._clock_label = ClockLabel()
-        self._clock_label.setFixedWidth(300)
-        self._clock_label.setMaximumHeight(28)
+        self._clock_label.setFixedWidth(216)
+        self._clock_label.setMaximumHeight(30)
+
+        self._commands_button = QPushButton("Commands")
+        self._commands_button.setObjectName("headerCommandButton")
+        self._commands_button.setToolTip("Open command palette (Ctrl+K)")
+        self._commands_button.setAccessibleName("Open command palette")
+        self._commands_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._commands_button.setFixedHeight(32)
+        self._commands_button.clicked.connect(self.open_palette)
+
+        self._theme_button = QPushButton("☀")
+        self._theme_button.setObjectName("headerThemeButton")
+        self._theme_button.setAccessibleName("Toggle theme")
+        self._theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._theme_button.setFixedSize(34, 34)
+        self._theme_button.clicked.connect(self._toggle_theme)
 
         gear = QPushButton("⚙")
         gear.setObjectName("iconButton")
         gear.setToolTip("Settings")
         gear.setCursor(Qt.CursorShape.PointingHandCursor)
-        gear.setFixedSize(36, 36)
+        gear.setFixedSize(34, 34)
         gear.clicked.connect(lambda: self.navigate("settings"))
 
-        layout.addWidget(self._title_label)
+        layout.addLayout(titles)
         layout.addStretch(1)
         layout.addWidget(self._clock_label)
         layout.addWidget(self._status_label)
+        layout.addWidget(self._commands_button)
+        layout.addWidget(self._theme_button)
         layout.addWidget(gear)
         return header
+
+    # -- shortcuts + overlays ----------------------------------------
+
+    def _build_shortcuts(self) -> None:
+        self._palette_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        self._palette_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._palette_shortcut.activated.connect(self.open_palette)
+        self._quick_ask_shortcut = QShortcut(QKeySequence("Ctrl+Shift+Space"), self)
+        self._quick_ask_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._quick_ask_shortcut.activated.connect(self.open_quick_ask)
+
+    def open_palette(self, *_args: Any) -> CommandPalette:
+        if self._palette is None:
+            self._palette = CommandPalette(self)
+        self._palette.set_actions(self._palette_actions())
+        self._palette.present()
+        return self._palette
+
+    def open_quick_ask(self, *_args: Any) -> QuickAskDialog:
+        if self._quick_ask is None:
+            self._quick_ask = QuickAskDialog(self._chat, self)
+            self._quick_ask.open_chat.connect(self._open_chat_from_quick_ask)
+        self._quick_ask.present()
+        return self._quick_ask
+
+    @property
+    def command_palette(self) -> CommandPalette | None:
+        return self._palette
+
+    @property
+    def quick_ask_dialog(self) -> QuickAskDialog | None:
+        return self._quick_ask
+
+    def _palette_actions(self) -> list[PaletteAction]:
+        actions: list[PaletteAction] = []
+        for key, icon, label in NAV_ITEMS:
+            actions.append(
+                PaletteAction(
+                    id=f"nav-{key}",
+                    label=f"Go to {label}",
+                    hint="Page",
+                    keywords=f"{label} {NAV_SUBTITLES.get(key, '')}",
+                    icon=icon,
+                    run=lambda target=key: self.navigate(target),
+                )
+            )
+        resolved = self._theme.resolved if self._theme is not None else "dark"
+        target_theme = "light" if resolved == "dark" else "dark"
+        actions.extend(
+            [
+                PaletteAction(
+                    id="new-chat",
+                    label="New chat",
+                    hint="Chat",
+                    keywords="clear conversation fresh",
+                    icon="➕",
+                    run=self._palette_new_chat,
+                ),
+                PaletteAction(
+                    id="quick-ask",
+                    label="Open Quick Ask",
+                    hint="Ctrl+Shift+Space",
+                    keywords="overlay popup ask question",
+                    icon="✨",
+                    run=self.open_quick_ask,
+                ),
+                PaletteAction(
+                    id="toggle-theme",
+                    label=f"Switch to {target_theme} theme",
+                    hint="Appearance",
+                    keywords="theme dark light appearance",
+                    icon="🌗",
+                    run=self._toggle_theme,
+                ),
+                PaletteAction(
+                    id="lock",
+                    label="Lock Maya now",
+                    hint="Security",
+                    keywords="security pin lock",
+                    icon="🔒",
+                    run=self._palette_lock_now,
+                ),
+                PaletteAction(
+                    id="native-selftest",
+                    label="Run native core self-test",
+                    hint="General",
+                    keywords="rust cpp hybrid diagnostics test",
+                    icon="🧪",
+                    run=self._palette_self_test,
+                ),
+                PaletteAction(
+                    id="phone-server",
+                    label="Start or stop the phone server",
+                    hint="Phone Server",
+                    keywords="phone server lan pair qr start stop",
+                    icon="📱",
+                    run=self._palette_phone_server,
+                ),
+                PaletteAction(
+                    id="copy-diagnostics",
+                    label="Copy diagnostics",
+                    hint="Clipboard",
+                    keywords="copy diagnostics debug version status clipboard",
+                    icon="📋",
+                    run=self._palette_copy_diagnostics,
+                ),
+            ]
+        )
+        return actions
+
+    def _palette_new_chat(self) -> None:
+        self.navigate("chat")
+        index = self._pages.get("chat")
+        if index is None:
+            return
+        page = self.stack.widget(index)
+        new_chat = getattr(page, "new_chat", None)
+        if callable(new_chat):
+            new_chat(ask=False)
+
+    def _palette_lock_now(self) -> None:
+        try:
+            message = str(self._security.lock())
+        except Exception as exc:  # noqa: BLE001 - surface the reason in the chip
+            message = str(exc)
+        locked = "locked" in message.lower() and "no pin" not in message.lower()
+        self.set_status(message or "Maya locked", "ok" if locked else "warn")
+        self.navigate("security")
+        index = self._pages.get("security")
+        if index is not None:
+            page = self.stack.widget(index)
+            refresh = getattr(page, "_refresh", None)
+            if callable(refresh):
+                refresh()
+
+    def _palette_self_test(self) -> None:
+        self.navigate("settings")
+        index = self._pages.get("settings")
+        if index is None:
+            return
+        page = self.stack.widget(index)
+        select = getattr(page, "_select_section", None)
+        if callable(select):
+            select("general")
+        run = getattr(page, "_on_native_self_test", None)
+        if callable(run):
+            run()
+
+    def _palette_phone_server(self) -> None:
+        self.navigate("settings")
+        index = self._pages.get("settings")
+        if index is None:
+            return
+        page = self.stack.widget(index)
+        select = getattr(page, "_select_section", None)
+        if callable(select):
+            select("server")
+        stop_btn = getattr(page, "_server_stop_btn", None)
+        start_btn = getattr(page, "_server_start_btn", None)
+        if stop_btn is not None and stop_btn.isEnabled():
+            stop_btn.click()
+        elif start_btn is not None and start_btn.isEnabled():
+            start_btn.click()
+
+    def _palette_copy_diagnostics(self) -> None:
+        from app import __version__
+
+        resolved = self._theme.resolved if self._theme is not None else "dark"
+        mode = self._theme.mode if self._theme is not None else DEFAULT_MODE
+        lines = [
+            f"Maya AI {__version__}",
+            f"Theme: {mode} (resolved {resolved})",
+            f"Page: {self.current_page or 'unknown'}",
+            f"Status: {self.status_text}",
+        ]
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText("\n".join(lines))
+            self.set_status("Diagnostics copied", "ok")
+
+    def _open_chat_from_quick_ask(self) -> None:
+        self.navigate("chat")
+        index = self._pages.get("chat")
+        if index is None:
+            return
+        page = self.stack.widget(index)
+        composer = getattr(page, "composer", None)
+        if composer is not None and hasattr(composer, "setFocus"):
+            composer.setFocus()
+
+    def _update_theme_button(self, *_args: Any) -> None:
+        if not hasattr(self, "_theme_button"):
+            return
+        resolved = self._theme.resolved if self._theme is not None else "dark"
+        if resolved == "dark":
+            self._theme_button.setText("☀")
+            self._theme_button.setToolTip("Switch to light theme")
+        else:
+            self._theme_button.setText("☾")
+            self._theme_button.setToolTip("Switch to dark theme")
+
+    def _toggle_theme(self, *_args: Any) -> str:
+        resolved = self._theme.resolved if self._theme is not None else "dark"
+        mode = "light" if resolved == "dark" else "dark"
+        try:
+            self._repository.update({"ui.theme": mode})
+        except SettingsError as exc:
+            logger.warning("Could not persist theme: %s", exc)
+        if self._theme is not None:
+            self._theme.apply(mode)
+        self._update_theme_button()
+        index = self._pages.get("settings")
+        if index is not None:
+            page = self.stack.widget(index)
+            sync = getattr(page, "sync_theme", None)
+            if callable(sync):
+                sync(mode)
+        return mode
 
     def _create_page(self, key: str) -> QWidget:
         """Build (and wire) one page on demand so startup stays fast."""
@@ -299,6 +563,12 @@ class MayaMainWindow(QMainWindow):
             return
         super().changeEvent(event)
 
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        super().resizeEvent(event)
+        if hasattr(self, "_subtitle_label"):
+            # Keep the title readable at the 980px minimum width.
+            self._subtitle_label.setVisible(self.width() >= 1080)
+
     def navigate(self, key: str) -> None:
         index = self._ensure_page(key)
         if index is None:
@@ -306,6 +576,7 @@ class MayaMainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         self.sidebar.button(key).setChecked(True)
         self._title_label.setText(self._titles.get(key, ""))
+        self._subtitle_label.setText(NAV_SUBTITLES.get(key, ""))
         self.page_changed.emit(key)
 
     def _on_suggested_prompt(self, text: str) -> None:
@@ -358,6 +629,13 @@ class MayaMainWindow(QMainWindow):
     def _on_theme_changed(self, mode: str) -> None:
         if self._theme is not None:
             self._theme.apply(mode)
+        self._update_theme_button()
+        index = self._pages.get("settings")
+        if index is not None:
+            page = self.stack.widget(index)
+            sync = getattr(page, "sync_theme", None)
+            if callable(sync):
+                sync(mode)
 
     def _on_settings_saved(self, changes: dict) -> None:
         """A switch changed: make the open chat page re-read engine state."""

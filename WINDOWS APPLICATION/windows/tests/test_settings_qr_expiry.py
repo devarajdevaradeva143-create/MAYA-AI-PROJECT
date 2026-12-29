@@ -67,6 +67,7 @@ def test_qr_ttl_is_two_minutes() -> None:
 def test_server_qr_hides_silently_after_expiry(qtbot, tmp_path: Path) -> None:
     server = _FakeServer()
     page = _make_page(qtbot, tmp_path, server)
+    page._select_section("server")
 
     page._on_server_qr()
 
@@ -89,6 +90,7 @@ def test_p2p_qr_hides_after_expiry(qtbot, tmp_path: Path, monkeypatch) -> None:
     fake_p2p = _FakeP2P()
     monkeypatch.setattr(settings_page, "get_p2p_service", lambda: fake_p2p)
     monkeypatch.setattr(settings_page, "QR_VISIBLE_SECONDS", 0.05)
+    page._select_section("p2p")
 
     page._on_p2p_offer()
 

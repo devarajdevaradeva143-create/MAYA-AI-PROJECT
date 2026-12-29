@@ -185,6 +185,33 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     settings_choice_checked_bg = (
         "rgba(0, 229, 255, 0.14)" if p.dark else p.rgba("primary", 0.10)
     )
+    # Header (light theme uses solid surface instead of the blue glass bar).
+    header_bg = "rgba(6, 18, 36, 0.92)" if p.dark else p.surface
+    header_border = neon_rgba(NEON_CYAN, 0.25) if p.dark else p.border
+    header_text = "#FFFFFF" if p.dark else p.text
+    header_dim = NEON_TEXT_DIM if p.dark else p.text_muted
+    header_control_bg = "rgba(7, 22, 44, 0.55)" if p.dark else p.surface_high
+    header_control_border = (
+        "rgba(0, 229, 255, 0.28)" if p.dark else p.border
+    )
+    header_control_hover = (
+        "rgba(0, 229, 255, 0.16)" if p.dark else p.rgba("primary", 0.12)
+    )
+    # Command palette + Quick Ask overlays.
+    overlay_bg = "#0B1C34" if p.dark else p.surface
+    overlay_border = "rgba(0, 229, 255, 0.30)" if p.dark else p.border
+    overlay_divider = "rgba(0, 229, 255, 0.14)" if p.dark else p.border
+    overlay_text = "#FFFFFF" if p.dark else p.text
+    overlay_dim = NEON_TEXT_DIM if p.dark else p.text_muted
+    overlay_hover = "rgba(0, 229, 255, 0.10)" if p.dark else p.rgba("primary", 0.08)
+    overlay_row_bg = "rgba(0, 229, 255, 0.08)" if p.dark else p.surface_high
+    overlay_bubble_user = (
+        "rgba(0, 229, 255, 0.12)" if p.dark else p.rgba("primary", 0.09)
+    )
+    overlay_bubble_border = (
+        "rgba(0, 229, 255, 0.26)" if p.dark else p.rgba("primary", 0.22)
+    )
+    overlay_bubble_assistant = "rgba(8, 24, 48, 0.72)" if p.dark else p.surface_high
     return f"""
     QWidget {{
         font-family: "Segoe UI", "Noto Sans", sans-serif;
@@ -229,13 +256,45 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         padding-left: 17px;
     }}
     QFrame#header {{
-        background-color: {neon_rgba("#061224", 0.92)};
-        border-bottom: 1px solid {neon_rgba(NEON_CYAN, 0.25)};
+        background-color: {header_bg};
+        border-bottom: 1px solid {header_border};
     }}
     QLabel#pageTitle {{
-        font-size: 22px;
+        font-size: 20px;
         font-weight: 600;
-        color: #FFFFFF;
+        color: {header_text};
+    }}
+    QLabel#pageSubtitle {{
+        font-size: 11px;
+        color: {header_dim};
+    }}
+    QPushButton#headerCommandButton {{
+        background-color: {header_control_bg};
+        border: 1px solid {header_control_border};
+        border-radius: 10px;
+        padding: 0px 12px;
+        min-height: 0px;
+        color: {header_text};
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QPushButton#headerCommandButton:hover {{
+        background-color: {header_control_hover};
+        border-color: {accent};
+        color: {header_text};
+    }}
+    QPushButton#headerThemeButton {{
+        background-color: {header_control_bg};
+        border: 1px solid {header_control_border};
+        border-radius: 10px;
+        padding: 0px;
+        min-height: 0px;
+        color: {header_text};
+        font-size: 15px;
+    }}
+    QPushButton#headerThemeButton:hover {{
+        background-color: {header_control_hover};
+        border-color: {accent};
     }}
     QLabel#statusChip {{
         border-radius: 10px;
@@ -456,9 +515,10 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         background: transparent;
     }}
     QLabel#clockLabel {{
-        color: {NEON_TEXT_SOFT};
-        font-size: 13px;
+        color: {header_text if p.dark else p.text_muted};
+        font-size: 12px;
         font-weight: 600;
+        background: transparent;
     }}
     QFrame#neonFrame {{
         background-color: {neon_rgba("#04152E", 0.40)};
@@ -986,40 +1046,26 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         font-size: 20px;
     }}
     /* ------------------------------------------------------------
-       Settings — two-pane glass workspace (professional redesign)
+       Settings — mobile-style list + drill-in section pages
        ------------------------------------------------------------ */
     QWidget#settingsPage {{
         background: {settings_page_bg};
     }}
+    QWidget#settingsColumn,
+    QWidget#settingsIndexView,
+    QWidget#settingsDetailView {{
+        background: transparent;
+    }}
     QFrame#settingsNavPanel {{
-        background-color: transparent;
-        border: none;
-    }}
-    QFrame#settingsNavGroup {{
-        background-color: {settings_card_bg};
-        border: 1px solid {settings_card_border};
-        border-radius: 22px;
-    }}
-    QFrame#settingsNavDivider {{
-        background-color: {settings_card_border};
-        border: none;
-        max-height: 1px;
-        min-height: 1px;
-    }}
-    QLabel#settingsPageTitle {{
-        font-size: 30px;
-        font-weight: 700;
-        color: {settings_heading};
-    }}
-    QLabel#settingsPageSubtitle {{
-        font-size: 13px;
-        color: {settings_text_dim};
+        background-color: {settings_panel_bg};
+        border: 1px solid {settings_panel_border};
+        border-radius: 18px;
     }}
     QWidget#settingsPage QLineEdit#settingsSearch {{
         background-color: {settings_input_bg};
         border: 1px solid {settings_input_border};
-        border-radius: 16px;
-        padding: 10px 14px;
+        border-radius: 19px;
+        padding: 8px 16px;
         color: {p.text};
         font-size: 13px;
     }}
@@ -1029,8 +1075,10 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QPushButton#settingsNavButton {{
         background-color: transparent;
         border: 1px solid transparent;
-        border-radius: 14px;
+        border-radius: 12px;
         padding: 0px;
+        min-height: 60px;
+        max-height: 64px;
         text-align: left;
     }}
     QPushButton#settingsNavButton:hover {{
@@ -1045,12 +1093,16 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QPushButton#settingsNavButton:disabled {{
         background-color: transparent;
+        border: 1px solid transparent;
     }}
     QLabel#settingsNavTitle {{
         background: transparent;
         font-size: 14px;
         font-weight: 600;
         color: {settings_heading};
+    }}
+    QPushButton#settingsNavButton:disabled QLabel#settingsNavTitle {{
+        color: {settings_text_dim};
     }}
     QLabel#settingsNavSubtitle {{
         background: transparent;
@@ -1059,48 +1111,67 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsNavChevron {{
         background: transparent;
-        font-size: 22px;
+        font-size: 20px;
+        font-weight: 400;
+        color: {settings_text_dim};
+    }}
+    QFrame#settingsNavDivider {{
+        background-color: {settings_card_border};
+        border: none;
+        max-height: 1px;
+        min-height: 1px;
+    }}
+    QPushButton#settingsBackButton {{
+        background-color: {settings_button_bg};
+        border: 1px solid {settings_button_border};
+        border-radius: 16px;
+        padding: 6px 14px;
+        min-height: 20px;
+        color: {settings_heading};
+        font-size: 12px;
         font-weight: 600;
-        color: {settings_text_dim};
+        text-align: left;
     }}
-    QPushButton#settingsNavButton:disabled QLabel#settingsNavTitle,
-    QPushButton#settingsNavButton:disabled QLabel#settingsNavSubtitle,
-    QPushButton#settingsNavButton:disabled QLabel#settingsNavChevron {{
-        color: {settings_text_dim};
+    QPushButton#settingsBackButton:hover {{
+        background-color: {settings_button_hover};
+        border-color: {accent};
     }}
-    QLabel#settingsTagline {{
-        font-size: 11px;
-        color: {settings_text_dim};
+    QPushButton#settingsBackButton:focus {{
+        border-color: {accent};
     }}
     QLabel#settingsNavEmpty {{
         color: {settings_text_dim};
         font-size: 12px;
-        padding: 8px 4px;
+        padding: 8px 8px;
     }}
-    QScrollArea#settingsScroll {{
+    QScrollArea#settingsScroll,
+    QScrollArea#settingsNavScroll {{
         background: transparent;
         border: none;
     }}
     QScrollArea#settingsScroll > QWidget > QWidget,
-    QWidget#settingsSectionPage,
-    QWidget#settingsRightPane {{
+    QScrollArea#settingsNavScroll > QWidget > QWidget,
+    QWidget#settingsSectionPage {{
         background: transparent;
     }}
-    QScrollArea#settingsScroll QScrollBar:vertical {{
+    QScrollArea#settingsScroll QScrollBar:vertical,
+    QScrollArea#settingsNavScroll QScrollBar:vertical {{
         background: transparent;
         width: 8px;
         margin: 2px;
     }}
-    QScrollArea#settingsScroll QScrollBar::handle:vertical {{
+    QScrollArea#settingsScroll QScrollBar::handle:vertical,
+    QScrollArea#settingsNavScroll QScrollBar::handle:vertical {{
         background: {p.rgba("primary", 0.35) if not p.dark else "rgba(0, 229, 255, 0.35)"};
         border-radius: 4px;
         min-height: 32px;
     }}
-    QScrollArea#settingsScroll QScrollBar::handle:vertical:hover {{
+    QScrollArea#settingsScroll QScrollBar::handle:vertical:hover,
+    QScrollArea#settingsNavScroll QScrollBar::handle:vertical:hover {{
         background: {accent};
     }}
     QLabel#settingsSectionTitle {{
-        font-size: 21px;
+        font-size: 19px;
         font-weight: 700;
         color: {settings_heading};
     }}
@@ -1111,10 +1182,10 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QFrame#settingsCard {{
         background-color: {settings_card_bg};
         border: 1px solid {settings_card_border};
-        border-radius: 22px;
+        border-radius: 16px;
     }}
     QLabel#settingsCardTitle {{
-        font-size: 16px;
+        font-size: 15px;
         font-weight: 600;
         color: {settings_heading};
     }}
@@ -1321,7 +1392,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QFrame#settingsActionBar {{
         background-color: {settings_panel_bg};
         border: 1px solid {settings_panel_border};
-        border-radius: 14px;
+        border-radius: 16px;
     }}
     QLabel#settingsDirtyChip {{
         background-color: {p.rgba("warning", 0.14)};
@@ -1331,6 +1402,218 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         color: {p.warning};
         font-size: 11px;
         font-weight: 600;
+    }}
+    /* ------------------------------------------------------------
+       Command palette + Quick Ask overlays
+       ------------------------------------------------------------ */
+    QDialog#commandPalette, QDialog#quickAskDialog {{
+        background: transparent;
+    }}
+    QFrame#overlayCard {{
+        background-color: {overlay_bg};
+        border: 1px solid {overlay_border};
+        border-radius: 18px;
+    }}
+    QFrame#paletteSearchRow {{
+        background: transparent;
+        border-bottom: 1px solid {overlay_divider};
+    }}
+    QLabel#paletteSearchIcon {{
+        color: {overlay_dim};
+        font-size: 14px;
+        background: transparent;
+    }}
+    QLineEdit#paletteSearch,
+    QLineEdit#paletteSearch:focus {{
+        background: transparent;
+        border: none;
+        padding: 6px 4px;
+        color: {overlay_text};
+        font-size: 15px;
+    }}
+    QLabel#kbdLabel {{
+        background-color: {overlay_row_bg};
+        border: 1px solid {overlay_divider};
+        border-radius: 6px;
+        padding: 2px 7px;
+        color: {overlay_dim};
+        font-size: 10px;
+        font-weight: 600;
+    }}
+    QLabel#paletteSectionLabel {{
+        color: {overlay_dim};
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        background: transparent;
+    }}
+    QListWidget#paletteList {{
+        background: transparent;
+        border: none;
+        outline: none;
+        padding: 4px 6px;
+    }}
+    QListWidget#paletteList::item {{
+        border-radius: 10px;
+        padding: 0px;
+        margin: 2px 4px;
+    }}
+    QListWidget#paletteList::item:hover {{
+        background-color: {overlay_hover};
+    }}
+    QListWidget#paletteList::item:selected {{
+        background-color: {overlay_row_bg};
+        border: 1px solid {overlay_bubble_border};
+    }}
+    QWidget#paletteRow {{
+        background: transparent;
+    }}
+    QLabel#paletteRowIcon {{
+        color: {accent};
+        font-size: 13px;
+        background: transparent;
+    }}
+    QLabel#paletteRowLabel {{
+        color: {overlay_text};
+        font-size: 13px;
+        font-weight: 600;
+        background: transparent;
+    }}
+    QLabel#paletteRowHint {{
+        color: {overlay_dim};
+        font-size: 11px;
+        background: transparent;
+    }}
+    QLabel#paletteEmpty {{
+        color: {overlay_dim};
+        font-size: 12px;
+        padding: 22px 12px;
+        background: transparent;
+    }}
+    QFrame#paletteFooter {{
+        background: transparent;
+        border-top: 1px solid {overlay_divider};
+    }}
+    QLabel#paletteFooterLabel {{
+        color: {overlay_dim};
+        font-size: 10px;
+        background: transparent;
+    }}
+    QFrame#quickAskHeader {{
+        background: transparent;
+        border-bottom: 1px solid {overlay_divider};
+    }}
+    QLabel#orbBadge {{
+        background-color: {settings_primary_bg};
+        border-radius: 16px;
+        color: {settings_primary_text};
+        font-size: 15px;
+        font-weight: 700;
+    }}
+    QLabel#quickAskTitle {{
+        color: {overlay_text};
+        font-size: 15px;
+        font-weight: 700;
+        background: transparent;
+    }}
+    QLabel#quickAskSubtitle {{
+        color: {overlay_dim};
+        font-size: 11px;
+        background: transparent;
+    }}
+    QScrollArea#quickAskScroll,
+    QScrollArea#quickAskScroll > QWidget > QWidget,
+    QWidget#quickAskBody {{
+        background: transparent;
+        border: none;
+    }}
+    QLabel#quickAskHint {{
+        color: {overlay_dim};
+        font-size: 11px;
+        background: transparent;
+    }}
+    QPushButton#quickAskChip {{
+        background-color: {overlay_row_bg};
+        border: 1px solid {overlay_divider};
+        border-radius: 10px;
+        padding: 8px 10px;
+        min-height: 0px;
+        color: {overlay_text};
+        font-size: 12px;
+        text-align: left;
+    }}
+    QPushButton#quickAskChip:hover {{
+        border-color: {accent};
+        background-color: {overlay_hover};
+    }}
+    QLabel#quickAskUser {{
+        background-color: {overlay_bubble_user};
+        border: 1px solid {overlay_bubble_border};
+        border-radius: 12px;
+        padding: 8px 12px;
+        color: {overlay_text};
+        font-size: 13px;
+    }}
+    QLabel#quickAskAssistant {{
+        background-color: {overlay_bubble_assistant};
+        border: 1px solid {overlay_divider};
+        border-radius: 12px;
+        padding: 8px 12px;
+        color: {overlay_text};
+        font-size: 13px;
+    }}
+    QLabel#quickAskError {{
+        background-color: {p.rgba("error", 0.12)};
+        border: 1px solid {p.rgba("error", 0.35)};
+        border-radius: 8px;
+        padding: 6px 10px;
+        color: {p.error};
+        font-size: 12px;
+    }}
+    QFrame#quickAskFooter {{
+        background: transparent;
+        border-top: 1px solid {overlay_divider};
+    }}
+    QPlainTextEdit#quickAskInput {{
+        background-color: {settings_input_bg};
+        border: 1px solid {settings_input_border};
+        border-radius: 12px;
+        padding: 10px 12px;
+        color: {p.text};
+        font-size: 13px;
+    }}
+    QPlainTextEdit#quickAskInput:focus {{
+        border-color: {accent};
+    }}
+    QPushButton#quickAskSendButton {{
+        background-color: {settings_primary_bg};
+        border: none;
+        border-radius: 12px;
+        padding: 0px;
+        min-height: 0px;
+        color: {settings_primary_text};
+        font-size: 16px;
+        font-weight: 700;
+    }}
+    QPushButton#quickAskSendButton:hover {{
+        background-color: {settings_primary_hover};
+    }}
+    QPushButton#quickAskSendButton[state="stop"] {{
+        background-color: {p.error};
+        color: #FFFFFF;
+    }}
+    QPushButton#linkButton {{
+        background: transparent;
+        border: none;
+        padding: 4px 6px;
+        min-height: 0px;
+        color: {accent};
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QPushButton#linkButton:hover {{
+        background: transparent;
+        color: {settings_heading};
     }}
     QToolTip {{
         background-color: {p.surface_high};
