@@ -3,11 +3,12 @@
 Every save goes through `SettingsRepository`: validate, timestamped backup,
 ruamel round-trip write. The page never edits YAML itself.
 
-The landing screen is a Section list (icon, title, subtitle, chevron) like a
-phone's Settings app. Tapping a row drills into that section with a Back
-button. Engine and connection switches persist immediately; appearance and
-startup values are staged in the sticky action bar until **Save changes** is
-pressed (or dropped with **Discard**).
+The landing screen groups settings into rounded category boxes; each box only
+holds rows from that category (title, subtitle, chevron). Tapping a row drills
+into that setting's focused card with a Back button. Engine and connection
+switches persist immediately; appearance and startup values are staged in the
+sticky action bar until **Save changes** is pressed (or dropped with
+**Discard**).
 """
 
 from __future__ import annotations
@@ -89,6 +90,243 @@ _SECTION_STYLE: dict[str, tuple[str, str]] = {
     "connections": ("link", "secondary"),
     "server": ("server", "warning"),
     "p2p": ("globe", "primary"),
+}
+
+# Home page category boxes. Each box holds only rows from the same category.
+# Row tuple: (row_id, label, description, section_key, card_key).
+HomeRow = tuple[str, str, str, str, str]
+# Group tuple: (group_id, title, hint, glyph, accent, rows).
+HomeGroup = tuple[str, str, str, str, str, tuple[HomeRow, ...]]
+SETTINGS_HOME_GROUPS: tuple[HomeGroup, ...] = (
+    (
+        "appearance",
+        "Appearance",
+        "Theme for the app",
+        "palette",
+        "primary",
+        (
+            (
+                "theme",
+                "Theme",
+                "Dark, light or follow Windows",
+                "general",
+                "appearance",
+            ),
+        ),
+    ),
+    (
+        "startup",
+        "Startup & tray",
+        "Tray, startup and Windows sign-in behaviour",
+        "power",
+        "primary",
+        (
+            (
+                "close_to_tray",
+                "Close to tray",
+                "Keep Maya running in the notification area",
+                "general",
+                "startup",
+            ),
+            (
+                "minimize_to_tray",
+                "Minimize to tray",
+                "Hide Maya from the taskbar when minimized",
+                "general",
+                "startup",
+            ),
+            (
+                "start_minimized",
+                "Start minimized",
+                "Open Maya in the notification area at launch",
+                "general",
+                "startup",
+            ),
+            (
+                "start_with_windows",
+                "Start with Windows",
+                "Launch Maya automatically when you sign in",
+                "general",
+                "startup",
+            ),
+        ),
+    ),
+    (
+        "native_core",
+        "Native core",
+        "Python, Rust and C++ module health",
+        "chip",
+        "secondary",
+        (
+            (
+                "native_status",
+                "Native status",
+                "Python, Rust and C++ modules at a glance",
+                "general",
+                "native_core",
+            ),
+            (
+                "native_self_test",
+                "Run self-test",
+                "Check native modules and fallback health",
+                "general",
+                "native_core",
+            ),
+        ),
+    ),
+    (
+        "security",
+        "Security",
+        "PIN lock, Windows Hello, voiceprint and auto-lock — all local.",
+        "shield",
+        "success",
+        (
+            (
+                "security_pin",
+                "App PIN lock",
+                "Set, change or lock with a PIN",
+                "security",
+                "pin",
+            ),
+            (
+                "security_hello",
+                "Windows Hello",
+                "Face or fingerprint verification",
+                "security",
+                "hello",
+            ),
+            (
+                "security_voiceprint",
+                "Voiceprint",
+                "Enroll your spoken phrase locally",
+                "security",
+                "voiceprint",
+            ),
+            (
+                "security_autolock",
+                "Auto-lock",
+                "Idle, session and voice re-check timers",
+                "security",
+                "autolock",
+            ),
+            (
+                "security_activity",
+                "Recent activity",
+                "Local PIN attempts and security alerts",
+                "security",
+                "security_activity",
+            ),
+        ),
+    ),
+    (
+        "engine",
+        "AI Engine",
+        "Choose Lemonade on this laptop or Gemini in the cloud.",
+        "bolt",
+        "tertiary",
+        (
+            (
+                "engine_local",
+                "Local engine — Lemonade",
+                "On-device model, hardware and health",
+                "engine",
+                "engine_local",
+            ),
+            (
+                "engine_cloud",
+                "Cloud engine — Gemini",
+                "API key and Gemini prompt",
+                "engine",
+                "engine_cloud",
+            ),
+        ),
+    ),
+    (
+        "connections",
+        "Connections",
+        "Phone Remote, Bluetooth and Internet/WAN controls.",
+        "link",
+        "secondary",
+        (
+            (
+                "connection_phone",
+                "Phone Remote",
+                "View and control a paired phone over LAN",
+                "connections",
+                "phone_remote",
+            ),
+            (
+                "connection_bluetooth",
+                "Bluetooth Remote",
+                "Control the phone over Bluetooth",
+                "connections",
+                "bluetooth_remote",
+            ),
+            (
+                "connection_wan",
+                "Internet / WAN Remote",
+                "Self-hosted relay URL and certificates",
+                "connections",
+                "wan_remote",
+            ),
+        ),
+    ),
+    (
+        "server",
+        "Phone Server",
+        "LAN-only pairing server for the Maya phone app.",
+        "server",
+        "warning",
+        (
+            (
+                "server_power",
+                "Server start / stop",
+                "Run the LAN phone server on port 8420",
+                "server",
+                "phone_server",
+            ),
+            (
+                "server_pairing",
+                "Pairing PIN & QR",
+                "Pair the Maya phone app in seconds",
+                "server",
+                "phone_server",
+            ),
+            (
+                "server_autostart",
+                "Auto-start",
+                "Launch the phone server whenever Maya starts",
+                "server",
+                "phone_server",
+            ),
+        ),
+    ),
+    (
+        "p2p",
+        "Internet P2P",
+        "Direct WebRTC, loopback tunnel and helper relay.",
+        "globe",
+        "primary",
+        (
+            (
+                "p2p_direct",
+                "Direct connection",
+                "WebRTC offer QR, answer and approvals",
+                "p2p",
+                "p2p_direct",
+            ),
+            (
+                "p2p_tunnel",
+                "Loopback tunnel & helper relay",
+                "Local API tunnel and self-hosted helper",
+                "p2p",
+                "p2p_tunnel",
+            ),
+        ),
+    ),
+)
+_HOME_GROUPS_BY_ID: dict[str, HomeGroup] = {
+    group[0]: group for group in SETTINGS_HOME_GROUPS
 }
 
 
@@ -292,6 +530,13 @@ class GlyphTile(QWidget):
         self._accent = accent
         self.setFixedSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def set_glyph(self, glyph: str, accent: str | None = None) -> None:
+        """Swap the painted icon (used when a section header reflects a category)."""
+        self._glyph = glyph
+        if accent is not None:
+            self._accent = accent
+        self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt signature
         painter = QPainter(self)
@@ -546,13 +791,13 @@ def _divider() -> QFrame:
     return line
 
 
-def _nav_divider() -> QWidget:
-    """Inset hairline between two rows of the mobile-style settings list."""
+def _nav_divider(left: int = 14, right: int = 14) -> QWidget:
+    """Inset hairline between two rows of a category box."""
     host = QWidget()
     host.setFixedHeight(1)
     host.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
     row = QHBoxLayout(host)
-    row.setContentsMargins(64, 0, 14, 0)
+    row.setContentsMargins(left, 0, right, 0)
     row.setSpacing(0)
     line = QFrame()
     line.setObjectName("settingsNavDivider")
@@ -621,10 +866,19 @@ class SettingsPage(QWidget):
         self._section_layouts: dict[str, QVBoxLayout] = {}
         self._section_meta: dict[str, tuple[str, str]] = {}
         self._section_cards: dict[str, list[QFrame]] = {}
-        self._nav_buttons: dict[str, QPushButton] = {}
-        self._nav_dividers: dict[str, QWidget] = {}
+        self._section_headers: dict[str, tuple[GlyphTile, QLabel, QLabel]] = {}
+        self._card_keys: dict[tuple[str, str], QFrame] = {}
+        self._nav_buttons: dict[str, _LayoutButton] = {}
+        self._nav_groups: dict[str, QFrame] = {}
+        self._nav_group_rows: dict[str, list[str]] = {}
+        self._nav_row_dividers: dict[str, QWidget] = {}
+        self._nav_row_group: dict[str, str] = {}
+        self._row_targets: dict[str, tuple[str, str, str]] = {}
+        self._row_text: dict[str, str] = {}
         self._theme_choice_rows: dict[str, _ChoiceRow] = {}
         self._current_section = "general"
+        self._current_row: str | None = None
+        self._current_card_key: str | None = None
         self._search_active = False
         self._native_test_running = False
         self._native_rows: dict[str, dict[str, QWidget]] = {}
@@ -692,26 +946,32 @@ class SettingsPage(QWidget):
     def current_section(self) -> str:
         return self._current_section
 
-    def _make_nav_row(self, key: str, label: str, description: str) -> QPushButton:
-        """One mobile-style settings row: tile + title/subtitle + chevron."""
-        glyph, accent = _SECTION_STYLE.get(key, ("sliders", "primary"))
+    @property
+    def current_row(self) -> str | None:
+        return self._current_row
+
+    def _make_nav_row(
+        self,
+        row_id: str,
+        label: str,
+        description: str,
+        section_key: str,
+        card_key: str,
+        group_id: str,
+    ) -> _LayoutButton:
+        """One clickable row inside a category box."""
         button = _LayoutButton()
         button.setObjectName("settingsNavButton")
         button.setCheckable(True)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setToolTip(description)
         button.setAccessibleName(label)
-        button.setFixedHeight(64)
+        button.setFixedHeight(58)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         row = QHBoxLayout(button)
-        row.setContentsMargins(14, 8, 12, 8)
-        row.setSpacing(12)
-        row.addWidget(
-            GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 38),
-            0,
-            Qt.AlignmentFlag.AlignVCenter,
-        )
+        row.setContentsMargins(10, 6, 10, 6)
+        row.setSpacing(10)
 
         text_layout = QVBoxLayout()
         text_layout.setContentsMargins(0, 0, 0, 0)
@@ -732,13 +992,17 @@ class SettingsPage(QWidget):
         chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         row.addWidget(chevron, 0, Qt.AlignmentFlag.AlignVCenter)
 
+        self._row_targets[row_id] = (section_key, card_key, group_id)
+        self._nav_row_group[row_id] = group_id
+        group_title = _HOME_GROUPS_BY_ID[group_id][1]
+        self._row_text[row_id] = f"{group_title} {label} {description}".lower()
         button.clicked.connect(
-            lambda _checked=False, section=key: self._select_section(section)
+            lambda _checked=False, target=row_id: self._open_setting(target)
         )
         return button
 
     def _build_index_view(self) -> QWidget:
-        """Settings home: title, search and the list of setting categories."""
+        """Settings home: search plus one rounded box per category."""
         view = QWidget()
         view.setObjectName("settingsIndexView")
         layout = QVBoxLayout(view)
@@ -757,40 +1021,58 @@ class SettingsPage(QWidget):
         self._search_input.textChanged.connect(self._apply_search)
         layout.addWidget(self._search_input)
 
-        panel = QFrame()
-        panel.setObjectName("settingsNavPanel")
-        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        panel_layout = QVBoxLayout(panel)
-        panel_layout.setContentsMargins(6, 6, 6, 6)
-        panel_layout.setSpacing(0)
-        entries = list(NAV_SECTIONS)
-        for position, (key, label, description) in enumerate(entries):
-            button = self._make_nav_row(key, label, description)
-            panel_layout.addWidget(button)
-            self._nav_buttons[key] = button
-            if position < len(entries) - 1:
-                divider = _nav_divider()
-                panel_layout.addWidget(divider)
-                self._nav_dividers[key] = divider
-        self._nav_panel = panel
+        nav_list = QWidget()
+        nav_list.setObjectName("settingsNavList")
+        list_layout = QVBoxLayout(nav_list)
+        list_layout.setContentsMargins(0, 0, 8, 4)
+        list_layout.setSpacing(14)
 
-        # Long lists scroll on short windows instead of squeezing rows.
+        for group_id, title, _hint, glyph, accent, rows in SETTINGS_HOME_GROUPS:
+            box = QFrame()
+            box.setObjectName("settingsNavGroup")
+            box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            box_layout = QVBoxLayout(box)
+            box_layout.setContentsMargins(8, 8, 8, 8)
+            box_layout.setSpacing(0)
+
+            header = QHBoxLayout()
+            header.setContentsMargins(8, 2, 8, 8)
+            header.setSpacing(10)
+            header.addWidget(
+                GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 30),
+                0,
+                Qt.AlignmentFlag.AlignVCenter,
+            )
+            heading = QLabel(title)
+            heading.setObjectName("settingsNavGroupTitle")
+            header.addWidget(heading, 1)
+            box_layout.addLayout(header)
+
+            self._nav_group_rows[group_id] = []
+            for position, (row_id, label, description, section_key, card_key) in enumerate(rows):
+                if position > 0:
+                    divider = _nav_divider(12, 12)
+                    box_layout.addWidget(divider)
+                    self._nav_row_dividers[row_id] = divider
+                button = self._make_nav_row(
+                    row_id, label, description, section_key, card_key, group_id
+                )
+                box_layout.addWidget(button)
+                self._nav_buttons[row_id] = button
+                self._nav_group_rows[group_id].append(row_id)
+            self._nav_groups[group_id] = box
+            list_layout.addWidget(box)
+        list_layout.addStretch(1)
+
+        # Long lists scroll on short windows instead of squeezing boxes.
         self._nav_scroll = QScrollArea()
         self._nav_scroll.setObjectName("settingsNavScroll")
         self._nav_scroll.setWidgetResizable(True)
         self._nav_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._nav_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self._nav_scroll.setWidget(panel)
+        self._nav_scroll.setWidget(nav_list)
         layout.addWidget(self._nav_scroll, 1)
-
-        self._nav_empty = QLabel("No matching sections")
-        self._nav_empty.setObjectName("settingsNavEmpty")
-        self._nav_empty.setAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        )
-        self._nav_empty.hide()
-        layout.addWidget(self._nav_empty)
 
         self._no_results = QLabel("No settings match your search.")
         self._no_results.setObjectName("settingsNavEmpty")
@@ -885,11 +1167,8 @@ class SettingsPage(QWidget):
         glyph, accent = _SECTION_STYLE.get(key, ("sliders", "primary"))
         header = QHBoxLayout()
         header.setSpacing(12)
-        header.addWidget(
-            GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 44),
-            0,
-            Qt.AlignmentFlag.AlignTop,
-        )
+        tile = GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 44)
+        header.addWidget(tile, 0, Qt.AlignmentFlag.AlignTop)
         text_layout = QVBoxLayout()
         text_layout.setSpacing(2)
         heading = QLabel(title)
@@ -907,13 +1186,18 @@ class SettingsPage(QWidget):
         self._section_layouts[key] = layout
         self._section_meta[key] = (title, hint)
         self._section_cards[key] = []
+        self._section_headers[key] = (tile, heading, note)
         return layout
 
-    def _add_card(self, section_key: str, card: QFrame) -> None:
+    def _add_card(
+        self, section_key: str, card: QFrame, *, key: str | None = None
+    ) -> None:
         layout = self._section_layouts.get(section_key)
         if layout is not None:
             layout.addWidget(card)
         self._section_cards.setdefault(section_key, []).append(card)
+        if key:
+            self._card_keys[(section_key, key)] = card
 
     @staticmethod
     def _make_button(
@@ -970,20 +1254,46 @@ class SettingsPage(QWidget):
         return label
 
     def _reset_search_visibility(self) -> None:
-        """Restore every row and card after a search filter was active."""
-        for key, button in self._nav_buttons.items():
-            button.setEnabled(True)
-            button.setVisible(True)
-            button.setChecked(False)
-            divider = self._nav_dividers.get(key)
-            if divider is not None:
-                divider.setVisible(True)
-            for card in self._section_cards.get(key, []):
+        """Restore every category box, row and detail card."""
+        for box in self._nav_groups.values():
+            box.setVisible(True)
+        for row_ids in self._nav_group_rows.values():
+            for row_id in row_ids:
+                button = self._nav_buttons.get(row_id)
+                if button is not None:
+                    button.setEnabled(True)
+                    button.setVisible(True)
+                divider = self._nav_row_dividers.get(row_id)
+                if divider is not None:
+                    divider.setVisible(True)
+        for cards in self._section_cards.values():
+            for card in cards:
                 card.setVisible(True)
-        self._nav_panel.setVisible(True)
         self._nav_scroll.setVisible(True)
-        self._nav_empty.hide()
         self._no_results.hide()
+
+    def _clear_search(self) -> None:
+        if self._search_input.text():
+            self._search_input.blockSignals(True)
+            self._search_input.clear()
+            self._search_input.blockSignals(False)
+        self._search_active = False
+        self._reset_search_visibility()
+
+    def _set_section_header(self, key: str, group_id: str | None = None) -> None:
+        """Point the detail header at the opened category or full section."""
+        header = self._section_headers.get(key)
+        if header is None:
+            return
+        tile, heading, note = header
+        if group_id is not None and group_id in _HOME_GROUPS_BY_ID:
+            _gid, title, hint, glyph, accent, _rows = _HOME_GROUPS_BY_ID[group_id]
+        else:
+            title, hint = self._section_meta.get(key, ("", ""))
+            glyph, accent = _SECTION_STYLE.get(key, ("sliders", "primary"))
+        heading.setText(title)
+        note.setText(hint)
+        tile.set_glyph(glyph, SETTINGS_TILE_COLORS.get(accent, accent))
 
     def _show_index(self) -> None:
         """Back to the mobile-style settings list."""
@@ -996,38 +1306,59 @@ class SettingsPage(QWidget):
         self._detail_view.hide()
         self._index_view.show()
         self._scroll.verticalScrollBar().setValue(0)
+        self._current_row = None
+        self._current_card_key = None
 
     def _go_back(self) -> None:
-        if self._search_input.text():
-            self._search_active = False
-            self._search_input.blockSignals(True)
-            self._search_input.clear()
-            self._search_input.blockSignals(False)
-            self._reset_search_visibility()
+        self._clear_search()
         self._show_index()
 
     def _select_section(self, key: str, *, scroll: bool = True) -> None:
+        """Open a whole section (all its cards); kept for direct deep links."""
         if key not in self._sections:
             return
+        self._clear_search()
         self._current_section = key
-        if self._search_input.text():
-            self._search_active = False
-            self._search_input.blockSignals(True)
-            self._search_input.clear()
-            self._search_input.blockSignals(False)
-            self._reset_search_visibility()
-        for section_key, button in self._nav_buttons.items():
+        self._current_row = None
+        self._current_card_key = None
+        for button in self._nav_buttons.values():
             button.blockSignals(True)
-            button.setChecked(section_key == key)
+            button.setChecked(False)
             button.blockSignals(False)
         self._show_section(key)
         if scroll:
             self._scroll_to_section(key)
 
-    def _show_section(self, key: str) -> None:
-        """One section at a time in the detail view."""
+    def _open_setting(self, row_id: str) -> None:
+        """Open the detail page for one row inside a category box."""
+        target = self._row_targets.get(row_id)
+        if target is None:
+            return
+        section_key, card_key, group_id = target
+        if section_key not in self._sections:
+            return
+        self._clear_search()
+        self._current_section = section_key
+        self._current_row = row_id
+        self._current_card_key = card_key
+        for button_id, button in self._nav_buttons.items():
+            button.blockSignals(True)
+            button.setChecked(button_id == row_id)
+            button.blockSignals(False)
+        self._show_section(section_key, card_key=card_key, group_id=group_id)
+        self._scroll_to_section(section_key)
+
+    def _show_section(
+        self, key: str, *, card_key: str | None = None, group_id: str | None = None
+    ) -> None:
+        """One section (or one focused card) in the detail view."""
+        target = self._card_keys.get((key, card_key)) if card_key else None
+        show_all = card_key is None or target is None
+        self._set_section_header(key, group_id)
         for section_key, section in self._sections.items():
             section.setVisible(section_key == key)
+        for card in self._section_cards.get(key, []):
+            card.setVisible(show_all or card is target)
         self._index_view.hide()
         self._detail_view.show()
 
@@ -1037,62 +1368,54 @@ class SettingsPage(QWidget):
         self._scroll.verticalScrollBar().setValue(0)
 
     def _visible_sections(self) -> list[str]:
-        """Sections matching the active search (enabled rows)."""
-        return [
-            key
-            for key in self._sections
-            if key in self._nav_buttons and self._nav_buttons[key].isEnabled()
-        ]
+        """Sections represented by the currently visible home rows."""
+        visible_sections = {
+            self._row_targets[row_id][0]
+            for row_id, button in self._nav_buttons.items()
+            if not button.isHidden() and button.isEnabled()
+        }
+        return [key for key in self._sections if key in visible_sections]
 
     def _apply_search(self, text: str = "") -> None:
         query = " ".join(str(text).lower().split())
         if not query:
+            self._search_active = False
             self._reset_search_visibility()
-            if self._search_active:
-                self._search_active = False
-                self._show_index()
             return
 
+        if self._detail_view.isVisible():
+            self._show_index()
         self._search_active = True
+        card_texts = {
+            key: _card_search_text(card) for key, card in self._card_keys.items()
+        }
         any_visible = False
-        for key, button in self._nav_buttons.items():
-            section = self._sections.get(key)
-            if section is None:
-                continue
-            title, hint = self._section_meta.get(key, ("", ""))
-            heading_match = query in f"{title} {hint}".lower()
-            cards = self._section_cards.get(key, [])
-            matches = [card for card in cards if query in _card_search_text(card)]
-            section_visible = heading_match or bool(matches)
-            for card in cards:
-                card.setVisible(heading_match or card in matches)
-            button.setEnabled(section_visible)
-            button.setVisible(section_visible)
-            divider = self._nav_dividers.get(key)
-            if divider is not None:
-                divider.setVisible(section_visible)
-            any_visible = any_visible or section_visible
+        for group_id, box in self._nav_groups.items():
+            visible_in_group = 0
+            for row_id in self._nav_group_rows.get(group_id, []):
+                section_key, card_key, _gid = self._row_targets[row_id]
+                haystack = (
+                    f"{self._row_text.get(row_id, '')} "
+                    f"{card_texts.get((section_key, card_key), '')}"
+                )
+                match = query in " ".join(haystack.split())
+                button = self._nav_buttons[row_id]
+                button.setVisible(match)
+                button.setEnabled(match)
+                divider = self._nav_row_dividers.get(row_id)
+                if divider is not None:
+                    divider.setVisible(match and visible_in_group > 0)
+                if match:
+                    visible_in_group += 1
+            box.setVisible(visible_in_group > 0)
+            any_visible = any_visible or visible_in_group > 0
 
-        no_match = not any_visible
-        self._nav_scroll.setVisible(not no_match)
-        self._nav_panel.setVisible(not no_match)
-        self._nav_empty.setVisible(no_match)
-        self._no_results.setVisible(no_match)
-        if no_match:
-            self._no_results.setText(f'No settings match "{str(text).strip()}".')
-            for section in self._sections.values():
-                section.hide()
-            self._detail_view.hide()
-            self._index_view.show()
+        self._nav_scroll.setVisible(any_visible)
+        self._no_results.setVisible(not any_visible)
+        if any_visible:
+            self._nav_scroll.verticalScrollBar().setValue(0)
         else:
-            visible_keys = self._visible_sections()
-            if self._current_section not in visible_keys:
-                self._current_section = visible_keys[0]
-                for section_key, button in self._nav_buttons.items():
-                    button.blockSignals(True)
-                    button.setChecked(section_key == self._current_section)
-                    button.blockSignals(False)
-            self._show_section(self._current_section)
+            self._no_results.setText(f'No settings match "{str(text).strip()}".')
 
     def _update_dirty_state(self) -> None:
         if self._loading:
@@ -1143,7 +1466,7 @@ class SettingsPage(QWidget):
         layout.addWidget(choices)
         layout.addWidget(self._theme_combo)
 
-        self._add_card("general", card)
+        self._add_card("general", card, key="appearance")
 
     def _sync_theme_choices(self, *_args: Any) -> None:
         mode = str(self._theme_combo.currentData() or "system")
@@ -1190,7 +1513,7 @@ class SettingsPage(QWidget):
             switch.toggled.connect(self._update_dirty_state)
         self._autostart.toggled.connect(self._on_autostart_toggled)
 
-        self._add_card("general", card)
+        self._add_card("general", card, key="startup")
 
     def _on_autostart_toggled(self, checked: bool) -> None:
         ok = autostart_service.enable_autostart() if checked else autostart_service.disable_autostart()
@@ -1299,7 +1622,7 @@ class SettingsPage(QWidget):
 
         self._native_msg = _StatusLabel("")
         layout.addWidget(self._native_msg)
-        self._add_card("general", card)
+        self._add_card("general", card, key="native_core")
         self._refresh_native_status()
 
     def _refresh_native_status(self) -> None:
@@ -1482,7 +1805,7 @@ class SettingsPage(QWidget):
 
         self._security_pin_msg = _StatusLabel("")
         pin_layout.addWidget(self._security_pin_msg)
-        self._add_card("security", pin_card)
+        self._add_card("security", pin_card, key="pin")
 
         # -- Windows Hello -----------------------------------------------
         hello_card, hello_layout = _card(
@@ -1512,7 +1835,7 @@ class SettingsPage(QWidget):
 
         self._hello_msg = _StatusLabel("")
         hello_layout.addWidget(self._hello_msg)
-        self._add_card("security", hello_card)
+        self._add_card("security", hello_card, key="hello")
 
         # -- Voiceprint ---------------------------------------------------
         voice_card, voice_layout = _card(
@@ -1538,7 +1861,7 @@ class SettingsPage(QWidget):
 
         self._voiceprint_msg = _StatusLabel("")
         voice_layout.addWidget(self._voiceprint_msg)
-        self._add_card("security", voice_card)
+        self._add_card("security", voice_card, key="voiceprint")
 
         # -- Auto-lock (watchdog) -----------------------------------------
         lock_card, lock_layout = _card(
@@ -1566,7 +1889,7 @@ class SettingsPage(QWidget):
             "Ask for the enrolled spoken phrase every N minutes when voiceprint is on.",
             240,
         )
-        self._add_card("security", lock_card)
+        self._add_card("security", lock_card, key="autolock")
 
         # -- Recent activity ----------------------------------------------
         audit_card, audit_layout = _card(
@@ -1581,7 +1904,7 @@ class SettingsPage(QWidget):
         self._security_audit_view.setMaximumHeight(96)
         self._security_audit_view.setPlainText("No security alerts recorded.")
         audit_layout.addWidget(self._security_audit_view)
-        self._add_card("security", audit_card)
+        self._add_card("security", audit_card, key="security_activity")
 
     def _add_minutes_row(
         self, layout: QVBoxLayout, title: str, hint: str, maximum: int
@@ -1920,7 +2243,7 @@ class SettingsPage(QWidget):
         action_row.addWidget(self._engine_fix_btn)
         action_row.addStretch(1)
         local_layout.addLayout(action_row)
-        self._add_card("engine", local_card)
+        self._add_card("engine", local_card, key="engine_local")
 
         # -- Cloud engine -------------------------------------------------
         cloud_card, cloud_layout = _card(
@@ -1991,7 +2314,7 @@ class SettingsPage(QWidget):
         hint.setOpenExternalLinks(True)
         hint.setObjectName("settingsLink")
         cloud_layout.addWidget(hint)
-        self._add_card("engine", cloud_card)
+        self._add_card("engine", cloud_card, key="engine_cloud")
 
     def _on_engine_toggled(self, checked: bool) -> None:
         try:
@@ -2325,7 +2648,7 @@ class SettingsPage(QWidget):
         self._server_auto.toggled.connect(self._on_server_auto_toggled)
         layout.addWidget(row)
 
-        self._add_card("server", card)
+        self._add_card("server", card, key="phone_server")
 
     # -- phone remote -------------------------------------------------
     def _build_phone_remote(self) -> None:
@@ -2354,7 +2677,7 @@ class SettingsPage(QWidget):
         self._phone_remote_status = _StatusLabel("Status: Disabled")
         layout.addWidget(self._phone_remote_status)
 
-        self._add_card("connections", card)
+        self._add_card("connections", card, key="phone_remote")
 
     def _on_phone_remote_toggled(self, checked: bool) -> None:
         """Update setting and reset client."""
@@ -2398,7 +2721,7 @@ class SettingsPage(QWidget):
         self._bluetooth_remote_status = _StatusLabel("Status: Disabled")
         layout.addWidget(self._bluetooth_remote_status)
 
-        self._add_card("connections", card)
+        self._add_card("connections", card, key="bluetooth_remote")
 
     def _on_bluetooth_remote_toggled(self, checked: bool) -> None:
         """Update setting and reset client."""
@@ -2485,7 +2808,7 @@ class SettingsPage(QWidget):
         layout.addWidget(self._wan_remote_status)
         self._wan_remote_enable.toggled.connect(self._on_wan_remote_toggled)
 
-        self._add_card("connections", card)
+        self._add_card("connections", card, key="wan_remote")
 
     def _on_wan_remote_toggled(self, checked: bool) -> None:
         """Update setting and reset client."""
@@ -2587,7 +2910,7 @@ class SettingsPage(QWidget):
         self._p2p_text.setMaximumHeight(64)
         self._p2p_text.hide()
         layout.addWidget(self._p2p_text)
-        self._add_card("p2p", card)
+        self._add_card("p2p", card, key="p2p_direct")
 
         tunnel_card, tunnel_layout = _card(
             "Loopback tunnel & helper relay",
@@ -2639,7 +2962,7 @@ class SettingsPage(QWidget):
         tunnel_layout.addLayout(helper_action_row)
         self._p2p_helper_done.connect(self._on_p2p_helper_done)
 
-        self._add_card("p2p", tunnel_card)
+        self._add_card("p2p", tunnel_card, key="p2p_tunnel")
         self._refresh_p2p_state()
 
     def _on_p2p_toggled(self, checked: bool) -> None:

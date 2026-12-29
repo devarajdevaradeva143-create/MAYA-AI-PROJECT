@@ -1046,20 +1046,27 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         font-size: 20px;
     }}
     /* ------------------------------------------------------------
-       Settings — mobile-style list + drill-in section pages
+       Settings — grouped category boxes + focused detail pages
        ------------------------------------------------------------ */
     QWidget#settingsPage {{
         background: {settings_page_bg};
     }}
     QWidget#settingsColumn,
     QWidget#settingsIndexView,
-    QWidget#settingsDetailView {{
+    QWidget#settingsDetailView,
+    QWidget#settingsNavList {{
         background: transparent;
     }}
-    QFrame#settingsNavPanel {{
+    QFrame#settingsNavGroup {{
         background-color: {settings_panel_bg};
         border: 1px solid {settings_panel_border};
         border-radius: 18px;
+    }}
+    QLabel#settingsNavGroupTitle {{
+        background: transparent;
+        font-size: 12px;
+        font-weight: 700;
+        color: {settings_heading};
     }}
     QWidget#settingsPage QLineEdit#settingsSearch {{
         background-color: {settings_input_bg};
@@ -1077,8 +1084,8 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border: 1px solid transparent;
         border-radius: 12px;
         padding: 0px;
-        min-height: 60px;
-        max-height: 64px;
+        min-height: 54px;
+        max-height: 58px;
         text-align: left;
     }}
     QPushButton#settingsNavButton:hover {{

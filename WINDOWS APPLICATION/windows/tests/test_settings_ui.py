@@ -1,4 +1,4 @@
-"""Settings page UX contract: mobile-style list, drill-in, search, dirty chip and theme QSS."""
+"""Settings page UX contract: grouped category boxes, focused drill-in, search, dirty chip and theme QSS."""
 
 from __future__ import annotations
 
@@ -14,7 +14,11 @@ from PySide6.QtWidgets import (
 )
 
 from app.settings_repository import SettingsRepository
-from app.ui.pages.settings_page import NAV_SECTIONS, SettingsPage
+from app.ui.pages.settings_page import (
+    NAV_SECTIONS,
+    SETTINGS_HOME_GROUPS,
+    SettingsPage,
+)
 from app.ui.theme import DARK, LIGHT, build_qss
 
 SAMPLE = """ui:
@@ -42,17 +46,19 @@ def _page(qtbot, tmp_path: Path) -> tuple[SettingsPage, SettingsRepository]:
     return page, repo
 
 
-def test_settings_builds_mobile_style_list_with_all_sections(
+def test_settings_builds_boxed_category_list_with_clickable_rows(
     qtbot, tmp_path: Path
 ) -> None:
     page, _repo = _page(qtbot, tmp_path)
+    row_count = sum(len(group[5]) for group in SETTINGS_HOME_GROUPS)
 
     assert page.objectName() == "settingsPage"
     assert isinstance(page, QWidget)
-    nav = page.findChild(QFrame, "settingsNavPanel")
-    assert nav is not None
-    assert nav.height() > 6 * 56, "settings rows stack vertically like a phone list"
-    assert nav.width() > nav.height(), "list stays inside the centred mobile column"
+    groups = page.findChildren(QFrame, "settingsNavGroup")
+    assert len(groups) == len(SETTINGS_HOME_GROUPS) == 8
+    assert all(group.isVisible() for group in groups)
+    assert row_count > len(SETTINGS_HOME_GROUPS) > 6
+    assert len(page._nav_buttons) == row_count == 22
     assert page.findChild(QFrame, "settingsActionBar") is not None
     assert page.findChild(QScrollArea, "settingsScroll") is not None
     assert page.findChild(QWidget, "settingsIndexView").isVisible()
@@ -61,76 +67,128 @@ def test_settings_builds_mobile_style_list_with_all_sections(
     assert page._search_input.objectName() == "settingsSearch"
     assert page._search_input.accessibleName() == "Search settings"
     assert [key for key, _label, _description in NAV_SECTIONS] == list(page._sections)
+    assert len(page._card_keys) == sum(
+        len(cards) for cards in page._section_cards.values()
+    )
+    assert all(
+        (section, card_key) in page._card_keys
+        for section, card_key, _group in page._row_targets.values()
+    )
     assert all(button.isEnabled() for button in page._nav_buttons.values())
-    assert not page._nav_buttons["general"].isChecked()
-    assert all(button.height() >= 58 for button in page._nav_buttons.values())
-    subtitles = page.findChildren(QLabel, "settingsNavSubtitle")
-    assert len(subtitles) == len(NAV_SECTIONS)
-    assert len(page.findChildren(QLabel, "settingsNavChevron")) == len(NAV_SECTIONS)
+    assert not any(button.isChecked() for button in page._nav_buttons.values())
+    assert all(button.height() >= 52 for button in page._nav_buttons.values())
+    assert page._nav_scroll.verticalScrollBar().maximum() > 0
+    assert len(page.findChildren(QLabel, "settingsNavGroupTitle")) == 8
+    assert len(page.findChildren(QLabel, "settingsNavSubtitle")) == row_count
+    assert len(page.findChildren(QLabel, "settingsNavChevron")) == row_count
     assert page._discard_button.isEnabled() is False
 
 
-def test_list_rows_open_one_section_at_a_time_and_back_returns_to_list(
+def test_category_rows_open_one_focused_card_at_a_time_and_back_returns_to_list(
     qtbot, tmp_path: Path
 ) -> None:
     page, _repo = _page(qtbot, tmp_path)
     assert page._index_view.isVisible()
     assert [key for key in page._sections if page._sections[key].isVisible()] == []
+    group_titles = {group[0]: group[1] for group in SETTINGS_HOME_GROUPS}
 
-    for key in ("general", "engine", "connections", "server", "p2p"):
-        page._nav_buttons[key].click()
+    cases = (
+        ("theme", "general", "appearance"),
+        ("start_with_windows", "general", "startup"),
+        ("native_self_test", "general", "native_core"),
+        ("security_pin", "security", "pin"),
+        ("security_hello", "security", "hello"),
+        ("engine_cloud", "engine", "engine_cloud"),
+        ("connection_wan", "connections", "wan_remote"),
+        ("server_pairing", "server", "phone_server"),
+        ("p2p_tunnel", "p2p", "p2p_tunnel"),
+    )
+    for row_id, section_key, card_key in cases:
+        page._nav_buttons[row_id].click()
         QApplication.processEvents()
 
-        assert page.current_section == key
-        assert page._nav_buttons[key].isChecked()
+        assert page.current_row == row_id
+        assert page.current_section == section_key
+        assert page._nav_buttons[row_id].isChecked()
         assert page._detail_view.isVisible()
         assert not page._index_view.isVisible()
         visible = [k for k, section in page._sections.items() if section.isVisible()]
-        assert visible == [key], "only the opened section stays on screen"
+        assert visible == [section_key], "only the opened section stays on screen"
+        visible_cards = [
+            card for card in page._section_cards[section_key] if card.isVisible()
+        ]
+        assert visible_cards == [page._card_keys[(section_key, card_key)]]
         assert page._scroll.verticalScrollBar().value() == 0
+        heading_text = page._section_headers[section_key][1].text()
+        assert heading_text == group_titles[page._row_targets[row_id][2]]
 
         page._back_button.click()
         QApplication.processEvents()
+        assert page.current_row is None
         assert page._index_view.isVisible()
         assert not page._detail_view.isVisible()
         assert all(section.isHidden() for section in page._sections.values())
         assert not any(button.isChecked() for button in page._nav_buttons.values())
+        assert all(not card.isHidden() for card in page._card_keys.values())
+        assert all(box.isVisible() for box in page._nav_groups.values())
+        assert all(button.isVisible() for button in page._nav_buttons.values())
 
     page._select_section("engine", scroll=False)
     assert page.current_section == "engine"
-    assert page._nav_buttons["engine"].isChecked()
-    assert [k for k, section in page._sections.items() if section.isVisible()] == ["engine"]
+    assert page.current_row is None
+    assert page._section_headers["engine"][1].text() == "AI Engine"
+    assert [k for k, section in page._sections.items() if section.isVisible()] == [
+        "engine"
+    ]
+    assert all(card.isVisible() for card in page._section_cards["engine"])
 
 
-def test_search_filters_sections_and_cards(qtbot, tmp_path: Path) -> None:
+def test_search_filters_category_boxes_and_rows_without_leaving_home(
+    qtbot, tmp_path: Path
+) -> None:
     page, _repo = _page(qtbot, tmp_path)
 
-    # Matches inside one card only: only that card stays visible.
     page._search_input.setText("API key")
+    assert page._index_view.isVisible()
+    assert not page._detail_view.isVisible()
     assert page._visible_sections() == ["engine"]
-    assert [card.isVisible() for card in page._section_cards["engine"]] == [False, True]
-    assert not page._nav_buttons["general"].isEnabled()
-    assert page._nav_buttons["engine"].isEnabled()
-    assert page._detail_view.isVisible()
+    assert [gid for gid, box in page._nav_groups.items() if box.isVisible()] == [
+        "engine"
+    ]
+    assert page._nav_buttons["engine_cloud"].isVisible()
+    assert page._nav_buttons["engine_cloud"].isEnabled()
+    assert not page._nav_buttons["engine_local"].isVisible()
+    assert not page._nav_buttons["engine_local"].isEnabled()
+    assert not page._nav_buttons["security_pin"].isEnabled()
 
-    # Matches a section heading: every card in that section stays visible.
+    # Matches a single row inside a multi-row category.
+    page._search_input.setText("Windows Hello")
+    assert page._visible_sections() == ["security"]
+    assert page._nav_buttons["security_hello"].isVisible()
+    assert not page._nav_buttons["security_pin"].isVisible()
+    assert not page._nav_buttons["security_voiceprint"].isVisible()
+
+    # Matches the category title: every row in that category stays visible.
     page._search_input.setText("AI Engine")
     assert page._visible_sections() == ["engine"]
-    assert all(card.isVisible() for card in page._section_cards["engine"])
+    assert page._nav_buttons["engine_local"].isVisible()
+    assert page._nav_buttons["engine_cloud"].isVisible()
 
     page._search_input.setText("not-a-real-setting")
     assert page._visible_sections() == []
     assert page._no_results.isVisible()
     assert "not-a-real-setting" in page._no_results.text()
-    assert page._nav_empty.isVisible()
+    assert not page._nav_scroll.isVisible()
+    assert not any(box.isVisible() for box in page._nav_groups.values())
     assert page._index_view.isVisible()
     assert not page._detail_view.isVisible()
-    assert all(not button.isEnabled() for button in page._nav_buttons.values())
 
     page._search_input.clear()
     assert len(page._visible_sections()) == len(NAV_SECTIONS)
     assert not page._no_results.isVisible()
-    assert not page._nav_empty.isVisible()
+    assert page._nav_scroll.isVisible()
+    assert all(box.isVisible() for box in page._nav_groups.values())
+    assert all(button.isVisible() for button in page._nav_buttons.values())
     assert all(button.isEnabled() for button in page._nav_buttons.values())
     assert page._index_view.isVisible()
     assert not page._detail_view.isVisible()
@@ -139,7 +197,7 @@ def test_search_filters_sections_and_cards(qtbot, tmp_path: Path) -> None:
 def test_showing_settings_again_returns_to_the_list(qtbot, tmp_path: Path) -> None:
     page, _repo = _page(qtbot, tmp_path)
 
-    page._select_section("engine")
+    page._open_setting("engine_cloud")
     assert page._detail_view.isVisible()
     page.hide()
     page.show()
@@ -149,18 +207,26 @@ def test_showing_settings_again_returns_to_the_list(qtbot, tmp_path: Path) -> No
     assert not page._detail_view.isVisible()
 
 
-def test_back_button_clears_active_search(qtbot, tmp_path: Path) -> None:
+def test_opening_search_result_clears_search_and_back_shows_full_list(
+    qtbot, tmp_path: Path
+) -> None:
     page, _repo = _page(qtbot, tmp_path)
 
     page._search_input.setText("API key")
-    assert page._detail_view.isVisible()
-    page._back_button.click()
+    page._nav_buttons["engine_cloud"].click()
     QApplication.processEvents()
 
+    assert page._detail_view.isVisible()
+    assert page._search_input.text() == ""
+    assert [card.isVisible() for card in page._section_cards["engine"]] == [False, True]
+
+    page._back_button.click()
+    QApplication.processEvents()
     assert page._index_view.isVisible()
     assert page._search_input.text() == ""
     assert len(page._visible_sections()) == len(NAV_SECTIONS)
     assert all(not card.isHidden() for card in page._section_cards["engine"])
+    assert all(box.isVisible() for box in page._nav_groups.values())
 
 
 def test_unsaved_changes_chip_tracks_staged_settings_and_clears_on_save(
@@ -229,7 +295,9 @@ def test_status_lines_carry_semantic_tones(qtbot, tmp_path: Path) -> None:
     assert page._server_status.property("state") == "warn"
 
 
-def test_sync_engine_choice_updates_settings_from_chat_selector(qtbot, tmp_path: Path) -> None:
+def test_sync_engine_choice_updates_settings_from_chat_selector(
+    qtbot, tmp_path: Path
+) -> None:
     page, repo = _page(qtbot, tmp_path)
     assert page._hardware_select.currentText() == "Auto"
 
@@ -253,7 +321,8 @@ def test_sync_engine_choice_updates_settings_from_chat_selector(qtbot, tmp_path:
 def test_settings_theme_qss_covers_new_shell_in_dark_and_light() -> None:
     required_selectors = (
         "QWidget#settingsPage",
-        "QFrame#settingsNavPanel",
+        "QFrame#settingsNavGroup",
+        "QLabel#settingsNavGroupTitle",
         "QPushButton#settingsNavButton:checked",
         "QScrollArea#settingsScroll",
         "QScrollArea#settingsNavScroll",
@@ -282,4 +351,5 @@ def test_settings_theme_qss_covers_new_shell_in_dark_and_light() -> None:
         for selector in required_selectors:
             assert selector in qss
         assert "settings_page_bg" not in qss
+        assert "settingsNavPanel" not in qss
     assert build_qss(DARK) != build_qss(LIGHT)

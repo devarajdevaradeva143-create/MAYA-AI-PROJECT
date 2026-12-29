@@ -138,7 +138,8 @@ def test_security_section_exists_and_starts_unprotected(qtbot, tmp_path: Path) -
     keys = [key for key, _label, _desc in NAV_SECTIONS]
     assert "security" in keys
     assert keys == list(page._sections)
-    assert page._nav_buttons["security"].isEnabled()
+    assert page._nav_buttons["security_pin"].isEnabled()
+    assert all(page._nav_buttons[row_id].isEnabled() for row_id in page._nav_group_rows["security"])
     assert len(page._section_cards["security"]) >= 5
 
     assert page._pin_status.text().startswith("Status: Off")
