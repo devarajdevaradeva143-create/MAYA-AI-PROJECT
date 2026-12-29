@@ -1,4 +1,4 @@
-"""Qt workers: chat streaming, engine health, monitor snapshots, server start.
+"""Qt workers: chat, engine health, snapshots, security probes, server start.
 
 Every worker here runs off the UI thread and talks back through signals only
 (no widget / Qt call is made from the worker thread).
@@ -121,6 +121,46 @@ class MonitorSnapshotWorker(QRunnable):
             return
 
         self.signals.result.emit(snapshot)
+
+
+class HelloCheckWorker(QThread):
+    """Probes Windows Hello availability off the UI thread (subprocess ~2 s)."""
+
+    result = Signal(bool, object)  # available, error
+
+    def __init__(self, security: Any, parent: Any = None) -> None:
+        super().__init__(parent)
+        self._security = security
+
+    def run(self) -> None:
+        try:
+            st = self._security.face_status()
+        except Exception as exc:  # noqa: BLE001 - surfaced to the page
+            self.result.emit(False, str(exc))
+            return
+        available = bool(st.get("available")) if isinstance(st, dict) else False
+        err = st.get("error") if isinstance(st, dict) else None
+        self.result.emit(available, err)
+
+
+class VoiceChallengeWorker(QThread):
+    """Records one voice challenge sample and verifies the voiceprint."""
+
+    result = Signal(object)  # dict from SecurityService.voice_challenge
+
+    def __init__(self, security: Any, seconds: int = 5, parent: Any = None) -> None:
+        super().__init__(parent)
+        self._security = security
+        self._seconds = int(seconds)
+
+    def run(self) -> None:
+        try:
+            res = self._security.voice_challenge(self._seconds)
+        except Exception as exc:  # noqa: BLE001 - surfaced to the page
+            res = {"ok": False, "error": str(exc)}
+        if not isinstance(res, dict):
+            res = {"ok": False, "error": str(res)}
+        self.result.emit(res)
 
 
 class ServerStartWorker(QThread):

@@ -1,4 +1,4 @@
-"""Left navigation sidebar (logo, 8 sections, version footer)."""
+"""Left navigation sidebar (logo, 7 sections, version footer)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from app.ui.theme import NEON_CYAN, SIDEBAR_WIDTH
 NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("chat", "💬", "Chat"),
     ("voice", "🎤", "Voice"),
-    ("pc", "🖥️", "PC Control"),
     ("monitor", "📊", "Monitoring"),
     ("phone_remote", "📱", "Phone Remote"),
     ("teacher", "📚", "English Teacher"),

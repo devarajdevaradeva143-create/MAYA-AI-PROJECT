@@ -21,7 +21,7 @@ docs\API-CONTRACT.md
 
 ## Status
 
-Build complete — all 7 pages wired (chat, voice, pc, monitor, teacher, security, settings).
+Build complete — all 7 pages wired (chat, voice, monitor, phone remote, teacher, security, settings). PC Control page removed from the UI; phone-server PC actions remain.
 243 tests pass (1 skipped), ruff clean. One-folder build at `dist\mayaai\mayaai.exe`
 (folder build = no per-launch `%TEMP%` extraction, opens in ~2 s instead of ~18 s).
 

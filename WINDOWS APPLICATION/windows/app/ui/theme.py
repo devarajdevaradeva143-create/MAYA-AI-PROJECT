@@ -489,6 +489,14 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border: 1px solid {NEON_CYAN};
         border-radius: 22px;
     }}
+    QFrame#micPill[state="listening"] {{
+        border: 1px solid {NEON_CYAN};
+        background-color: {neon_rgba("#0E2F55", 0.78)};
+    }}
+    QFrame#micPill[state="locked"] {{
+        border: 1px solid {neon_rgba("#F87171", 0.70)};
+        background-color: {neon_rgba("#3A1520", 0.68)};
+    }}
     QLabel#micPillText {{
         font-size: 15px;
         font-weight: 600;
@@ -709,6 +717,21 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QPushButton#ghostNeo:hover {{
         background-color: {neon_rgba(NEON_CYAN, 0.14)};
         color: #FFFFFF;
+    }}
+    QPushButton#ghostNeo:checked {{
+        background-color: {neon_rgba(NEON_CYAN, 0.20)};
+        border: 1px solid {NEON_CYAN};
+        color: #FFFFFF;
+        font-weight: 600;
+    }}
+    QPushButton#ghostNeo:disabled {{
+        background: transparent;
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.18)};
+        color: {neon_rgba("#BFE3FF", 0.40)};
+    }}
+    QPlainTextEdit#voiceTranscript {{
+        font-family: "Cascadia Mono", "Consolas", monospace;
+        font-size: 11px;
     }}
     /* ------------------------------------------------------------
        System Monitor dashboard (Monitoring page, mockup design)
@@ -1053,9 +1076,35 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QWidget#settingsPage QPushButton#settingsPrimaryButton:pressed {{
         background-color: {accent};
     }}
+    QWidget#settingsPage QPushButton#settingsDangerButton {{
+        background-color: {p.rgba("error", 0.10)};
+        border: 1px solid {p.rgba("error", 0.35)};
+        border-radius: 10px;
+        padding: 7px 14px;
+        min-height: 22px;
+        color: {p.error};
+        font-size: 12px;
+        font-weight: 600;
+    }}
+    QWidget#settingsPage QPushButton#settingsDangerButton:hover {{
+        background-color: {p.rgba("error", 0.18)};
+        border-color: {p.error};
+        color: {p.error};
+    }}
+    QWidget#settingsPage QPushButton#settingsDangerButton:disabled {{
+        background-color: {settings_button_bg};
+        border-color: {settings_card_border};
+        color: {settings_text_dim};
+    }}
+    QWidget#settingsPage QPushButton#settingsButton:focus,
+    QWidget#settingsPage QPushButton#settingsPrimaryButton:focus,
+    QWidget#settingsPage QPushButton#settingsDangerButton:focus {{
+        border-color: {accent};
+    }}
     QWidget#settingsPage QLineEdit,
     QWidget#settingsPage QPlainTextEdit,
-    QWidget#settingsPage QComboBox {{
+    QWidget#settingsPage QComboBox,
+    QWidget#settingsPage QSpinBox {{
         background-color: {settings_input_bg};
         border: 1px solid {settings_input_border};
         border-radius: 10px;
@@ -1064,7 +1113,8 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QWidget#settingsPage QLineEdit:focus,
     QWidget#settingsPage QPlainTextEdit:focus,
-    QWidget#settingsPage QComboBox:focus {{
+    QWidget#settingsPage QComboBox:focus,
+    QWidget#settingsPage QSpinBox:focus {{
         border-color: {accent};
     }}
     QWidget#settingsPage QComboBox QAbstractItemView {{

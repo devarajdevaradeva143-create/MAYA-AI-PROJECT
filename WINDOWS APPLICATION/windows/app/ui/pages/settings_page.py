@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -42,11 +43,12 @@ from app.services.cloud_service import CloudAdapter
 from app.services.engine_service import EngineAdapter
 from app.services.p2p_service import get_p2p_service
 from app.services.phone_remote_client import reset_phone_remote_client
+from app.services.security_service import SecurityService
 from app.services.server_service import lan_ip, shared_server_service
 from app.services.wan_remote_client import reset_wan_client
 from app.settings_repository import SettingsError, SettingsRepository
 from app.ui.theme import MODES, ThemeManager
-from app.ui.workers import ServerStartWorker
+from app.ui.workers import HelloCheckWorker, ServerStartWorker
 
 logger = logging.getLogger("maya.ui.settings")
 
@@ -57,6 +59,7 @@ QR_VISIBLE_SECONDS = 120
 # Left-hand section navigation: (key, label, description).
 NAV_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("general", "General", "Appearance, startup and tray behaviour"),
+    ("security", "Security", "PIN lock, Windows Hello, voiceprint and auto-lock"),
     ("engine", "AI Engine", "Lemonade local engine and Gemini cloud"),
     ("connections", "Connections", "Phone Remote, Bluetooth and Internet/WAN"),
     ("server", "Phone Server", "LAN pairing server, PIN and QR code"),
@@ -214,6 +217,7 @@ class SettingsPage(QWidget):
         server_factory: Callable[[], Any] | None = None,
         cloud: Any | None = None,
         engine: Any | None = None,
+        security: SecurityService | None = None,
         probe_engine: bool = True,
     ) -> None:
         super().__init__()
@@ -222,9 +226,11 @@ class SettingsPage(QWidget):
         self._cloud = cloud or CloudAdapter()
         self._server_factory = server_factory or shared_server_service
         self._engine = engine
+        self._security = security or SecurityService()
         self._probe_engine = probe_engine
         self._engine_health_running = False
         self._server_start_worker: ServerStartWorker | None = None
+        self._hello_worker: HelloCheckWorker | None = None
         self._loading = True
         self._saved_changes: dict[str, Any] = {}
         self._sections: dict[str, QWidget] = {}
@@ -261,6 +267,7 @@ class SettingsPage(QWidget):
         # Build order is the on-screen section order in the scroll area.
         self._build_appearance()
         self._build_startup()
+        self._build_security()
         self._build_engines()
         self._build_phone_remote()
         self._build_bluetooth_remote()
@@ -269,6 +276,7 @@ class SettingsPage(QWidget):
         self._build_p2p()
         self._scroll_layout.addStretch(1)
         self._load()
+        self._refresh_security_state()
         self._apply_search("")
 
     # -- layout scaffolding -------------------------------------------
@@ -282,7 +290,7 @@ class SettingsPage(QWidget):
         header.setSpacing(2)
         title = QLabel("Settings")
         title.setObjectName("settingsPageTitle")
-        subtitle = QLabel("Make Maya yours — appearance, AI engine, and phone connections.")
+        subtitle = QLabel("Make Maya yours — appearance, AI engine, security and connections.")
         subtitle.setObjectName("settingsPageSubtitle")
         subtitle.setWordWrap(True)
         header.addWidget(title)
@@ -332,7 +340,7 @@ class SettingsPage(QWidget):
 
         nav_hint = QLabel(
             "Engine and connection switches apply instantly. "
-            "Appearance and startup are saved with Save settings."
+            "Appearance, startup and auto-lock are saved with Save settings."
         )
         nav_hint.setObjectName("settingsRowHint")
         nav_hint.setWordWrap(True)
@@ -431,9 +439,17 @@ class SettingsPage(QWidget):
         self._section_cards.setdefault(section_key, []).append(card)
 
     @staticmethod
-    def _make_button(text: str, *, primary: bool = False) -> QPushButton:
+    def _make_button(
+        text: str, *, primary: bool = False, danger: bool = False
+    ) -> QPushButton:
         button = QPushButton(text)
-        button.setObjectName("settingsPrimaryButton" if primary else "settingsButton")
+        if danger:
+            name = "settingsDangerButton"
+        elif primary:
+            name = "settingsPrimaryButton"
+        else:
+            name = "settingsButton"
+        button.setObjectName(name)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         return button
 
@@ -613,6 +629,395 @@ class SettingsPage(QWidget):
         self._paint_switch(self._autostart, actual)
         if not ok:
             self._autostart.setToolTip("Could not update the Windows startup entry.")
+
+    # -- security -----------------------------------------------------
+    def _build_security(self) -> None:
+        self._section_layout(
+            "security",
+            "Security",
+            "Protect Maya on this laptop with an app PIN, Windows Hello, voiceprint "
+            "and auto-lock. Everything stays local.",
+        )
+
+        # -- App PIN lock ------------------------------------------------
+        pin_card, pin_layout = _card(
+            "App PIN lock",
+            "The PIN is stored only as a salted PBKDF2 hash in the local security "
+            "store — never in settings.yaml and never in the cloud.",
+        )
+        self._pin_status = _StatusLabel("Status: —")
+        pin_layout.addWidget(self._pin_status)
+
+        pin_row = QHBoxLayout()
+        pin_row.setSpacing(8)
+        pin_row.addWidget(self._field_label("New PIN", 90))
+        self._security_pin_input = QLineEdit()
+        self._security_pin_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._security_pin_input.setMaxLength(12)
+        self._security_pin_input.setPlaceholderText("4+ digits")
+        self._security_pin_input.setAccessibleName("New app PIN")
+        self._security_pin_input.returnPressed.connect(self._on_security_pin_save)
+        pin_row.addWidget(self._security_pin_input, 1)
+        pin_row.addWidget(self._field_label("Confirm", 80))
+        self._security_pin_confirm = QLineEdit()
+        self._security_pin_confirm.setEchoMode(QLineEdit.EchoMode.Password)
+        self._security_pin_confirm.setMaxLength(12)
+        self._security_pin_confirm.setPlaceholderText("Repeat new PIN")
+        self._security_pin_confirm.setAccessibleName("Confirm new app PIN")
+        self._security_pin_confirm.returnPressed.connect(self._on_security_pin_save)
+        pin_row.addWidget(self._security_pin_confirm, 1)
+        pin_layout.addLayout(pin_row)
+
+        self._security_old_pin_row = QWidget()
+        old_pin_layout = QHBoxLayout(self._security_old_pin_row)
+        old_pin_layout.setContentsMargins(0, 0, 0, 0)
+        old_pin_layout.setSpacing(8)
+        old_pin_layout.addWidget(self._field_label("Current PIN", 90))
+        self._security_old_pin_input = QLineEdit()
+        self._security_old_pin_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._security_old_pin_input.setMaxLength(12)
+        self._security_old_pin_input.setPlaceholderText("Required to change the PIN")
+        self._security_old_pin_input.setAccessibleName("Current app PIN")
+        self._security_old_pin_input.returnPressed.connect(self._on_security_pin_save)
+        old_pin_layout.addWidget(self._security_old_pin_input, 1)
+        old_pin_layout.addWidget(self._field_label("", 80))
+        pin_layout.addWidget(self._security_old_pin_row)
+
+        pin_actions = QHBoxLayout()
+        pin_actions.setSpacing(8)
+        self._security_pin_btn = self._make_button("Set PIN", primary=True)
+        self._security_pin_btn.clicked.connect(self._on_security_pin_save)
+        pin_actions.addWidget(self._security_pin_btn)
+        self._security_lock_btn = self._make_button("Lock now")
+        self._security_lock_btn.setToolTip("Lock Maya now; unlock from the Voice page or next launch")
+        self._security_lock_btn.clicked.connect(self._on_security_lock_now)
+        pin_actions.addWidget(self._security_lock_btn)
+        pin_actions.addStretch(1)
+        pin_layout.addLayout(pin_actions)
+
+        self._security_pin_msg = _StatusLabel("")
+        pin_layout.addWidget(self._security_pin_msg)
+        self._add_card("security", pin_card)
+
+        # -- Windows Hello -----------------------------------------------
+        hello_card, hello_layout = _card(
+            "Windows Hello",
+            "Verify it's you through Windows Hello (face or fingerprint). Set it up "
+            "in Windows Settings first.",
+        )
+        self._hello_status = _StatusLabel("Status: Not checked")
+        hello_layout.addWidget(self._hello_status)
+
+        hello_row = QHBoxLayout()
+        hello_row.setSpacing(8)
+        self._hello_check_btn = self._make_button("Check availability")
+        self._hello_check_btn.clicked.connect(self._on_hello_check)
+        hello_row.addWidget(self._hello_check_btn)
+        self._hello_verify_btn = self._make_button("Verify now")
+        self._hello_verify_btn.setToolTip("Ask Windows Hello to verify you and unlock Maya")
+        self._hello_verify_btn.clicked.connect(self._on_hello_verify)
+        hello_row.addWidget(self._hello_verify_btn)
+        self._hello_settings_btn = self._make_button("Open sign-in settings")
+        self._hello_settings_btn.clicked.connect(self._on_hello_settings)
+        hello_row.addWidget(self._hello_settings_btn)
+        hello_row.addStretch(1)
+        hello_layout.addLayout(hello_row)
+
+        self._hello_msg = _StatusLabel("")
+        hello_layout.addWidget(self._hello_msg)
+        self._add_card("security", hello_card)
+
+        # -- Voiceprint ---------------------------------------------------
+        voice_card, voice_layout = _card(
+            "Voiceprint",
+            "Enroll your spoken phrase so Maya can recognize your voice locally. "
+            "Audio is discarded; only salted hashes and the speaker vector are kept.",
+        )
+        self._voiceprint_status = _StatusLabel("Status: —")
+        voice_layout.addWidget(self._voiceprint_status)
+
+        voice_row = QHBoxLayout()
+        voice_row.setSpacing(8)
+        self._voiceprint_enroll_btn = self._make_button("Enroll voiceprint", primary=True)
+        self._voiceprint_enroll_btn.clicked.connect(self._on_voiceprint_enroll)
+        voice_row.addWidget(self._voiceprint_enroll_btn)
+        self._voiceprint_reset_btn = self._make_button("Reset voiceprint", danger=True)
+        self._voiceprint_reset_btn.clicked.connect(self._on_voiceprint_reset)
+        voice_row.addWidget(self._voiceprint_reset_btn)
+        voice_row.addStretch(1)
+        voice_layout.addLayout(voice_row)
+
+        self._voiceprint_msg = _StatusLabel("")
+        voice_layout.addWidget(self._voiceprint_msg)
+        self._add_card("security", voice_card)
+
+        # -- Auto-lock (watchdog) -----------------------------------------
+        lock_card, lock_layout = _card(
+            "Auto-lock (watchdog)",
+            "Thresholds used by the Maya security watchdog. Use 0 to turn a check "
+            "off. Saved to settings.yaml with Save settings.",
+        )
+        self._watchdog_idle = self._add_minutes_row(
+            lock_layout,
+            "Lock after idle",
+            "Minutes without keyboard or mouse input before Maya locks.",
+            240,
+        )
+        self._watchdog_session = self._add_minutes_row(
+            lock_layout,
+            "Maximum session",
+            "Force a lock after this many minutes since the last unlock.",
+            1440,
+        )
+        self._watchdog_voice = self._add_minutes_row(
+            lock_layout,
+            "Voice re-check",
+            "Ask for the enrolled spoken phrase every N minutes when voiceprint is on.",
+            240,
+        )
+        self._add_card("security", lock_card)
+
+        # -- Recent activity ----------------------------------------------
+        audit_card, audit_layout = _card(
+            "Recent security activity",
+            "Wrong PIN attempts and other alerts recorded locally on this laptop.",
+        )
+        self._security_audit_view = QPlainTextEdit()
+        self._security_audit_view.setObjectName("settingsCode")
+        self._security_audit_view.setReadOnly(True)
+        self._security_audit_view.setMaximumHeight(96)
+        self._security_audit_view.setPlainText("No security alerts recorded.")
+        audit_layout.addWidget(self._security_audit_view)
+        self._add_card("security", audit_card)
+
+    def _add_minutes_row(
+        self, layout: QVBoxLayout, title: str, hint: str, maximum: int
+    ) -> QSpinBox:
+        row = QWidget()
+        row_layout = QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 2, 0, 2)
+        row_layout.setSpacing(14)
+
+        text_layout = QVBoxLayout()
+        text_layout.setSpacing(2)
+        title_label = QLabel(title)
+        title_label.setObjectName("settingsRowTitle")
+        title_label.setWordWrap(True)
+        text_layout.addWidget(title_label)
+        hint_label = QLabel(hint)
+        hint_label.setObjectName("settingsRowHint")
+        hint_label.setWordWrap(True)
+        text_layout.addWidget(hint_label)
+        row_layout.addLayout(text_layout, 1)
+
+        spin = QSpinBox()
+        spin.setRange(0, maximum)
+        spin.setSingleStep(5)
+        spin.setSuffix(" min")
+        spin.setSpecialValueText("Off")
+        spin.setFixedWidth(110)
+        spin.setAccessibleName(title)
+        spin.valueChanged.connect(self._update_dirty_state)
+        row_layout.addWidget(spin, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(row)
+        return spin
+
+    def _refresh_security_state(self) -> None:
+        """Sync the security cards with the real PIN, Hello, voiceprint and alerts."""
+        try:
+            self._security.reload()
+        except Exception:  # noqa: BLE001 - a missing store must not block Settings
+            pass
+        try:
+            pin_set = bool(self._security.pin_is_set())
+            locked = bool(self._security.session_locked())
+        except Exception:  # noqa: BLE001 - fail soft
+            pin_set, locked = False, False
+        if pin_set:
+            state_text = "locked" if locked else "unlocked"
+            self._pin_status.set_status(f"Status: PIN lock on — {state_text}", "ok")
+            self._security_pin_btn.setText("Change PIN")
+            self._security_old_pin_row.setVisible(True)
+            self._security_lock_btn.setEnabled(True)
+        else:
+            self._pin_status.set_status("Status: Off — no app PIN set", "warn")
+            self._security_pin_btn.setText("Set PIN")
+            self._security_old_pin_row.setVisible(False)
+            self._security_lock_btn.setEnabled(False)
+
+        try:
+            vs = self._security.voice_status()
+        except Exception as exc:  # noqa: BLE001 - shown in the card
+            vs = {"error": str(exc)}
+        enrolled = bool(vs.get("enrolled")) if isinstance(vs, dict) else False
+        error = vs.get("error") if isinstance(vs, dict) else None
+        if enrolled:
+            variants = int(vs.get("variants", 0) or 0)
+            self._voiceprint_status.set_status(
+                f"Status: Enrolled — {variants} phrase variant(s) stored locally", "ok"
+            )
+            self._voiceprint_reset_btn.setEnabled(True)
+        elif error:
+            self._voiceprint_status.set_status(f"Status: Unavailable — {error}", "error")
+            self._voiceprint_reset_btn.setEnabled(False)
+        else:
+            self._voiceprint_status.set_status("Status: Not enrolled", "neutral")
+            self._voiceprint_reset_btn.setEnabled(False)
+
+        try:
+            alerts = list(self._security.alerts() or [])
+        except Exception:  # noqa: BLE001 - audit card is informational only
+            alerts = []
+        lines = [
+            f"{item.get('timestamp', '')} — {item.get('detail', '')}"
+            for item in alerts[-20:]
+            if isinstance(item, dict)
+        ]
+        self._security_audit_view.setPlainText(
+            "\n".join(lines) if lines else "No security alerts recorded."
+        )
+
+    def _on_security_pin_save(self) -> None:
+        pin = self._security_pin_input.text().strip()
+        if len(pin) < 4 or len(pin) > 12 or not pin.isdigit():
+            self._security_pin_msg.set_status(
+                "PIN must be 4–12 digits.", "error"
+            )
+            return
+        if self._security_pin_confirm.text().strip() != pin:
+            self._security_pin_msg.set_status("PINs do not match.", "error")
+            return
+        try:
+            if self._security.pin_is_set():
+                old_pin = self._security_old_pin_input.text().strip()
+                if not old_pin:
+                    self._security_pin_msg.set_status(
+                        "Enter your current PIN to change it.", "error"
+                    )
+                    return
+                msg = str(self._security.set_pin(pin, old_pin))
+            else:
+                msg = str(self._security.set_pin(pin))
+        except Exception as exc:  # noqa: BLE001 - fail soft
+            msg = str(exc)
+        if msg.lower().startswith("pin set"):
+            self._security_pin_msg.set_status(msg, "ok")
+            self._security_pin_input.clear()
+            self._security_pin_confirm.clear()
+            self._security_old_pin_input.clear()
+        else:
+            self._security_pin_msg.set_status(msg, "error")
+        self._refresh_security_state()
+
+    def _on_security_lock_now(self) -> None:
+        try:
+            msg = str(self._security.lock())
+        except Exception as exc:  # noqa: BLE001 - fail soft
+            msg = str(exc)
+        locked = "locked" in msg.lower() and "no pin" not in msg.lower()
+        self._security_pin_msg.set_status(msg, "ok" if locked else "warn")
+        self._refresh_security_state()
+
+    def _on_hello_check(self) -> None:
+        worker = self._hello_worker
+        if worker is not None and worker.isRunning():
+            return
+        self._hello_check_btn.setEnabled(False)
+        self._hello_status.set_status("Status: Checking…", "neutral")
+        worker = HelloCheckWorker(self._security, self)
+        worker.result.connect(self._on_hello_result)
+        worker.finished.connect(self._release_hello_worker)
+        self._hello_worker = worker
+        try:
+            worker.start()
+        except Exception as exc:  # noqa: BLE001 - thread pool refusal is rare
+            self._hello_worker = None
+            self._hello_check_btn.setEnabled(True)
+            self._hello_status.set_status(f"Status: Error — {exc}", "error")
+            worker.deleteLater()
+
+    def _on_hello_result(self, available: bool, error: object) -> None:
+        if available:
+            self._hello_status.set_status("Status: Available — ready to verify", "ok")
+            self._hello_msg.set_status(str(error or "Windows Hello is available."), "ok")
+        else:
+            self._hello_status.set_status("Status: Not available", "warn")
+            self._hello_msg.set_status(
+                str(error or "Windows Hello is not set up on this PC."), "warn"
+            )
+
+    def _release_hello_worker(self) -> None:
+        worker = self._hello_worker
+        self._hello_worker = None
+        self._hello_check_btn.setEnabled(True)
+        if worker is not None:
+            worker.deleteLater()
+
+    def _on_hello_verify(self) -> None:
+        try:
+            res = self._security.face_verify()
+        except Exception as exc:  # noqa: BLE001 - shown in the card
+            res = {"ok": False, "error": str(exc)}
+        ok = bool(res.get("ok")) if isinstance(res, dict) else False
+        if ok:
+            try:
+                if self._security.pin_is_set():
+                    self._security.unlock("face")
+            except Exception:  # noqa: BLE001 - verification still succeeded
+                pass
+            self._hello_status.set_status("Status: Available — verified", "ok")
+            self._hello_msg.set_status(
+                "Verified — Maya is unlocked via Windows Hello.", "ok"
+            )
+        else:
+            err = res.get("error") if isinstance(res, dict) else res
+            self._hello_msg.set_status(str(err or "Verification failed."), "error")
+        self._refresh_security_state()
+
+    def _on_hello_settings(self) -> None:
+        try:
+            res = self._security.open_face_settings()
+        except Exception as exc:  # noqa: BLE001 - shown in the card
+            res = {"ok": False, "error": str(exc)}
+        if isinstance(res, dict) and res.get("ok"):
+            self._hello_msg.set_status("Opened Windows sign-in settings.", "ok")
+        else:
+            err = res.get("error") if isinstance(res, dict) else res
+            self._hello_msg.set_status(
+                str(err or "Could not open Windows sign-in settings."), "error"
+            )
+
+    def _on_voiceprint_enroll(self) -> None:
+        from app.ui.voiceprint_wizard import VoiceprintWizard
+
+        wizard = VoiceprintWizard(self._security, self)
+        if wizard.exec() == VoiceprintWizard.DialogCode.Accepted:
+            self._voiceprint_msg.set_status("Voiceprint enrolled.", "ok")
+        else:
+            self._voiceprint_msg.set_status("Enrollment cancelled.", "neutral")
+        self._refresh_security_state()
+
+    def _on_voiceprint_reset(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Reset Voiceprint",
+            "Reset the enrolled voiceprint? Maya will stop recognizing your voice "
+            "until you enroll again.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            res = self._security.voice_reset()
+        except Exception as exc:  # noqa: BLE001 - shown in the card
+            res = {"ok": False, "error": str(exc)}
+        if isinstance(res, dict) and res.get("ok"):
+            self._voiceprint_msg.set_status("Voiceprint reset.", "ok")
+        else:
+            err = res.get("error") if isinstance(res, dict) else res
+            self._voiceprint_msg.set_status(str(err or "Reset failed."), "error")
+        self._refresh_security_state()
 
     # -- AI engine (local + cloud) -------------------------------------
     @staticmethod
@@ -1662,6 +2067,7 @@ class SettingsPage(QWidget):
     def showEvent(self, event) -> None:  # noqa: N802 - Qt signature
         self._refresh_engine_state()
         self._refresh_cloud_state()
+        self._refresh_security_state()
         self._refresh_server_state()
         self._refresh_p2p_state()
         super().showEvent(event)
@@ -1674,6 +2080,10 @@ class SettingsPage(QWidget):
         if worker is not None and worker.isRunning():
             worker.wait(5000)
         self._server_start_worker = None
+        hello = self._hello_worker
+        if hello is not None and hello.isRunning():
+            hello.wait(5000)
+        self._hello_worker = None
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt signature
         self.shutdown()
@@ -1887,18 +2297,38 @@ class SettingsPage(QWidget):
             self._refresh_phone_remote_state()
             self._refresh_bluetooth_remote_state()
             self._refresh_wan_remote_state()
+            self._watchdog_idle.setValue(
+                int(self._repository.get("security.watchdog.idle_lock_minutes", 0) or 0)
+            )
+            self._watchdog_session.setValue(
+                int(self._repository.get("security.watchdog.max_session_minutes", 0) or 0)
+            )
+            self._watchdog_voice.setValue(
+                int(self._repository.get("security.watchdog.voice_check_minutes", 0) or 0)
+            )
         finally:
             self._loading = False
         self._saved_changes = self._changes()
         self._dirty_chip.hide()
 
     def _changes(self) -> dict[str, Any]:
-        return {
+        changes: dict[str, Any] = {
             "ui.theme": str(self._theme_combo.currentData()),
             "ui.close_to_tray": self._close_to_tray.isChecked(),
             "ui.minimize_to_tray": self._minimize_to_tray.isChecked(),
             "ui.start_minimized": self._start_minimized.isChecked(),
         }
+        # Only stage watchdog keys that already exist or were changed from 0,
+        # so an untouched file never gets rewritten with defaults.
+        for key, spin in (
+            ("security.watchdog.idle_lock_minutes", self._watchdog_idle),
+            ("security.watchdog.max_session_minutes", self._watchdog_session),
+            ("security.watchdog.voice_check_minutes", self._watchdog_voice),
+        ):
+            value = int(spin.value())
+            if value != 0 or self._repository.get(key, None) is not None:
+                changes[key] = value
+        return changes
 
     # -- actions ------------------------------------------------------
 

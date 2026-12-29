@@ -14,6 +14,10 @@ Control honesty:
            name-wake loop, Manual stops it (persisted for next launch).
 - Volume → real `voice.tts.volume` setting (settings repository), shown live.
 - Language / TTS engine → existing STT language + TTS engine handlers.
+- Security → when a SecurityService is wired in, an app PIN (or an enrolled
+  voiceprint without a PIN) gates the orb, listening and wake start; the footer
+  chip/buttons show the lock state and unlock through PIN, Windows Hello or a
+  voiceprint challenge.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.services.chat_service import ChatService
+from app.services.security_service import SecurityService
 from app.services.voice_service import VoiceAdapter, VoiceError
 from app.services.wake_service import WakeAdapter
 from app.settings_repository import SettingsRepository
@@ -50,6 +55,7 @@ from app.ui.widgets.glass import (
     TrySayingCard,
     WaveformWidget,
 )
+from app.ui.workers import VoiceChallengeWorker
 
 _ENGINE_LABELS = (
     ("Auto (best)", "auto"),
@@ -94,12 +100,18 @@ class VoicePage(QWidget):
 
     def __init__(self, voice: VoiceAdapter | None = None, wake: WakeAdapter | None = None,
                  chat: ChatService | None = None, parent: QWidget | None = None,
-                 repository: SettingsRepository | None = None) -> None:
+                 repository: SettingsRepository | None = None,
+                 security: SecurityService | None = None) -> None:
         super().__init__(parent)
         self._voice = voice or VoiceAdapter()
         self._wake = wake or WakeAdapter()
         self._chat = chat
         self._repository = repository
+        self._security = security
+        self._voice_verified = False
+        self._verifying_voice = False
+        self._verify_listen_after = False
+        self._voice_worker: VoiceChallengeWorker | None = None
         self._engine = self._read_engine()
         self._listen_cancelled = False
         self._listening = False
@@ -376,6 +388,30 @@ class VoicePage(QWidget):
         self._setup_button.clicked.connect(self._toggle_drawer)
         foot.addWidget(self._setup_button)
 
+        # Security controls (hidden unless a SecurityService is wired in).
+        self._security_chip = QLabel("🔓 Unprotected")
+        self._security_chip.setObjectName("neoChip")
+        self._security_chip.setProperty("state", "warn")
+        self._security_chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._security_chip.setFixedHeight(26)
+        foot.addSpacing(4)
+        foot.addWidget(self._security_chip)
+
+        self._security_button = QPushButton("🔓 Unlock")
+        self._security_button.setObjectName("ghostNeo")
+        self._security_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._security_button.setAccessibleName("Voice security lock or unlock")
+        self._security_button.clicked.connect(self._on_security_button_clicked)
+        foot.addWidget(self._security_button)
+
+        self._voice_verify_button = QPushButton("🎙 Verify voice")
+        self._voice_verify_button.setObjectName("ghostNeo")
+        self._voice_verify_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._voice_verify_button.setAccessibleName("Verify voiceprint")
+        self._voice_verify_button.setToolTip("Say your enrolled phrase to unlock voice")
+        self._voice_verify_button.clicked.connect(self._on_voice_verify_clicked)
+        foot.addWidget(self._voice_verify_button)
+
         foot.addStretch(1)
 
         tag_row = QHBoxLayout()
@@ -406,6 +442,7 @@ class VoicePage(QWidget):
 
         # TTS engine selector (Kuyil / Piper / SAPI)
         self._engine_combo = QComboBox()
+        self._engine_combo.setObjectName("neoCombo")
         for label, value in _ENGINE_LABELS:
             self._engine_combo.addItem(label, value)
         index = self._engine_combo.findData(self._engine)
@@ -418,6 +455,8 @@ class VoicePage(QWidget):
 
         # TTS test button
         self._tts_button = QPushButton("TTS Test")
+        self._tts_button.setObjectName("ghostNeo")
+        self._tts_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._tts_button.setFixedSize(96, 32)
         self._tts_button.setToolTip("Speak a test sentence in the selected language")
         self._tts_button.setAccessibleName("Test text-to-speech")
@@ -443,6 +482,7 @@ class VoicePage(QWidget):
         bottom.addWidget(self._transcript_label)
 
         self._transcript_view = QPlainTextEdit()
+        self._transcript_view.setObjectName("voiceTranscript")
         self._transcript_view.setReadOnly(True)
         self._transcript_view.setMaximumHeight(96)
         self._transcript_view.setPlainText("")
@@ -526,9 +566,223 @@ class VoicePage(QWidget):
         super().resizeEvent(event)
         self._position_drawer()
 
+    def showEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
+        self._refresh_security_ui()
+        super().showEvent(event)
+
+    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
+        self.shutdown()
+        super().closeEvent(event)
+
+    def shutdown(self) -> None:
+        """Wait for a pending voiceprint challenge before the page is destroyed."""
+        worker = self._voice_worker
+        if worker is not None and worker.isRunning():
+            worker.wait(5000)
+        self._voice_worker = None
+
+    # -- security -----------------------------------------------------
+
+    def _voiceprint_enrolled(self) -> bool:
+        if self._security is None:
+            return False
+        try:
+            vs = self._security.voice_status()
+        except Exception:  # noqa: BLE001 - status must never crash the page
+            return False
+        return bool(vs.get("enrolled")) if isinstance(vs, dict) else False
+
+    def _pin_is_set(self) -> bool:
+        if self._security is None:
+            return False
+        try:
+            return bool(self._security.pin_is_set())
+        except Exception:  # noqa: BLE001 - fail closed only when known
+            return False
+
+    def _security_locked(self) -> bool:
+        """True while the Voice page must stay gated behind a security factor."""
+        if self._security is None:
+            return False
+        try:
+            if self._security.session_locked():
+                return True
+        except Exception:  # noqa: BLE001 - a broken store must not crash voice
+            return False
+        # Voiceprint-only protection (no PIN): gate until verified in this session.
+        if not self._pin_is_set() and self._voiceprint_enrolled():
+            return not self._voice_verified
+        return False
+
+    def _refresh_security_ui(self) -> None:
+        """Sync the footer security chip/buttons and the mic pill lock state."""
+        if self._security is None:
+            self._security_chip.hide()
+            self._security_button.hide()
+            self._voice_verify_button.hide()
+            self._refresh_mic_ui()
+            return
+        try:
+            reload_fn = getattr(self._security, "reload", None)
+            if callable(reload_fn):
+                reload_fn()
+        except Exception:  # noqa: BLE001 - never block the page
+            pass
+        pin_set = self._pin_is_set()
+        enrolled = self._voiceprint_enrolled()
+        locked = self._security_locked()
+        protected = pin_set or enrolled
+
+        if locked:
+            state, chip_text = "error", "🔒 Locked"
+        elif protected:
+            state, chip_text = "ok", "🔒 Protected"
+        else:
+            state, chip_text = "warn", "🔓 Unprotected"
+        if protected and not locked:
+            chip_text += " · voiceprint" if enrolled else " · PIN"
+        self._security_chip.setText(chip_text)
+        if self._security_chip.property("state") != state:
+            self._security_chip.setProperty("state", state)
+            self._security_chip.style().unpolish(self._security_chip)
+            self._security_chip.style().polish(self._security_chip)
+        self._security_chip.setVisible(True)
+
+        if locked:
+            self._security_button.setVisible(True)
+            if pin_set:
+                self._security_button.setText("🔓 Unlock")
+                self._security_button.setToolTip(
+                    "Unlock Maya with your PIN or Windows Hello"
+                )
+            else:
+                self._security_button.setText("🎙 Verify voice")
+                self._security_button.setToolTip(
+                    "Say your enrolled phrase to unlock voice"
+                )
+            self._security_button.setEnabled(not self._verifying_voice)
+            self._voice_verify_button.setVisible(pin_set and enrolled)
+            self._voice_verify_button.setEnabled(not self._verifying_voice)
+        elif protected:
+            self._security_button.setVisible(True)
+            self._security_button.setText("🔒 Lock")
+            self._security_button.setToolTip("Lock Maya's voice controls")
+            self._security_button.setEnabled(True)
+            self._voice_verify_button.hide()
+        else:
+            self._security_button.hide()
+            self._voice_verify_button.hide()
+        self._refresh_mic_ui()
+
+    def _on_security_button_clicked(self) -> None:
+        if self._security is None or self._verifying_voice:
+            return
+        if self._security_locked():
+            if self._pin_is_set():
+                self._prompt_unlock()
+            else:
+                self._start_voice_challenge(listen_after=False)
+            return
+        if self._pin_is_set():
+            try:
+                msg = str(self._security.lock())
+            except Exception as exc:  # noqa: BLE001 - show, never crash the page
+                msg = str(exc)
+            self.transcript_added.emit("system", msg)
+        else:
+            self._voice_verified = False
+            self.transcript_added.emit(
+                "system", "Voice locked — verify your voice to talk."
+            )
+        self._refresh_security_ui()
+
+    def _on_voice_verify_clicked(self) -> None:
+        if self._security is None or self._verifying_voice:
+            return
+        self._start_voice_challenge(listen_after=False)
+
+    def _prompt_unlock(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from app.ui.lock_screen import LockScreen
+
+        dialog = LockScreen(self._security, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.transcript_added.emit("system", "Unlocked. Maya is ready.")
+        self._refresh_security_ui()
+        if not self._security_locked() and self._mode == "natural":
+            self._start_wake()
+
+    def _start_voice_challenge(self, *, listen_after: bool) -> None:
+        if self._security is None or self._verifying_voice:
+            return
+        self._verifying_voice = True
+        self._verify_listen_after = bool(listen_after)
+        worker = VoiceChallengeWorker(self._security, 5, self)
+        worker.result.connect(self._on_voice_challenge_done)
+        worker.finished.connect(lambda w=worker: self._release_voice_worker(w))
+        self._voice_worker = worker
+        self.transcript_added.emit(
+            "system", "Voice check — say your enrolled phrase…"
+        )
+        self._refresh_security_ui()
+        try:
+            worker.start()
+        except Exception as exc:  # noqa: BLE001 - thread pool refusal is rare
+            self._voice_worker = None
+            self._verifying_voice = False
+            self._verify_listen_after = False
+            self.transcript_added.emit("system", f"Voice check error: {exc}")
+            self._refresh_security_ui()
+            worker.deleteLater()
+
+    def _on_voice_challenge_done(self, result: Any) -> None:
+        self._verifying_voice = False
+        listen_after = self._verify_listen_after
+        self._verify_listen_after = False
+        ok = isinstance(result, dict) and bool(result.get("ok"))
+        if ok:
+            if self._pin_is_set():
+                try:
+                    self._security.unlock("voice")
+                except Exception:  # noqa: BLE001 - verification still succeeded
+                    pass
+            self._voice_verified = True
+            self.transcript_added.emit("system", "Voiceprint verified.")
+            self._refresh_security_ui()
+            if not self._security_locked() and self._mode == "natural":
+                self._start_wake()
+            if listen_after and self._voice_enabled and not self._security_locked():
+                if not self._listening:
+                    self._start_listening()
+        else:
+            err = result.get("error") if isinstance(result, dict) else result
+            self.transcript_added.emit(
+                "system", f"Voiceprint not verified: {err or 'try again.'}"
+            )
+            self._refresh_security_ui()
+
+    def _release_voice_worker(self, worker: Any = None) -> None:
+        if worker is None or self._voice_worker is worker:
+            worker = self._voice_worker
+            self._voice_worker = None
+        if worker is not None and worker.isRunning() is False:
+            worker.deleteLater()
+
     # -- behaviour ----------------------------------------------------
 
     def _on_orb_clicked(self) -> None:
+        if self._verifying_voice:
+            return
+        if self._security_locked():
+            if self._voiceprint_enrolled():
+                self._start_voice_challenge(listen_after=True)
+            else:
+                self.transcript_added.emit(
+                    "system",
+                    "Maya is locked — unlock with your PIN or Windows Hello to use voice.",
+                )
+            return
         if not self._voice_enabled:
             self.transcript_added.emit(
                 "system", "Voice is off — turn Voice on in the control bar."
@@ -543,6 +797,9 @@ class VoicePage(QWidget):
 
     def _start_listening(self) -> None:
         """Push-to-talk: record from the mic and transcribe (offline STT)."""
+        if self._verifying_voice or self._security_locked():
+            self._refresh_mic_ui()
+            return
         self._listening = True
         self._stopping = False
         self._listen_cancelled = False
@@ -566,9 +823,17 @@ class VoicePage(QWidget):
 
     def _refresh_mic_ui(self) -> None:
         """Sync pill text, hint, orb glow and waveform with the live state."""
-        listening = self._voice_enabled and self._listening and not self._stopping
+        locked = self._security_locked()
+        verifying = self._verifying_voice
+        listening = (
+            self._voice_enabled and self._listening and not self._stopping and not locked
+        )
         self._voice_value.setText("On" if self._voice_enabled else "Off")
-        if not self._voice_enabled:
+        if verifying:
+            text = "Checking voice…"
+        elif locked:
+            text = "Locked"
+        elif not self._voice_enabled:
             text = "Voice off"
         elif listening:
             text = "Listening…"
@@ -578,7 +843,16 @@ class VoicePage(QWidget):
         self._mic_hint.setVisible(listening)
         self._orb.set_listening(listening)
         self._waveform.set_active(listening)
-        if not self._voice_enabled:
+        pill_state = "locked" if locked else ("listening" if listening else "")
+        if self._mic_pill.property("state") != pill_state:
+            self._mic_pill.setProperty("state", pill_state)
+            self._mic_pill.style().unpolish(self._mic_pill)
+            self._mic_pill.style().polish(self._mic_pill)
+        if verifying:
+            self._orb.setToolTip("Checking your voiceprint…")
+        elif locked:
+            self._orb.setToolTip("Maya is locked — unlock to use voice")
+        elif not self._voice_enabled:
             self._orb.setToolTip("Voice is off — turn Voice on in the control bar")
         elif listening:
             self._orb.setToolTip("Tap to stop listening")
@@ -707,6 +981,11 @@ class VoicePage(QWidget):
             self._mode_combo.setCurrentIndex(index)  # runs `_on_mode_change`
 
     def _start_wake(self) -> None:
+        if self._security_locked():
+            self.transcript_added.emit(
+                "system", "Wake listening is paused while Maya is locked."
+            )
+            return
         start = getattr(self._wake, "start_name_wake", None)
         if not callable(start):
             return  # adapter has no live wake control; the setting still persists
@@ -790,9 +1069,21 @@ class VoicePage(QWidget):
             st = self._wake.status()
         except Exception:
             return
-        clap = "clap " + ("on" if st.get("clap") else "off")
-        name = "name " + ("on" if st.get("name") else "off")
-        self._wake_label.setText(f"Wake: {clap}, {name}")
+        clap_on = bool(st.get("clap"))
+        name_on = bool(st.get("name"))
+        clap = "clap " + ("on" if clap_on else "off")
+        name = "name " + ("on" if name_on else "off")
+        self._set_wake_label(
+            f"Wake: {clap}, {name}",
+            "ok" if (clap_on and name_on) else ("warn" if (clap_on or name_on) else "neutral"),
+        )
+
+    def _set_wake_label(self, text: str, state: str) -> None:
+        self._wake_label.setText(text)
+        if self._wake_label.property("state") != state:
+            self._wake_label.setProperty("state", state)
+            self._wake_label.style().unpolish(self._wake_label)
+            self._wake_label.style().polish(self._wake_label)
 
     # -- transcript log -----------------------------------------------
 
@@ -816,9 +1107,14 @@ class VoicePage(QWidget):
         """Refresh the wake label and mic state from the current status."""
         try:
             st = self._wake.status()
-            clap = "clap on" if st.get("clap") else "clap off"
-            name = "name on" if st.get("name") else "name off"
-            self._wake_label.setText(f"Wake: {clap}, {name}")
+            clap_on = bool(st.get("clap"))
+            name_on = bool(st.get("name"))
+            clap = "clap on" if clap_on else "clap off"
+            name = "name on" if name_on else "name off"
+            self._set_wake_label(
+                f"Wake: {clap}, {name}",
+                "ok" if (clap_on and name_on) else ("warn" if (clap_on or name_on) else "neutral"),
+            )
         except Exception:
             pass
-        self._refresh_mic_ui()
+        self._refresh_security_ui()

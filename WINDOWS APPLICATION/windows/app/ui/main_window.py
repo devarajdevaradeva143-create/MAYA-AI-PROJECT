@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
 from app.main import APP_TITLE, DEFAULT_HEIGHT, DEFAULT_WIDTH
 from app.services.chat_service import ChatService
 from app.services.cloud_service import CloudAdapter
-from app.services.control_service import ControlService
 from app.services.engine_service import EngineAdapter
 from app.services.security_service import SecurityService
 from app.services.voice_service import VoiceAdapter
@@ -29,7 +28,6 @@ from app.services.wake_service import WakeAdapter
 from app.settings_repository import SettingsRepository
 from app.ui.pages.chat_page import ChatPage
 from app.ui.pages.monitor_page import MonitorPage
-from app.ui.pages.pc_page import PCPage
 from app.ui.pages.phone_remote_page import PhoneRemotePage
 from app.ui.pages.security_page import SecurityPage
 from app.ui.pages.settings_page import SettingsPage
@@ -46,7 +44,6 @@ MIN_HEIGHT = 640
 PAGE_HINTS: dict[str, tuple[str, str]] = {
     "chat": ("💬", "Streaming chat with Maya and the English Teacher arrives in Phase 3."),
     "voice": ("🎤", "Push-to-talk, TTS and wake words arrive in Phase 4."),
-    "pc": ("🖥️", "Apps, files, commands and permissions arrive in Phase 5."),
     "monitor": ("📊", "CPU / RAM / GPU / battery cards arrive in Phase 6."),
     "phone_remote": ("📱", "Control paired phone: screen view, input, files arrive in Phase 12."),
     "teacher": ("📚", "Grammar, vocabulary and pronunciation coaching arrive in Phase 7."),
@@ -145,7 +142,6 @@ class MayaMainWindow(QMainWindow):
         )
         self._voice_adapter = VoiceAdapter()
         self._wake_adapter = WakeAdapter()
-        self._control = ControlService()
         self._security = security or SecurityService()
         self._tray_available = bool(tray_available)
         app = QApplication.instance()
@@ -243,7 +239,9 @@ class MayaMainWindow(QMainWindow):
             page.engine_status.connect(self.set_status)
             page.model_changed.connect(self._on_chat_model_changed)
         elif key == "settings":
-            page = SettingsPage(self._repository, theme=self._theme)
+            page = SettingsPage(
+                self._repository, theme=self._theme, security=self._security
+            )
             page.theme_changed.connect(self._on_theme_changed)
             page.settings_saved.connect(self._on_settings_saved)
         elif key == "voice":
@@ -252,10 +250,9 @@ class MayaMainWindow(QMainWindow):
                 wake=self._wake_adapter,
                 chat=self._chat,
                 repository=self._repository,
+                security=self._security,
             )
             page.suggested_prompt.connect(self._on_suggested_prompt)
-        elif key == "pc":
-            page = PCPage(control=self._control)
         elif key == "monitor":
             page = MonitorPage()
         elif key == "phone_remote":

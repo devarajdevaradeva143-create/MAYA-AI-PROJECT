@@ -1,9 +1,8 @@
-"""WhatsApp hand-off: deep links, policy validation and PC page wiring."""
+"""WhatsApp hand-off: deep links, policy validation and service handler."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 from custom.server import policy
@@ -11,18 +10,6 @@ from custom.server.errors import ApiError
 
 from app.services import control_service
 from app.services.control_service import ControlService
-from app.ui.pages.pc_page import ACTION_IDS, PCPage
-
-
-class RecordingControl:
-    """Captures what the page asks the control service to do."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-
-    def execute(self, action: str, params: dict[str, Any]) -> dict[str, Any]:
-        self.calls.append((action, dict(params)))
-        return {"message": "ok"}
 
 
 def test_uri_strips_symbols_and_encodes_text() -> None:
@@ -82,34 +69,3 @@ def test_policy_asks_and_validates() -> None:
         policy.validate("whatsapp.message", {"number": "12", "text": "hello"}, [])
     with pytest.raises(ApiError):
         policy.validate("whatsapp.message", {"number": "919876543210", "text": "   "}, [])
-
-
-def test_pc_page_lists_whatsapp(qtbot) -> None:
-    page = PCPage(control=RecordingControl())
-    qtbot.addWidget(page)
-
-    assert page._action_combo.findText("WhatsApp message") >= 0
-    assert ACTION_IDS["WhatsApp message"] == "whatsapp.message"
-
-
-def test_confirm_path_maps_labels_to_action_ids(qtbot) -> None:
-    control = RecordingControl()
-    page = PCPage(control=control)
-    qtbot.addWidget(page)
-
-    page._show_confirm("Lock workstation", "risk")
-    page._execute_after_confirm("Lock workstation")
-
-    assert control.calls == [("system.lock", {})]
-
-
-def test_whatsapp_confirm_passes_params(qtbot) -> None:
-    control = RecordingControl()
-    page = PCPage(control=control)
-    qtbot.addWidget(page)
-
-    params = {"number": "919876543210", "text": "Hello"}
-    page._show_confirm("Send WhatsApp to 919876543210", "risk", params, "whatsapp.message")
-    page._execute_after_confirm("Send WhatsApp to 919876543210")
-
-    assert control.calls == [("whatsapp.message", params)]

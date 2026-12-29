@@ -73,6 +73,34 @@ class SecurityService:
         except Exception as exc:  # noqa: BLE001
             return {"error": str(exc)}
 
+    def reload(self) -> None:
+        """Re-read the PIN store (another process/CLI may have changed it)."""
+        reload = getattr(self._manager, "reload", None)
+        if callable(reload):
+            _safe_call(reload)
+
+    def verify_voice(self, text: str, vector: list[float] | None = None) -> dict[str, Any]:
+        """Check the enrolled spoken phrase (and speaker vector) via biometrics."""
+        if _biometrics is None:
+            return {"ok": False, "error": "biometrics unavailable"}
+        res = _safe_call(_biometrics.voice_verify, text, vector)
+        return res if isinstance(res, dict) else {"ok": False, "error": str(res)}
+
+    def voice_challenge(self, seconds: int = 5) -> dict[str, Any]:
+        """Record one short sample, verify voiceprint, and discard the audio."""
+        sample = self.voice_capture_sample(seconds)
+        if not sample.get("ok"):
+            return {
+                "ok": False,
+                "code": "capture_failed",
+                "error": str(sample.get("error") or "Could not capture voice sample."),
+            }
+        return self.verify_voice(str(sample.get("text") or ""), sample.get("vector"))
+
+    def voiceprint_enrolled(self) -> bool:
+        vs = self.voice_status()
+        return bool(vs.get("enrolled")) if isinstance(vs, dict) else False
+
     def alerts(self) -> list[dict[str, Any]]:
         if self._manager is None:
             return []
