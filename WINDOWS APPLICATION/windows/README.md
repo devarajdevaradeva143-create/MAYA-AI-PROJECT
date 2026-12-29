@@ -25,7 +25,7 @@ docs\API-CONTRACT.md
 ## Status
 
 Build complete — all 7 pages wired (chat, voice, monitor, phone remote, teacher, security, settings). PC Control page removed from the UI; phone-server PC actions remain.
-425 tests pass (1 skipped), ruff clean. One-folder build at `dist\mayaai\mayaai.exe`
+416 tests pass (1 skipped), ruff clean. One-folder build at `dist\mayaai\mayaai.exe`
 (folder build = no per-launch `%TEMP%` extraction, opens in ~2 s instead of ~18 s)
 with the native cores bundled in `_internal\native\`.
 
@@ -85,48 +85,6 @@ absent or fail, every feature falls back to pure Python automatically; set
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\ruff.exe check app tests
 ```
-
-### Maya Desktop preview (Tauri 2 + React)
-
-A second, native desktop shell lives beside the PySide app in
-`WINDOWS APPLICATION\maya-desktop\`: **Tauri 2 (Rust) + React 19 + TypeScript +
-Vite + Tailwind CSS v4**. It covers all 7 pages (Chat, Voice, Monitoring, Phone
-Remote, English Teacher, Security, Settings), adds a command palette (`Ctrl+K`),
-Quick Ask (`Ctrl+Shift+Space`), tray menu, live clock and dark/light themes,
-and reuses the same Python services through a local bridge sidecar.
-
-- **Bridge** — `python -m app.bridge_server --port 0 --parent-pid <pid>` in
-  `app\bridge_server.py` (FastAPI). Binds `127.0.0.1` on a random port, prints
-  `MAYA_BRIDGE_READY <port> <token>` on stdout, and requires
-  `Authorization: Bearer <token>` (or `X-Maya-Token`) on every `/api/*` route;
-  `/health` is open. It stops itself if the parent shell exits.
-- **Shell** — `maya-desktop\src-tauri` spawns the bridge with the venv's
-  `python.exe`, captures the port + token, exposes them to the webview through
-  `bridge_status`, and owns the tray, close-to-tray and `navigate` events.
-  Override discovery with `MAYA_PYTHON` / `MAYA_WINDOWS_DIR` when needed.
-- **Frontend** — `maya-desktop\src` (React + Tailwind tokens mirroring the
-  neon-glass palette), typed API client in `src\lib\bridge.ts`, SSE chat
-  streaming, and Vitest + Testing Library tests.
-- The existing PySide6 app stays unchanged and remains the packaged/default
-  desktop app; both UIs can run side by side.
-
-```powershell
-# bridge only (browser preview, optional curl / tests)
-cd "WINDOWS APPLICATION\windows"
-.\.venv\Scripts\python.exe -m app.bridge_server --port 8765 --token dev-token
-
-# Tauri dev shell + React dev server (Rust/GNU toolchain on PATH)
-cd "WINDOWS APPLICATION\maya-desktop"
-npm run tauri dev
-
-# frontend checks / tests / production build
-npm run build          # tsc --noEmit && vite build
-npm test               # Vitest (41 tests)
-npx tauri build --no-bundle   # -> src-tauri\target\release\maya-desktop.exe
-```
-
-See `docs\WINDOWS-APP.md` for the bridge endpoint list, browser-preview snippet
-and packaging notes.
 
 ## Internet (WAN) remote — Tailscale
 

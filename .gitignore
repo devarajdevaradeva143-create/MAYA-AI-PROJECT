@@ -45,12 +45,6 @@ WINDOWS APPLICATION/windows/dist_*/
 # Native core build outputs (rebuild with native\build_native.ps1)
 WINDOWS APPLICATION/windows/native/bin/
 WINDOWS APPLICATION/windows/native/rust/maya_core/target/
-# Maya Desktop (Tauri 2 + React UI)
-WINDOWS APPLICATION/maya-desktop/node_modules/
-WINDOWS APPLICATION/maya-desktop/dist/
-WINDOWS APPLICATION/maya-desktop/src-tauri/target/
-WINDOWS APPLICATION/maya-desktop/src-tauri/gen/
-WINDOWS APPLICATION/maya-desktop/vitest-report.json
 MOBILE APP/app/build/
 MOBILE APP/.gradle/
 MOBILE APP/.idea/
