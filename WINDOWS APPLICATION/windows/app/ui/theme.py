@@ -154,9 +154,19 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         if p.dark
         else "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #F4F6FB, stop:1 #ECEFF7)"
     )
-    settings_panel_bg = "rgba(7, 22, 44, 0.74)" if p.dark else "#FFFFFF"
+    settings_panel_bg = (
+        "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 rgba(11, 34, 64, 0.90), "
+        "stop:1 rgba(5, 17, 36, 0.80))"
+        if p.dark
+        else "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #FCFDFF)"
+    )
     settings_panel_border = "rgba(0, 229, 255, 0.22)" if p.dark else p.border
-    settings_card_bg = "rgba(8, 24, 48, 0.64)" if p.dark else "#FFFFFF"
+    settings_card_bg = (
+        "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 rgba(11, 32, 61, 0.76), "
+        "stop:1 rgba(6, 19, 41, 0.66))"
+        if p.dark
+        else "#FFFFFF"
+    )
     settings_card_border = "rgba(0, 229, 255, 0.16)" if p.dark else p.border
     settings_input_bg = "rgba(6, 20, 40, 0.78)" if p.dark else "#FFFFFF"
     settings_input_border = "rgba(120, 200, 255, 0.28)" if p.dark else p.border
@@ -1064,7 +1074,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsNavGroupTitle {{
         background: transparent;
-        font-size: 14px;
+        font-size: 15px;
         font-weight: 700;
         color: {settings_heading};
     }}
@@ -1072,7 +1082,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         background-color: {settings_input_bg};
         border: 1px solid {settings_input_border};
         border-radius: 21px;
-        padding: 9px 16px;
+        padding: 9px 14px;
         color: {p.text};
         font-size: 15px;
     }}
@@ -1090,6 +1100,10 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QPushButton#settingsNavButton:hover {{
         background-color: {settings_nav_hover};
+        border: 1px solid {settings_card_border};
+    }}
+    QPushButton#settingsNavButton:pressed {{
+        background-color: {settings_nav_checked_bg};
     }}
     QPushButton#settingsNavButton:checked {{
         background-color: {settings_nav_checked_bg};
@@ -1122,6 +1136,25 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         font-weight: 400;
         color: {settings_text_dim};
     }}
+    QLabel#settingsNavValue {{
+        background-color: {settings_chip_bg};
+        border: 1px solid {settings_chip_border};
+        border-radius: 9px;
+        padding: 3px 9px;
+        color: {settings_heading};
+        font-size: 13px;
+        font-weight: 600;
+    }}
+    QLabel#settingsNavValue[state="on"] {{
+        background-color: {p.rgba("success", 0.12)};
+        border-color: {p.rgba("success", 0.40)};
+        color: {p.success};
+    }}
+    QLabel#settingsNavValue[state="off"] {{
+        background-color: transparent;
+        border-color: {settings_card_border};
+        color: {settings_text_dim};
+    }}
     QFrame#settingsNavDivider {{
         background-color: {settings_card_border};
         border: none;
@@ -1148,8 +1181,8 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsNavEmpty {{
         color: {settings_text_dim};
-        font-size: 14px;
-        padding: 8px 8px;
+        font-size: 15px;
+        padding: 32px 12px;
     }}
     QScrollArea#settingsScroll,
     QScrollArea#settingsNavScroll {{
@@ -1342,6 +1375,11 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QWidget#settingsPage QPushButton#settingsPrimaryButton:pressed {{
         background-color: {accent};
+    }}
+    QWidget#settingsPage QPushButton#settingsPrimaryButton:disabled {{
+        background-color: {settings_button_bg};
+        border: 1px solid {settings_card_border};
+        color: {settings_text_dim};
     }}
     QWidget#settingsPage QPushButton#settingsDangerButton {{
         background-color: {p.rgba("error", 0.10)};

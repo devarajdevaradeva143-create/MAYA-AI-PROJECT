@@ -17,6 +17,7 @@ from app.settings_repository import SettingsRepository
 from app.ui.pages.settings_page import (
     NAV_SECTIONS,
     SETTINGS_HOME_GROUPS,
+    GlyphTile,
     SettingsPage,
 )
 from app.ui.theme import DARK, LIGHT, build_qss
@@ -82,7 +83,42 @@ def test_settings_builds_boxed_category_list_with_clickable_rows(
     assert len(page.findChildren(QLabel, "settingsNavGroupTitle")) == 8
     assert len(page.findChildren(QLabel, "settingsNavSubtitle")) == row_count
     assert len(page.findChildren(QLabel, "settingsNavChevron")) == row_count
+    assert len(page.findChildren(QLabel, "settingsNavValue")) >= 16
+    assert len(page.findChildren(GlyphTile)) >= len(SETTINGS_HOME_GROUPS) + row_count
     assert page._discard_button.isEnabled() is False
+    assert page._save_button.isEnabled() is False
+
+
+def test_home_rows_show_live_value_chips_and_tile_icons(qtbot, tmp_path: Path) -> None:
+    page, _repo = _page(qtbot, tmp_path)
+
+    assert page._nav_values["theme"].text() == "Dark"
+    assert page._nav_values["close_to_tray"].text() == "On"
+    assert page._nav_values["start_minimized"].text() == "Off"
+    assert page._nav_values["security_pin"].text() == "Off"
+    assert page._nav_values["engine_local"].text() == "On"
+    assert page._nav_values["engine_cloud"].text() == "On"
+    assert page._nav_values["connection_phone"].text() == "Off"
+    assert page._nav_values["server_power"].text() == "Stopped"
+    assert page._nav_values["p2p_direct"].text() == "Off"
+
+    page.set_theme_choice("light")
+    assert page._nav_values["theme"].text() == "Light"
+    assert page._save_button.isEnabled() is True
+    page._start_minimized.setChecked(True)
+    assert page._nav_values["start_minimized"].text() == "On"
+    assert page._nav_values["start_minimized"].property("state") == "on"
+
+    page._discard_button.click()
+    QApplication.processEvents()
+    assert page._nav_values["theme"].text() == "Dark"
+    assert page._nav_values["start_minimized"].text() == "Off"
+    assert page._save_button.isEnabled() is False
+
+    page._open_setting("engine_cloud")
+    page._back_button.click()
+    QApplication.processEvents()
+    assert page._nav_values["theme"].text() == "Dark"
 
 
 def test_category_rows_open_one_focused_card_at_a_time_and_back_returns_to_list(
@@ -330,8 +366,12 @@ def test_settings_theme_qss_covers_new_shell_in_dark_and_light() -> None:
         "QFrame#settingsCard",
         "QLabel#settingsNavSubtitle",
         "QLabel#settingsNavChevron",
+        "QLabel#settingsNavValue",
+        'QLabel#settingsNavValue[state="on"]',
+        'QLabel#settingsNavValue[state="off"]',
         "QFrame#settingsNavDivider",
         "QPushButton#settingsBackButton",
+        "QPushButton#settingsPrimaryButton:disabled",
         'QLabel#settingsStatusLine[state="ok"]',
         'QLabel#settingsStatusLine[state="warn"]',
         'QLabel#settingsStatusLine[state="error"]',

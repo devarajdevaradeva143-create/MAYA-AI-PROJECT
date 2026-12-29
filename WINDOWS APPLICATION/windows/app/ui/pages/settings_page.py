@@ -28,6 +28,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
+    QIcon,
     QImage,
     QLinearGradient,
     QPainter,
@@ -329,12 +330,56 @@ _HOME_GROUPS_BY_ID: dict[str, HomeGroup] = {
     group[0]: group for group in SETTINGS_HOME_GROUPS
 }
 
+# Small line icon shown on each home row (leading tinted tile).
+_ROW_GLYPHS: dict[str, str] = {
+    "theme": "palette",
+    "close_to_tray": "power",
+    "minimize_to_tray": "window",
+    "start_minimized": "moon",
+    "start_with_windows": "power",
+    "native_status": "chip",
+    "native_self_test": "bolt",
+    "security_pin": "lock",
+    "security_hello": "face",
+    "security_voiceprint": "waveform",
+    "security_autolock": "timer",
+    "security_activity": "history",
+    "engine_local": "chip",
+    "engine_cloud": "cloud",
+    "connection_phone": "phone",
+    "connection_bluetooth": "bluetooth",
+    "connection_wan": "globe",
+    "server_power": "power",
+    "server_pairing": "key",
+    "server_autostart": "auto",
+    "p2p_direct": "link",
+    "p2p_tunnel": "tunnel",
+}
+
 
 def _contrast_on(hex_color: str) -> QColor:
     """Dark ink on bright tiles, white ink on deep tiles."""
     color = QColor(hex_color)
     luminance = 0.299 * color.red() + 0.587 * color.green() + 0.114 * color.blue()
     return QColor("#061426") if luminance > 165 else QColor("#FFFFFF")
+
+
+def _glyph_icon(glyph: str, color: str, size: int = 18) -> QIcon:
+    """Crisp painted line icon for QLineEdit actions (drop-down, search)."""
+    scale = 2
+    pixmap = QPixmap(size * scale, size * scale)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    _paint_glyph(
+        painter,
+        glyph,
+        QRectF(0.0, 0.0, float(size * scale), float(size * scale)),
+        QColor(color),
+    )
+    painter.end()
+    pixmap.setDevicePixelRatio(float(scale))
+    return QIcon(pixmap)
 
 
 def _paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> None:
@@ -485,6 +530,15 @@ def _paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> 
         path.cubicTo(13.2, 6.8, 14.4, 5.0, 15.8, 4.0)
         path.closeSubpath()
         painter.drawPath(path)
+    elif glyph == "search":
+        painter.drawEllipse(QPointF(10.6, 10.6), 6.0, 6.0)
+        painter.drawLine(QPointF(15.2, 15.2), QPointF(20.2, 20.2))
+    elif glyph == "window":
+        painter.drawRoundedRect(QRectF(3.6, 4.8, 16.8, 14.4), 2.6, 2.6)
+        painter.drawLine(QPointF(3.8, 9.2), QPointF(20.2, 9.2))
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(6.8, 7.0), 0.85, 0.85)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
     elif glyph == "info":
         painter.drawEllipse(QPointF(12.0, 12.0), 8.2, 8.2)
         painter.setBrush(color)
@@ -524,10 +578,13 @@ class GlyphTile(QWidget):
         accent: str,
         size: int = 40,
         parent: QWidget | None = None,
+        *,
+        soft: bool = False,
     ) -> None:
         super().__init__(parent)
         self._glyph = glyph
         self._accent = accent
+        self._soft = soft
         self.setFixedSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
@@ -543,20 +600,32 @@ class GlyphTile(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
         radius = self.width() * 0.30
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(self._accent))
-        painter.drawRoundedRect(rect, radius, radius)
-        highlight = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        highlight.setColorAt(0.0, QColor(255, 255, 255, 46))
-        highlight.setColorAt(1.0, QColor(255, 255, 255, 0))
-        painter.setBrush(highlight)
-        painter.drawRoundedRect(rect, radius, radius)
-        inset = self.width() * 0.24
+        if self._soft:
+            fill = QColor(self._accent)
+            fill.setAlpha(38)
+            edge = QColor(self._accent)
+            edge.setAlpha(92)
+            painter.setPen(QPen(edge, 1.1))
+            painter.setBrush(fill)
+            painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            glyph_color = QColor(self._accent)
+            inset = self.width() * 0.25
+        else:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(self._accent))
+            painter.drawRoundedRect(rect, radius, radius)
+            highlight = QLinearGradient(rect.topLeft(), rect.bottomRight())
+            highlight.setColorAt(0.0, QColor(255, 255, 255, 46))
+            highlight.setColorAt(1.0, QColor(255, 255, 255, 0))
+            painter.setBrush(highlight)
+            painter.drawRoundedRect(rect, radius, radius)
+            glyph_color = _contrast_on(self._accent)
+            inset = self.width() * 0.24
         _paint_glyph(
             painter,
             self._glyph,
             rect.adjusted(inset, inset, -inset, -inset),
-            _contrast_on(self._accent),
+            glyph_color,
         )
         painter.end()
 
@@ -873,6 +942,7 @@ class SettingsPage(QWidget):
         self._nav_group_rows: dict[str, list[str]] = {}
         self._nav_row_dividers: dict[str, QWidget] = {}
         self._nav_row_group: dict[str, str] = {}
+        self._nav_values: dict[str, QLabel] = {}
         self._row_targets: dict[str, tuple[str, str, str]] = {}
         self._row_text: dict[str, str] = {}
         self._theme_choice_rows: dict[str, _ChoiceRow] = {}
@@ -966,7 +1036,15 @@ class SettingsPage(QWidget):
 
         row = QHBoxLayout(button)
         row.setContentsMargins(10, 6, 10, 6)
-        row.setSpacing(10)
+        row.setSpacing(12)
+
+        accent_token = _HOME_GROUPS_BY_ID[group_id][4]
+        tile_color = SETTINGS_TILE_COLORS.get(accent_token, accent_token)
+        row.addWidget(
+            GlyphTile(_ROW_GLYPHS.get(row_id, "sliders"), tile_color, 34, soft=True),
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
 
         text_layout = QVBoxLayout()
         text_layout.setContentsMargins(0, 0, 0, 0)
@@ -980,6 +1058,14 @@ class SettingsPage(QWidget):
         text_layout.addWidget(title)
         text_layout.addWidget(subtitle)
         row.addLayout(text_layout, 1)
+
+        value = QLabel("")
+        value.setObjectName("settingsNavValue")
+        value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        value.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        value.hide()
+        self._nav_values[row_id] = value
+        row.addWidget(value, 0, Qt.AlignmentFlag.AlignVCenter)
 
         chevron = QLabel("›")
         chevron.setObjectName("settingsNavChevron")
@@ -1006,9 +1092,13 @@ class SettingsPage(QWidget):
 
         self._search_input = QLineEdit()
         self._search_input.setObjectName("settingsSearch")
-        self._search_input.setPlaceholderText("Search settings")
+        self._search_input.setPlaceholderText("Search settings…")
         self._search_input.setClearButtonEnabled(True)
         self._search_input.setAccessibleName("Search settings")
+        search_icon = _glyph_icon("search", "#8296B2", 18)
+        self._search_input.addAction(
+            search_icon, QLineEdit.ActionPosition.LeadingPosition
+        )
         self._search_input.setFixedHeight(46)
         self._search_input.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
@@ -1019,7 +1109,7 @@ class SettingsPage(QWidget):
         nav_list = QWidget()
         nav_list.setObjectName("settingsNavList")
         list_layout = QVBoxLayout(nav_list)
-        list_layout.setContentsMargins(0, 0, 8, 4)
+        list_layout.setContentsMargins(0, 0, 8, 10)
         list_layout.setSpacing(14)
 
         for group_id, title, _hint, glyph, accent, rows in SETTINGS_HOME_GROUPS:
@@ -1031,7 +1121,7 @@ class SettingsPage(QWidget):
             box_layout.setSpacing(0)
 
             header = QHBoxLayout()
-            header.setContentsMargins(8, 2, 8, 8)
+            header.setContentsMargins(8, 2, 8, 6)
             header.setSpacing(10)
             header.addWidget(
                 GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 30),
@@ -1042,6 +1132,7 @@ class SettingsPage(QWidget):
             heading.setObjectName("settingsNavGroupTitle")
             header.addWidget(heading, 1)
             box_layout.addLayout(header)
+            box_layout.addWidget(_nav_divider(10, 10))
 
             self._nav_group_rows[group_id] = []
             for position, (row_id, label, description, section_key, card_key) in enumerate(rows):
@@ -1071,9 +1162,8 @@ class SettingsPage(QWidget):
 
         self._no_results = QLabel("No settings match your search.")
         self._no_results.setObjectName("settingsNavEmpty")
-        self._no_results.setAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        )
+        self._no_results.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._no_results.setWordWrap(True)
         self._no_results.hide()
         layout.addWidget(self._no_results)
         return view
@@ -1303,6 +1393,7 @@ class SettingsPage(QWidget):
         self._scroll.verticalScrollBar().setValue(0)
         self._current_row = None
         self._current_card_key = None
+        self._refresh_row_values()
 
     def _go_back(self) -> None:
         self._clear_search()
@@ -1410,7 +1501,101 @@ class SettingsPage(QWidget):
         if any_visible:
             self._nav_scroll.verticalScrollBar().setValue(0)
         else:
-            self._no_results.setText(f'No settings match "{str(text).strip()}".')
+            self._no_results.setText(
+                f'No settings match "{str(text).strip()}". Try a different keyword.'
+            )
+
+    def _row_value_specs(self) -> dict[str, tuple[str, str]]:
+        """Current value shown at the right of each home row: (text, tone)."""
+        specs: dict[str, tuple[str, str]] = {}
+
+        def on_off(checked: bool) -> tuple[str, str]:
+            return ("On", "on") if checked else ("Off", "off")
+
+        theme_combo = getattr(self, "_theme_combo", None)
+        if theme_combo is not None:
+            specs["theme"] = (theme_combo.currentText(), "neutral")
+
+        for row_id, attr in (
+            ("close_to_tray", "_close_to_tray"),
+            ("minimize_to_tray", "_minimize_to_tray"),
+            ("start_minimized", "_start_minimized"),
+            ("start_with_windows", "_autostart"),
+            ("engine_local", "_engine_enable"),
+            ("engine_cloud", "_cloud_enable"),
+            ("connection_phone", "_phone_remote_enable"),
+            ("connection_bluetooth", "_bluetooth_remote_enable"),
+            ("connection_wan", "_wan_remote_enable"),
+            ("server_autostart", "_server_auto"),
+            ("p2p_direct", "_p2p_enable"),
+        ):
+            widget = getattr(self, attr, None)
+            if widget is not None:
+                specs[row_id] = on_off(bool(widget.isChecked()))
+
+        watchdog = [
+            widget
+            for widget in (
+                getattr(self, "_watchdog_idle", None),
+                getattr(self, "_watchdog_session", None),
+                getattr(self, "_watchdog_voice", None),
+            )
+            if widget is not None
+        ]
+        if watchdog:
+            specs["security_autolock"] = (
+                ("On", "on") if any(w.value() > 0 for w in watchdog) else ("Off", "off")
+            )
+
+        security = getattr(self, "_security", None)
+        if security is not None:
+            try:
+                pin_set = bool(security.pin_is_set())
+            except Exception:  # noqa: BLE001 - status chip must never block home
+                pin_set = False
+            specs["security_pin"] = on_off(pin_set)
+            try:
+                voice = security.voice_status()
+                enrolled = (
+                    bool(voice.get("enrolled")) if isinstance(voice, dict) else False
+                )
+                specs["security_voiceprint"] = (
+                    ("Enrolled", "on") if enrolled else ("Not set", "off")
+                )
+            except Exception:  # noqa: BLE001 - optional biometrics status
+                pass
+
+        server_status = getattr(self, "_server_status", None)
+        if server_status is not None:
+            server_text = server_status.text().lower()
+            if "running" in server_text:
+                specs["server_power"] = ("Running", "on")
+            elif "starting" in server_text:
+                specs["server_power"] = ("Starting", "neutral")
+            elif "stopping" in server_text:
+                specs["server_power"] = ("Stopping", "neutral")
+            else:
+                specs["server_power"] = ("Stopped", "off")
+
+        p2p_status = getattr(self, "_p2p_status", None)
+        if p2p_status is not None:
+            listening = "tunnel 127.0.0.1" in p2p_status.text().lower()
+            specs["p2p_tunnel"] = ("Listening", "on") if listening else ("Off", "off")
+        return specs
+
+    def _refresh_row_values(self) -> None:
+        """Keep the home-row chips (On/Off, theme name…) in sync."""
+        if not self._nav_values:
+            return
+        specs = self._row_value_specs()
+        for row_id, label in self._nav_values.items():
+            text, tone = specs.get(row_id, ("", "neutral"))
+            label.setText(text)
+            if label.property("state") != tone:
+                label.setProperty("state", tone)
+                label.style().unpolish(label)
+                label.style().polish(label)
+            label.setVisible(bool(text))
 
     def _update_dirty_state(self) -> None:
         if self._loading:
@@ -1418,6 +1603,10 @@ class SettingsPage(QWidget):
         dirty = self._changes() != self._saved_changes
         self._dirty_chip.setVisible(dirty)
         self._discard_button.setEnabled(dirty)
+        save_button = getattr(self, "_save_button", None)
+        if save_button is not None:
+            save_button.setEnabled(dirty)
+        self._refresh_row_values()
 
     # -- sections -----------------------------------------------------
 
@@ -1519,6 +1708,7 @@ class SettingsPage(QWidget):
         self._paint_switch(self._autostart, actual)
         if not ok:
             self._autostart.setToolTip("Could not update the Windows startup entry.")
+        self._refresh_row_values()
 
     # -- hybrid native core ------------------------------------------
     def _build_native_core(self) -> None:
@@ -1987,6 +2177,7 @@ class SettingsPage(QWidget):
         self._security_audit_view.setPlainText(
             "\n".join(lines) if lines else "No security alerts recorded."
         )
+        self._refresh_row_values()
 
     def _on_security_pin_save(self) -> None:
         pin = self._security_pin_input.text().strip()
@@ -3198,6 +3389,7 @@ class SettingsPage(QWidget):
         # Clicking Settings in the sidebar always lands on the settings list.
         if hasattr(self, "_index_view") and not self._index_view.isVisible():
             self._go_back()
+        self._refresh_row_values()
 
     def shutdown(self) -> None:
         """Wait for a pending start before the page is destroyed (QThread safety)."""
@@ -3439,6 +3631,8 @@ class SettingsPage(QWidget):
         self._saved_changes = self._changes()
         self._dirty_chip.hide()
         self._discard_button.setEnabled(False)
+        self._save_button.setEnabled(False)
+        self._refresh_row_values()
 
     def _changes(self) -> dict[str, Any]:
         changes: dict[str, Any] = {
