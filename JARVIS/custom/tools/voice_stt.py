@@ -168,8 +168,8 @@ def _resample(x, in_rate, out_rate=OUT_RATE):
     return out
 
 
-def _prepare_for_vosk(data: bytes, rate: int = REC_RATE):
-    """Raw PCM bytes -> clean 16 kHz int16 samples.
+def _prepare_for_vosk_python(data: bytes, rate: int = REC_RATE):
+    """Pure-Python reference pipeline (also the fallback).
 
     Returns ``(samples, raw_peak)``. ``raw_peak`` is measured *before*
     normalisation so silence detection stays honest.
@@ -192,6 +192,24 @@ def _prepare_for_vosk(data: bytes, rate: int = REC_RATE):
         v = int(s * gain)
         append(32767 if v > 32767 else (-32768 if v < -32768 else v))
     return out, raw_peak
+
+
+def _prepare_for_vosk(data: bytes, rate: int = REC_RATE):
+    """Raw PCM bytes -> clean 16 kHz int16 samples.
+
+    Returns ``(samples, raw_peak)``. ``raw_peak`` is measured *before*
+    normalisation so silence detection stays honest. The C++ native audio core
+    runs the DSP when available; the pure-Python pipeline is the fallback.
+    """
+    if not data:
+        return array.array("h"), 0
+    try:
+        from .native_bridge import cpp_audio_pipeline
+
+        return cpp_audio_pipeline(data, rate)
+    except Exception:  # noqa: BLE001 - native module missing/failed: use Python
+        pass
+    return _prepare_for_vosk_python(data, rate)
 
 
 # ── Microphone capture (Windows waveIn) ────────────────────────────────────

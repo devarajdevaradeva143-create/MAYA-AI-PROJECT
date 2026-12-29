@@ -62,26 +62,59 @@ neon-glass family:
 - Monitoring: CPU, RAM, GPU, NPU, battery, disks, uptime (live cards)
 - English Teacher: vocabulary, grammar, pronunciation, idioms
 - Security: PIN (PBKDF2, local store), Windows Hello, voiceprint, lock screen
+- Hybrid native core: Rust `maya_core.exe` sidecar (PIN PBKDF2-SHA256,
+  SHA-256, HMAC-SHA256, OS random) + C++ `maya_native.dll` (mic DSP pipeline,
+  peak, RMS, voiced frames), Python fallback if absent/failed
 - Cloud AI (optional): Gemini fallback in chat (`Send to Gemini`), key in `.env`
-- Settings: YAML + timestamped backups, theme, tray behaviour, phone server
+- Settings: YAML + timestamped backups, theme, tray behaviour, phone server,
+  **Hybrid native core** card (status badges, versions, self-test, refresh)
 - Phone server: Start/Stop/PIN from Settings; headless mode (`--headless`)
 - Phone server auto-start: optional "Start phone server with Maya" checkbox
   in Settings (persisted as `server.auto_start`; runs in a worker thread)
 - Tray: close-to-tray, minimize-to-tray, start-minimized (`--tray`)
 
+## Hybrid native core (Rust + C++)
+
+The app is a 3-language hybrid; Python keeps the UI, AI orchestration and
+phone server, and delegates the hot/tricky spots to two native modules:
+
+- **Rust** (`WINDOWS APPLICATION\windows\native\rust\maya_core`, zero crates):
+  persistent stdin/stdout sidecar `maya_core.exe` behind
+  `JARVIS\custom\tools\native_bridge.py`. Handles PIN hashing
+  (`_salted_hash` → PBKDF2-HMAC-SHA256 200k iterations, identical digests to
+  hashlib), SHA-256, HMAC-SHA256 and OS random bytes. One process is kept
+  alive and reused; it restarts once if it exits.
+- **C++** (`WINDOWS APPLICATION\windows\native\cpp\maya_native`): plain-C ABI
+  DLL `maya_native.dll` loaded via `ctypes`. Runs the full microphone pipeline
+  (`_prepare_for_vosk`: 7.2 kHz low-pass → 16 kHz linear resample → 120 Hz
+  high-pass → peak normalise 0.8) plus peak/RMS/20 ms voiced-frame helpers,
+  matching the Python reference within ≤ 2 LSB (in practice exact).
+- **Fallback**: if a binary is missing, fails, or `MAYA_DISABLE_NATIVE=1` is
+  set, the Python implementation runs transparently. `native_status()` and
+  `run_self_test()` report per-backend state; the Settings → General →
+  **Hybrid native core** card shows `Active` / `Python fallback` / `Disabled`
+  badges with versions, plus **Run self-test** and **Refresh** buttons.
+- **Startup**: `app/main.py` logs `Hybrid native core: ...` and supports
+  `--native-status` for a CLI readout.
+- **Build**: `native\build_native.ps1` builds both binaries into `native\bin\`
+  (gitignored) and `mayaai.spec` bundles them into `_internal\native\`. See
+  `WINDOWS APPLICATION\windows\native\README.md` for the protocol, ABI and
+  toolchain notes.
+
 ## Run
 
 ```powershell
 cd "WINDOWS APPLICATION\windows"
-.\.venv\Scripts\python.exe -m app            # GUI
-.\.venv\Scripts\python.exe -m app --tray     # start in tray
-.\.venv\Scripts\python.exe -m app --headless # phone server only
+.\.venv\Scripts\python.exe -m app                 # GUI
+.\.venv\Scripts\python.exe -m app --tray          # start in tray
+.\.venv\Scripts\python.exe -m app --headless      # phone server only
+.\.venv\Scripts\python.exe -m app --native-status # Rust/C++ backend status
 ```
 
 ## Test
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q      # 400 tests
+.\.venv\Scripts\python.exe -m pytest -q      # 417 tests (1 skipped without native build)
 .\.venv\Scripts\ruff.exe check app tests      # clean
 ```
 

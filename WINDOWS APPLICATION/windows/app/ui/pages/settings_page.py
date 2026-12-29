@@ -592,6 +592,7 @@ class SettingsPage(QWidget):
     _engine_fix_done = Signal(bool)  # engine started?
     _engine_switch_done = Signal(bool, str)  # ok, message
     _p2p_helper_done = Signal(bool, str)  # ok, message
+    _native_test_done = Signal(dict)  # native self-test result
 
     def __init__(
         self,
@@ -624,6 +625,10 @@ class SettingsPage(QWidget):
         self._nav_buttons: dict[str, QPushButton] = {}
         self._theme_choice_rows: dict[str, _ChoiceRow] = {}
         self._current_section = "general"
+        self._native_test_running = False
+        self._native_rows: dict[str, dict[str, QWidget]] = {}
+        self._native_badges: dict[str, _StatusLabel] = {}
+        self._native_versions: dict[str, QLabel] = {}
 
         self._server_qr_timer = QTimer(self)
         self._server_qr_timer.setSingleShot(True)
@@ -635,6 +640,7 @@ class SettingsPage(QWidget):
         self._engine_fix_done.connect(self._apply_engine_fix_done)
         self._engine_switch_done.connect(self._apply_engine_switch_done)
         self._p2p_helper_done.connect(self._on_p2p_helper_done)
+        self._native_test_done.connect(self._apply_native_test)
 
         self.setObjectName("settingsPage")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -652,6 +658,7 @@ class SettingsPage(QWidget):
         # Build order is the on-screen section order in the scroll area.
         self._build_appearance()
         self._build_startup()
+        self._build_native_core()
         self._build_security()
         self._build_engines()
         self._build_phone_remote()
@@ -1098,6 +1105,218 @@ class SettingsPage(QWidget):
         self._paint_switch(self._autostart, actual)
         if not ok:
             self._autostart.setToolTip("Could not update the Windows startup entry.")
+
+    # -- hybrid native core ------------------------------------------
+    def _build_native_core(self) -> None:
+        card, layout = _card(
+            "Hybrid native core",
+            "Python runs the interface and services. Rust secures local PIN "
+            "hashing and C++ speeds up microphone audio. If a module is missing, "
+            "Python takes over automatically.",
+            glyph="chip",
+            accent="secondary",
+        )
+
+        rows = QWidget()
+        rows_layout = QVBoxLayout(rows)
+        rows_layout.setContentsMargins(0, 0, 0, 0)
+        rows_layout.setSpacing(8)
+        specs = (
+            (
+                "python",
+                "Python",
+                "Interface, AI orchestration and phone server",
+                "auto",
+                "primary",
+            ),
+            (
+                "rust",
+                "Rust core",
+                "Persistent sidecar for PBKDF2-SHA256 PIN hashing and hash helpers",
+                "shield",
+                "success",
+            ),
+            (
+                "cpp",
+                "C++ audio core",
+                "Native microphone DSP: anti-alias filter, resample, high-pass, normalise",
+                "waveform",
+                "warning",
+            ),
+        )
+        for key, title, hint, glyph, accent in specs:
+            row = QFrame()
+            row.setObjectName("settingsNativeRow")
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(12, 10, 12, 10)
+            row_layout.setSpacing(12)
+            row_layout.addWidget(
+                GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 38),
+                0,
+                Qt.AlignmentFlag.AlignVCenter,
+            )
+
+            text_layout = QVBoxLayout()
+            text_layout.setSpacing(2)
+            title_label = QLabel(title)
+            title_label.setObjectName("settingsRowTitle")
+            hint_label = QLabel(hint)
+            hint_label.setObjectName("settingsRowHint")
+            hint_label.setWordWrap(True)
+            text_layout.addWidget(title_label)
+            text_layout.addWidget(hint_label)
+            row_layout.addLayout(text_layout, 1)
+
+            status_layout = QVBoxLayout()
+            status_layout.setSpacing(3)
+            badge = _StatusLabel("Checking…")
+            badge.setObjectName("settingsNativeBadge")
+            badge.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            version = QLabel("")
+            version.setObjectName("settingsRowHint")
+            version.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            status_layout.addWidget(badge)
+            status_layout.addWidget(version)
+            row_layout.addLayout(status_layout)
+
+            rows_layout.addWidget(row)
+            self._native_rows[key] = {
+                "row": row,
+                "title": title_label,
+                "hint": hint_label,
+            }
+            self._native_badges[key] = badge
+            self._native_versions[key] = version
+        layout.addWidget(rows)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        self._native_test_btn = self._make_button("Run self-test", primary=True)
+        self._native_test_btn.clicked.connect(self._on_native_self_test)
+        actions.addWidget(self._native_test_btn)
+        self._native_refresh_btn = self._make_button("Refresh")
+        self._native_refresh_btn.setToolTip("Reload the native modules and refresh status")
+        self._native_refresh_btn.clicked.connect(self._on_native_refresh)
+        actions.addWidget(self._native_refresh_btn)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        self._native_msg = _StatusLabel("")
+        layout.addWidget(self._native_msg)
+        self._add_card("general", card)
+        self._refresh_native_status()
+
+    def _refresh_native_status(self) -> None:
+        try:
+            from custom.tools import native_bridge
+
+            status = native_bridge.native_status()
+        except Exception as exc:  # noqa: BLE001 - the card must never crash settings
+            for key, badge in self._native_badges.items():
+                badge.set_status("Unavailable", "warn")
+                self._native_versions[key].setText("")
+            self._native_msg.set_status(f"Native status unavailable: {exc}", "warn")
+            return
+
+        disabled = bool(status.get("disabled"))
+        for key in ("python", "rust", "cpp"):
+            info = status.get(key) or {}
+            badge = self._native_badges[key]
+            version_label = self._native_versions[key]
+            active = bool(info.get("available")) and bool(info.get("active"))
+            version = str(info.get("version") or "")
+            detail = str(info.get("detail") or "")
+            badge.setToolTip(detail)
+            if key == "python":
+                badge.set_status("Active", "ok")
+                version_label.setText(version or "built-in")
+            elif active:
+                badge.set_status("Active", "ok")
+                version_label.setText(f"v{version}" if version else "loaded")
+            elif disabled:
+                badge.set_status("Disabled", "warn")
+                version_label.setText("disabled")
+            else:
+                badge.set_status("Python fallback", "warn")
+                lowered = detail.lower()
+                if "not built" in lowered or "not found" in lowered:
+                    version_label.setText("not built")
+                elif version:
+                    version_label.setText(f"v{version} (error)")
+                else:
+                    version_label.setText("fallback")
+            if info.get("path"):
+                version_label.setToolTip(str(info.get("path")))
+
+        rust_active = bool((status.get("rust") or {}).get("active"))
+        cpp_active = bool((status.get("cpp") or {}).get("active"))
+        active_count = int(rust_active) + int(cpp_active)
+        if disabled:
+            self._native_msg.set_status(
+                "Native modules are disabled — Python fallback is active.", "warn"
+            )
+        elif active_count == 2:
+            self._native_msg.set_status(
+                "All native modules loaded — hybrid mode is active.", "ok"
+            )
+        elif active_count == 1:
+            missing = "C++ audio core" if rust_active else "Rust core"
+            self._native_msg.set_status(
+                f"Partial hybrid mode — {missing} is using the Python fallback.", "warn"
+            )
+        else:
+            self._native_msg.set_status(
+                "Native modules are not built — Python fallback is active.", "warn"
+            )
+
+    def _on_native_refresh(self) -> None:
+        try:
+            from custom.tools import native_bridge
+
+            native_bridge.reset_native()
+        except Exception as exc:  # noqa: BLE001 - status card must not crash
+            logger.debug("Native reset failed: %s", exc)
+        self._refresh_native_status()
+
+    def _on_native_self_test(self) -> None:
+        if self._native_test_running:
+            return
+        self._native_test_running = True
+        self._native_test_btn.setEnabled(False)
+        self._native_msg.set_status("Running native self-test…", "neutral")
+
+        def work() -> None:
+            try:
+                from custom.tools import native_bridge
+
+                result = native_bridge.run_self_test()
+            except Exception as exc:  # noqa: BLE001 - surfaced in the card
+                result = {
+                    "ok": False,
+                    "summary": f"Native self-test could not run: {exc}",
+                }
+            self._native_test_done.emit(result)
+
+        threading.Thread(target=work, name="maya-native-selftest", daemon=True).start()
+
+    def _apply_native_test(self, result: dict[str, Any]) -> None:
+        self._native_test_running = False
+        self._native_test_btn.setEnabled(True)
+        self._refresh_native_status()
+        summary = str(result.get("summary") or "")
+        ok = bool(result.get("ok"))
+        rust = result.get("rust") or {}
+        cpp = result.get("cpp") or {}
+        all_passed = bool(rust.get("passed")) and bool(cpp.get("passed"))
+        if not ok:
+            state = "error"
+        elif all_passed:
+            state = "ok"
+        else:
+            state = "warn"
+        if not summary:
+            summary = "Native self-test passed." if ok else "Native self-test failed."
+        self._native_msg.set_status(summary, state)
 
     # -- security -----------------------------------------------------
     def _build_security(self) -> None:

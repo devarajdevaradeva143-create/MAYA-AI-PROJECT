@@ -1157,6 +1157,25 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         font-size: 11px;
         color: {settings_text_dim};
     }}
+    QFrame#settingsNativeRow {{
+        background-color: {settings_choice_bg};
+        border: 1px solid {settings_card_border};
+        border-radius: 18px;
+    }}
+    QLabel#settingsNativeBadge {{
+        font-size: 11px;
+        font-weight: 700;
+        color: {settings_text_dim};
+    }}
+    QLabel#settingsNativeBadge[state="ok"] {{
+        color: {p.success};
+    }}
+    QLabel#settingsNativeBadge[state="warn"] {{
+        color: {p.warning};
+    }}
+    QLabel#settingsNativeBadge[state="error"] {{
+        color: {p.error};
+    }}
     QFrame#settingsDivider {{
         background-color: {settings_card_border};
         border: none;

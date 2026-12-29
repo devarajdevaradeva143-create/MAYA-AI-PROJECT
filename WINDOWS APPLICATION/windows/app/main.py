@@ -49,6 +49,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="start only the system tray icon (no main window, for autostart)",
     )
+    parser.add_argument(
+        "--native-status",
+        action="store_true",
+        help="print the hybrid native core status (Rust/C++) and exit",
+    )
     parser.add_argument("--version", action="version", version=f"Maya AI {__version__}")
     return parser.parse_args(argv)
 
@@ -57,6 +62,53 @@ def _setting_enabled(value: object) -> bool:
     if isinstance(value, str):
         return value.strip().lower() not in {"false", "no", "off", "0"}
     return bool(value)
+
+
+def _print_native_status() -> int:
+    """Print Python / Rust / C++ backend status for `--native-status`."""
+    try:
+        from custom.tools import native_bridge
+
+        status = native_bridge.native_status()
+    except Exception as exc:  # noqa: BLE001 - CLI must report, not crash
+        print(f"Native status unavailable: {exc}")
+        return 1
+    print(f"Native directory: {status.get('dir') or '(not found)'}")
+    for key, label in (("python", "Python"), ("rust", "Rust core"), ("cpp", "C++ audio core")):
+        info = status.get(key) or {}
+        if key == "python" or info.get("active"):
+            state = "active"
+        elif status.get("disabled"):
+            state = "disabled"
+        else:
+            state = "fallback"
+        version = str(info.get("version") or "-")
+        detail = str(info.get("detail") or "")
+        tail = f" - {detail}" if detail else ""
+        print(f"{label}: {state}, version {version}{tail}")
+    return 0
+
+
+def _log_native_status(logger) -> None:
+    """Log a one-line hybrid native summary at startup (never blocks)."""
+    try:
+        from custom.tools import native_bridge
+
+        status = native_bridge.native_status()
+    except Exception as exc:  # noqa: BLE001 - never block startup
+        logger.warning("Native core status check failed: %s", exc)
+        return
+    bits = [f"Python {status.get('python', {}).get('version') or ''}".strip()]
+    for key, label in (("rust", "Rust"), ("cpp", "C++")):
+        info = status.get(key) or {}
+        if info.get("active"):
+            version = str(info.get("version") or "")
+            bits.append(f"{label} {version}".strip())
+        elif status.get("disabled"):
+            bits.append(f"{label} disabled")
+        else:
+            bits.append(f"{label} fallback")
+    logger.info("Hybrid native core: %s", ", ".join(bits))
 
 
 def create_main_window():
@@ -115,6 +167,7 @@ def run_gui(argv: Sequence[str] | None = None, start_hidden: bool = False, tray_
     logger = setup_logging()
     install_excepthook(logger)
     logger.info("Starting Maya AI desktop %s", __version__)
+    _log_native_status(logger)
 
     from PySide6.QtWidgets import QApplication
 
@@ -253,6 +306,7 @@ def run_headless() -> int:
     logger = setup_logging()
     install_excepthook(logger)
     logger.info("Starting Maya AI headless server %s", __version__)
+    _log_native_status(logger)
 
     try:
         from app.services.server_service import run_headless_server
@@ -265,6 +319,8 @@ def run_headless() -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.native_status:
+        return _print_native_status()
     if args.headless:
         return run_headless()
     if args.tray_only:

@@ -46,8 +46,16 @@ def _salted_hash(pin: str, salt: str) -> str:
 
     PBKDF2 (200k iterations) is used instead of a plain SHA-256 so that a
     stolen ``security.json`` cannot be brute-forced cheaply. Everything is
-    local — nothing is transmitted.
+    local — nothing is transmitted. The Rust native core computes the digest
+    when available (persistent sidecar, identical output); hashlib is the
+    automatic fallback.
     """
+    try:
+        from .native_bridge import pbkdf2_sha256
+
+        return pbkdf2_sha256(pin, salt, iterations=200_000)
+    except Exception:  # noqa: BLE001 - fallback must never break PIN lock
+        pass
     return hashlib.pbkdf2_hmac(
         "sha256",
         pin.encode("utf-8"),

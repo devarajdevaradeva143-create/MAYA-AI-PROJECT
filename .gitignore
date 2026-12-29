@@ -42,6 +42,9 @@ WINDOWS APPLICATION/windows/build/
 WINDOWS APPLICATION/windows/dist/
 WINDOWS APPLICATION/windows/build_*/
 WINDOWS APPLICATION/windows/dist_*/
+# Native core build outputs (rebuild with native\build_native.ps1)
+WINDOWS APPLICATION/windows/native/bin/
+WINDOWS APPLICATION/windows/native/rust/maya_core/target/
 MOBILE APP/app/build/
 MOBILE APP/.gradle/
 MOBILE APP/.idea/

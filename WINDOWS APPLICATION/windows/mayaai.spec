@@ -10,6 +10,16 @@ INTEL_ROOT = os.path.join(PROJECT_ROOT, "MAYA INTELLIGENCE")
 MAYA_AI_ROOT = os.path.join(PROJECT_ROOT, "MAYA AI")
 ENGINE_ROOT = os.path.join(MAYA_AI_ROOT, "Engine")
 
+# Hybrid native cores (built by native\build_native.ps1) -> _internal\native.
+NATIVE_BIN_DIR = os.path.join(SPECPATH, "native", "bin")
+NATIVE_BINARIES = []
+for _native_name in ("maya_core.exe", "maya_native.dll"):
+    _native_path = os.path.join(NATIVE_BIN_DIR, _native_name)
+    if os.path.isfile(_native_path):
+        NATIVE_BINARIES.append((_native_path, "native"))
+    else:
+        print(f"[mayaai.spec] WARNING: native binary missing: {_native_path}")
+
 # Vosk ships native DLLs next to its __init__.py; collect them all so the
 # frozen build can load libvosk.dll.
 vosk_datas, vosk_binaries, vosk_hidden = collect_all("vosk")
@@ -38,6 +48,7 @@ a = Analysis(
         vosk_binaries + cmudict_binaries + uraikal_binaries + onnx_binaries
         + faster_whisper_binaries + piper_binaries + soundfile_binaries
         + scipy_binaries + aiortc_binaries + av_binaries + srtp_binaries
+        + NATIVE_BINARIES
     ),
     datas=[
         (INTEL_ROOT, "MAYA INTELLIGENCE"),
@@ -70,6 +81,7 @@ a = Analysis(
         'scipy', 'scipy._cyutility', 'soundfile',
         'aiortc', 'aiortc.codecs', 'aiortc.contrib', 'av', 'asyncio', 'websockets',
         'custom.tools.p2p', 'custom.tools.p2p_tunnel', 'custom.tools.p2p_helper',
+        'custom.tools.native_bridge',
         'custom.engine.backend_manager',
         'Engine', 'Engine.manager', 'Engine.lemonade', 'Engine.models', 'Engine.hardware',
         'Engine.backends', 'Engine.backends.base',
