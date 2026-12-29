@@ -27,8 +27,7 @@ import threading
 from collections import deque
 from typing import Any
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -59,6 +58,9 @@ from app.ui.widgets.glass import (
     TrySayingCard,
     WaveformWidget,
     WaveGlyph,
+    mic_icon,
+    speaker_icon,
+    wave_icon,
 )
 from app.ui.workers import VoiceChallengeWorker
 
@@ -69,31 +71,11 @@ _ENGINE_LABELS = (
     ("Windows SAPI", "sapi"),
 )
 
-_CIRCLE_SIZE = QSize(44, 44)
-
-
-def _wave_icon(color: str) -> QIcon:
-    """Painted waveform-bars icon for the Voice circle button."""
-    pixmap = QPixmap(28, 28)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(color))
-    heights = (10.0, 18.0, 24.0, 15.0, 9.0)
-    bar_w = 3.2
-    gap = (28.0 - len(heights) * bar_w) / (len(heights) - 1)
-    for i, bar_h in enumerate(heights):
-        x = i * (bar_w + gap)
-        painter.drawRoundedRect(
-            QRectF(x, (28.0 - bar_h) / 2.0, bar_w, bar_h), 1.6, 1.6
-        )
-    painter.end()
-    return QIcon(pixmap)
+_CIRCLE_SIZE = QSize(56, 56)
 
 
 class _CircleIconButton(QPushButton):
-    """44x44 circle icon button (Voice / Language / Volume / Mode).
+    """56x56 circle icon button (Voice / Language / Volume / Mode).
 
     Qt 6.8's first layout pass sizes a widget from its ``sizeHint``, which
     for a glyph-only button is ~44x26 — that shrinks the fixed 44x44 box
@@ -209,10 +191,17 @@ class VoicePage(QWidget):
         mid.addLayout(self._build_suggestions())
         layout.addLayout(mid, 1)
 
-        # --- bottom control bar ---
-        layout.addWidget(self._build_control_bar())
+        # --- bottom row: control bar (left) + "Just Speak..." tagline (right) ---
+        bottom = QHBoxLayout()
+        bottom.setSpacing(16)
+        self._control_bar = self._build_control_bar()
+        bottom.addWidget(self._control_bar, 1)
+        tag_widget = QWidget()
+        tag_widget.setLayout(self._build_tagline())
+        bottom.addWidget(tag_widget, 0, Qt.AlignmentFlag.AlignBottom)
+        layout.addLayout(bottom)
 
-        # --- footer: drawer toggle + bottom-right tagline ---
+        # --- footer: drawer toggle + security controls ---
         layout.addLayout(self._build_footer())
 
         # --- hidden "Voice setup" drawer (floats above the bar when open) ---
@@ -296,7 +285,7 @@ class VoicePage(QWidget):
         brand_lay.setContentsMargins(0, 0, 0, 0)
         brand_lay.setSpacing(10)
         brand_lay.addStretch(1)
-        brand_lay.addWidget(WaveGlyph(brand_row, 34, 26))
+        brand_lay.addWidget(WaveGlyph(brand_row, 46, 34))
         self._brand = QLabel(f'MAYA <span style="color:{NEON_CYAN}">AI</span>')
         self._brand.setObjectName("neonBrand")
         self._brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -319,18 +308,18 @@ class VoicePage(QWidget):
         self._waveform.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        self._orb = MicOrbWidget(size=176)
+        self._orb = MicOrbWidget(size=200)
         self._orb.clicked.connect(self._on_orb_clicked)
         hero_grid.addWidget(self._waveform, 0, 0)
         hero_grid.addWidget(self._orb, 0, 0, Qt.AlignmentFlag.AlignCenter)
-        hero_box.setMinimumHeight(184)
+        hero_box.setMinimumHeight(220)
         hero.addWidget(hero_box)
 
         # Mic pill: glyph + live status ("Tap to speak" / "Listening…").
         self._mic_pill = QFrame()
         self._mic_pill.setObjectName("micPill")
-        self._mic_pill.setFixedHeight(48)
-        self._mic_pill.setFixedWidth(300)
+        self._mic_pill.setFixedHeight(52)
+        self._mic_pill.setFixedWidth(320)
         pill_row = QHBoxLayout(self._mic_pill)
         pill_row.setContentsMargins(24, 0, 24, 0)
         pill_row.setSpacing(10)
@@ -382,9 +371,10 @@ class VoicePage(QWidget):
         """Bottom bar: Voice / Language / Volume / Mode with separators."""
         bar = QFrame()
         bar.setObjectName("controlBar")
+        bar.setMaximumWidth(880)
         row = QHBoxLayout(bar)
-        row.setContentsMargins(20, 12, 20, 12)
-        row.setSpacing(12)
+        row.setContentsMargins(18, 12, 18, 12)
+        row.setSpacing(10)
 
         # 1. Voice — checkable toggle for push-to-talk (STT).
         voice_group, voice_lay = self._control_group()
@@ -393,7 +383,7 @@ class VoicePage(QWidget):
         )
         self._voice_button.setCheckable(True)
         self._voice_button.setChecked(True)
-        self._voice_button.setIconSize(QSize(24, 24))
+        self._voice_button.setIconSize(QSize(30, 30))
         self._set_voice_button_icon(True)
         self._voice_button.toggled.connect(self._set_voice_button_icon)
         self._voice_button.clicked.connect(self._on_voice_toggled)
@@ -409,6 +399,7 @@ class VoicePage(QWidget):
         lang_icon = self._circle_button(
             "文A", "Choose the language Maya listens in", "Speech language"
         )
+        lang_icon.setStyleSheet("padding: 0px; font-size: 17px; font-weight: 700;")
         lang_icon.clicked.connect(self._show_language_menu)
         lang_lay.addWidget(lang_icon, 0, Qt.AlignmentFlag.AlignHCenter)
         lang_lay.addWidget(self._control_label("Language"), 0, Qt.AlignmentFlag.AlignHCenter)
@@ -429,8 +420,10 @@ class VoicePage(QWidget):
         # 3. Volume — speaker icon (mute), live % and the TTS volume slider.
         volume_group, volume_lay = self._control_group()
         self._volume_button = self._circle_button(
-            "🔊", "Mute or unmute Maya's voice", "Mute voice output"
+            "", "Mute or unmute Maya's voice", "Mute voice output"
         )
+        self._volume_button.setIcon(speaker_icon(NEON_CYAN, 30))
+        self._volume_button.setIconSize(QSize(28, 28))
         self._volume_button.clicked.connect(self._on_volume_icon)
         volume_lay.addWidget(self._volume_button, 0, Qt.AlignmentFlag.AlignHCenter)
         volume_lay.addWidget(self._control_label("Volume"), 0, Qt.AlignmentFlag.AlignHCenter)
@@ -440,7 +433,8 @@ class VoicePage(QWidget):
         self._volume_slider.setObjectName("neoSlider")
         self._volume_slider.setRange(0, 100)
         self._volume_slider.setValue(self._initial_volume)
-        self._volume_slider.setFixedWidth(150)
+        self._volume_slider.setFixedWidth(120)
+        self._volume_slider.setFixedHeight(16)
         self._volume_slider.setAccessibleName("Text-to-speech volume")
         self._volume_slider.setToolTip("Maya's speaking volume (saved as voice.tts.volume)")
         self._volume_slider.valueChanged.connect(self._on_volume_changed)
@@ -452,10 +446,14 @@ class VoicePage(QWidget):
         # 4. Mode — Natural (wake active) vs Manual (tap-the-orb only).
         mode_group, mode_lay = self._control_group()
         self._mode_button = self._circle_button(
-            "🎙", "Toggle Natural / Manual listening", "Listening mode"
+            "", "Toggle Natural / Manual listening", "Listening mode"
         )
+        self._mode_button.setProperty("role", "mode")
         self._mode_button.setCheckable(True)
         self._mode_button.setChecked(self._mode == "natural")
+        self._mode_button.setIconSize(QSize(28, 28))
+        self._set_mode_button_icon(self._mode == "natural")
+        self._mode_button.toggled.connect(self._set_mode_button_icon)
         self._mode_button.clicked.connect(self._on_mode_button_clicked)
         mode_lay.addWidget(self._mode_button, 0, Qt.AlignmentFlag.AlignHCenter)
         mode_lay.addWidget(self._control_label("Mode"), 0, Qt.AlignmentFlag.AlignHCenter)
@@ -476,10 +474,26 @@ class VoicePage(QWidget):
 
         return bar
 
+    def _build_tagline(self) -> QHBoxLayout:
+        """Bottom-right 'Just Speak... I'm Here for You ♥' block (mockup)."""
+        tag_row = QHBoxLayout()
+        tag_row.setSpacing(10)
+        tag_row.addWidget(WaveGlyph(self, 30, 24), 0, Qt.AlignmentFlag.AlignVCenter)
+        self._voice_tagline = QLabel(
+            "Just Speak...<br>"
+            f"I'm Here for You <span style=\"color:{NEON_CYAN}\">♥</span>"
+        )
+        self._voice_tagline.setObjectName("voiceTagline")
+        self._voice_tagline.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        tag_row.addWidget(self._voice_tagline, 0, Qt.AlignmentFlag.AlignVCenter)
+        return tag_row
+
     def _build_footer(self) -> QHBoxLayout:
-        """Drawer toggle (left) + 'Just Speak...' tagline (bottom right)."""
+        """Drawer toggle + security controls (bottom left)."""
         foot = QHBoxLayout()
-        foot.setContentsMargins(0, 4, 0, 0)
+        foot.setContentsMargins(0, 2, 0, 0)
         foot.setSpacing(8)
 
         self._setup_button = QPushButton("⚙ Voice setup")
@@ -518,17 +532,6 @@ class VoicePage(QWidget):
         foot.addWidget(self._voice_verify_button)
 
         foot.addStretch(1)
-
-        tag_row = QHBoxLayout()
-        tag_row.setSpacing(8)
-        tag_row.addWidget(WaveGlyph(self, 26, 20))
-        self._voice_tagline = QLabel("Just Speak...\nI'm Here for You ♥")
-        self._voice_tagline.setObjectName("voiceTagline")
-        self._voice_tagline.setAlignment(
-            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        )
-        tag_row.addWidget(self._voice_tagline)
-        foot.addLayout(tag_row)
         return foot
 
     def _build_drawer(self) -> None:
@@ -618,8 +621,12 @@ class VoicePage(QWidget):
         return label
 
     def _set_voice_button_icon(self, checked: bool) -> None:
-        color = "#04101F" if checked else NEON_CYAN
-        self._voice_button.setIcon(_wave_icon(color))
+        color = "#FFFFFF" if checked else NEON_CYAN
+        self._voice_button.setIcon(wave_icon(color, 30))
+
+    def _set_mode_button_icon(self, checked: bool) -> None:
+        del checked
+        self._mode_button.setIcon(mic_icon("#EAF6FF", 28))
 
     @staticmethod
     def _circle_button(text: str, tooltip: str, accessible: str) -> QPushButton:
@@ -635,7 +642,7 @@ class VoicePage(QWidget):
     def _control_separator() -> QWidget:
         separator = QWidget()
         separator.setFixedWidth(1)
-        separator.setFixedHeight(84)
+        separator.setFixedHeight(92)
         separator.setStyleSheet(f"background: {neon_rgba(NEON_CYAN, 0.25)};")
         return separator
 

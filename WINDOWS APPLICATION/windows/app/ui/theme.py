@@ -448,9 +448,9 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         font-weight: 600;
     }}
     QFrame#neonFrame {{
-        background-color: {neon_rgba("#041226", 0.32)};
-        border: 1px solid {neon_rgba(NEON_CYAN, 0.45)};
-        border-radius: 24px;
+        background-color: {neon_rgba("#04152E", 0.40)};
+        border: 2px solid {neon_rgba(NEON_CYAN, 0.72)};
+        border-radius: 26px;
     }}
     QFrame#pageHeaderBar {{
         background-color: {NEON_PANEL_BG};
@@ -507,22 +507,22 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         color: #FFFFFF;
     }}
     QLabel#neonBrand {{
-        font-size: 36px;
+        font-size: 46px;
         font-weight: 700;
         color: #FFFFFF;
     }}
     QLabel#neonTagline {{
-        font-size: 15px;
+        font-size: 16px;
         color: {NEON_TEXT_SOFT};
     }}
     QFrame#glassPanel {{
-        background-color: {NEON_PANEL_BG};
-        border: 1px solid {NEON_PANEL_BORDER};
-        border-radius: 18px;
+        background-color: {neon_rgba("#071B36", 0.66)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.42)};
+        border-radius: 20px;
     }}
     QLabel#glassCardTitle {{
-        font-size: 16px;
-        font-weight: 600;
+        font-size: 18px;
+        font-weight: 700;
         color: #FFFFFF;
     }}
     QLabel#glassCardHint {{
@@ -530,13 +530,14 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         color: {NEON_TEXT_DIM};
     }}
     QPushButton#tryChip {{
-        background-color: {neon_rgba("#0A2342", 0.72)};
-        border: 1px solid {neon_rgba(NEON_CYAN, 0.25)};
-        border-radius: 12px;
+        background-color: {neon_rgba("#0B2A52", 0.72)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.34)};
+        border-radius: 14px;
         padding: 9px 14px;
         text-align: left;
-        color: #D9EDFF;
+        color: #E4F2FF;
         font-size: 13px;
+        font-weight: 500;
     }}
     QPushButton#tryChip:hover {{
         background-color: {neon_rgba(NEON_CYAN, 0.14)};
@@ -544,9 +545,9 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         color: #FFFFFF;
     }}
     QFrame#micPill {{
-        background-color: {neon_rgba(NEON_BLUE_DEEP, 0.55)};
-        border: 1px solid {NEON_CYAN};
-        border-radius: 22px;
+        background-color: {neon_rgba("#0B2E5E", 0.72)};
+        border: 2px solid {NEON_CYAN};
+        border-radius: 26px;
     }}
     QFrame#micPill[state="listening"] {{
         border: 1px solid {NEON_CYAN};
@@ -557,42 +558,61 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         background-color: {neon_rgba("#3A1520", 0.68)};
     }}
     QLabel#micPillText {{
-        font-size: 15px;
-        font-weight: 600;
+        font-size: 17px;
+        font-weight: 700;
         color: #FFFFFF;
     }}
     QLabel#micHint {{
-        font-size: 12px;
+        font-size: 13px;
         color: {NEON_TEXT_DIM};
     }}
     QFrame#controlBar {{
-        background-color: {neon_rgba("#07162C", 0.60)};
-        border: 1px solid {neon_rgba(NEON_CYAN, 0.28)};
-        border-radius: 20px;
+        background-color: {neon_rgba("#081D3C", 0.68)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.42)};
+        border-radius: 22px;
     }}
     QLabel#controlLabel {{
-        font-size: 12px;
-        color: #A9C8E8;
+        font-size: 14px;
+        color: #D6E9FF;
     }}
     QLabel#controlValue {{
-        font-size: 13px;
-        font-weight: 600;
+        font-size: 14px;
+        font-weight: 700;
         color: {NEON_CYAN};
     }}
     QPushButton#circleIcon {{
-        background-color: {neon_rgba(NEON_CYAN, 0.14)};
-        border: 1px solid {neon_rgba(NEON_CYAN, 0.55)};
-        border-radius: 22px;
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 {neon_rgba("#2F8FFF", 0.72)},
+            stop:0.55 {neon_rgba("#1254B8", 0.78)},
+            stop:1 {neon_rgba("#0A2C68", 0.85)});
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.72)};
+        border-radius: 28px;
         color: {NEON_CYAN};
-        font-size: 18px;
+        font-size: 20px;
     }}
     QPushButton#circleIcon:hover {{
-        background-color: {neon_rgba(NEON_CYAN, 0.26)};
+        border: 1px solid {NEON_CYAN};
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 {neon_rgba("#4AA8FF", 0.85)},
+            stop:1 {neon_rgba("#0E3D8C", 0.90)});
     }}
     QPushButton#circleIcon:checked {{
-        background-color: {NEON_CYAN};
-        color: #04101F;
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 #8FEAFF,
+            stop:0.35 #38B6FF,
+            stop:0.72 #1E7BFF,
+            stop:1 #0E4FC0);
+        border: 2px solid #BFF4FF;
+        color: #FFFFFF;
         font-weight: 700;
+    }}
+    QPushButton#circleIcon[role="mode"]:checked {{
+        background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+            stop:0 {neon_rgba("#2F8FFF", 0.72)},
+            stop:0.55 {neon_rgba("#1254B8", 0.78)},
+            stop:1 {neon_rgba("#0A2C68", 0.85)});
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.72)};
+        color: {NEON_CYAN};
     }}
     QComboBox#neoCombo {{
         background: transparent;
@@ -632,8 +652,8 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 7px;
     }}
     QLabel#voiceTagline {{
-        font-size: 15px;
-        font-weight: 600;
+        font-size: 17px;
+        font-weight: 700;
         color: #FFFFFF;
     }}
     QFrame#chatToolbar {{

@@ -18,6 +18,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
+    QIcon,
     QLinearGradient,
     QPainter,
     QPainterPath,
@@ -89,6 +90,129 @@ class ClockLabel(QLabel):
         )
 
 
+def wave_icon(color: str = NEON_CYAN, size: int = 28) -> QIcon:
+    """Painted waveform-bars icon (voice circle, try chips)."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color))
+    heights = (0.36, 0.68, 1.0, 0.58, 0.30)
+    bar_w = size * 0.11
+    gap = (size * 0.86 - len(heights) * bar_w) / (len(heights) - 1)
+    left = size * 0.07
+    for i, frac in enumerate(heights):
+        bar_h = max(bar_w, size * 0.86 * frac)
+        painter.drawRoundedRect(
+            QRectF(left + i * (bar_w + gap), (size - bar_h) / 2.0, bar_w, bar_h),
+            bar_w / 2.0,
+            bar_w / 2.0,
+        )
+    painter.end()
+    return QIcon(pixmap)
+
+
+def mic_icon(color: str = NEON_CYAN, size: int = 28) -> QIcon:
+    """Painted microphone icon (Mode circle button)."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    scale = size / 44.0
+    painter.translate(size / 2.0, size / 2.0)
+    painter.scale(scale, scale)
+    tint = QColor(color)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(tint)
+    painter.drawRoundedRect(QRectF(-7.5, -20.0, 15.0, 24.0), 7.5, 7.5)
+    pen = QPen(tint, 3.4)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    arc = QPainterPath()
+    arc.moveTo(-12.0, 1.0)
+    arc.arcTo(QRectF(-12.0, -9.0, 24.0, 24.0), 180, 0)
+    painter.drawPath(arc)
+    painter.drawLine(QPointF(0.0, 16.0), QPointF(0.0, 22.0))
+    painter.drawLine(QPointF(-8.0, 22.0), QPointF(8.0, 22.0))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def speaker_icon(color: str = NEON_CYAN, size: int = 28) -> QIcon:
+    """Painted speaker + sound-wave icon (Volume circle button)."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    scale = size / 56.0
+    painter.translate(size / 2.0, size / 2.0)
+    painter.scale(scale, scale)
+    tint = QColor(color)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(tint)
+    body = QPolygonF(
+        [
+            QPointF(-18.0, -6.0),
+            QPointF(-10.0, -6.0),
+            QPointF(-1.0, -14.0),
+            QPointF(-1.0, 14.0),
+            QPointF(-10.0, 6.0),
+            QPointF(-18.0, 6.0),
+        ]
+    )
+    painter.drawPolygon(body)
+    pen = QPen(tint, 3.0)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    for radius in (9.0, 15.0):
+        painter.drawArc(
+            QRectF(-2.0 - radius, -radius, radius * 2.0, radius * 2.0),
+            -45 * 16,
+            90 * 16,
+        )
+    painter.end()
+    return QIcon(pixmap)
+
+
+class BulbGlyph(QWidget):
+    """Painted cyan light-bulb outline for the 'Try Saying' card header."""
+
+    def __init__(self, parent: QWidget | None = None, size: int = 22) -> None:
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        scale = min(self.width(), self.height()) / 24.0
+        painter.translate(self.width() / 2.0, self.height() / 2.0)
+        painter.scale(scale, scale)
+        pen = QPen(QColor(NEON_CYAN), 2.0)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # Bulb glass.
+        painter.drawEllipse(QPointF(0.0, -4.0), 7.0, 7.5)
+        # Neck + base.
+        painter.drawLine(QPointF(-3.2, 3.6), QPointF(-2.4, 7.2))
+        painter.drawLine(QPointF(3.2, 3.6), QPointF(2.4, 7.2))
+        painter.drawLine(QPointF(-2.6, 9.4), QPointF(2.6, 9.4))
+        # Rays.
+        for angle in (-150, -90, -30):
+            rad = math.radians(angle)
+            start = QPointF(math.cos(rad) * 9.4, -4.0 + math.sin(rad) * 9.4)
+            end = QPointF(math.cos(rad) * 11.6, -4.0 + math.sin(rad) * 11.6)
+            painter.drawLine(start, end)
+        painter.end()
+
+
 class WaveGlyph(QWidget):
     """Small vertical-bar waveform glyph (brand line, mic pill, footer)."""
 
@@ -124,24 +248,28 @@ class WaveGlyph(QWidget):
 
 
 class WaveformWidget(QWidget):
-    """Symmetric animated waveform bars: gentle hum idle, lively while listening."""
+    """Symmetric glowing equalizer bars around the orb (mockup 58075.png).
 
-    BAR_COUNT = 44
-    BAR_WIDTH = 5
-    BAR_GAP = 6
+    Two tall lobes flank the orb and taper into tiny dots toward the edges;
+    idle keeps a lively hum and listening pushes the amplitude to full scale.
+    """
+
+    BAR_COUNT = 50
+    BAR_WIDTH = 5.0
+    BAR_GAP = 6.5
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._active = False
         self._level = 1.0
         self._phase = 0.0
-        self._heights = [0.10] * self.BAR_COUNT
+        self._heights = [0.45] * self.BAR_COUNT
         # Deterministic per-bar energy so the pattern never flickers randomly.
         self._seed = [
-            0.55 + 0.45 * math.sin(i * 1.7) ** 2 for i in range(self.BAR_COUNT)
+            0.50 + 0.50 * abs(math.sin(i * 0.83 + 0.4)) for i in range(self.BAR_COUNT)
         ]
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setMinimumHeight(90)
+        self.setMinimumHeight(140)
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
@@ -158,7 +286,7 @@ class WaveformWidget(QWidget):
         self._level = max(0.2, min(1.0, level))
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt signature
-        return QSize(460, 130)
+        return QSize(580, 160)
 
     # -- animation ----------------------------------------------------
 
@@ -177,9 +305,9 @@ class WaveformWidget(QWidget):
             wave = 0.5 + 0.5 * math.sin(self._phase * 2.0 + i * 0.55)
             wave2 = 0.5 + 0.5 * math.sin(self._phase * 0.9 - i * 0.31)
             if self._active:
-                amp = (0.35 + 0.65 * wave * wave2) * self._seed[i] * self._level
+                amp = (0.40 + 0.60 * wave * wave2) * self._seed[i] * self._level
             else:
-                amp = 0.26 + 0.16 * wave
+                amp = 0.30 + 0.55 * wave * self._seed[i]
             target = min(1.0, amp)
             self._heights[i] += (target - self._heights[i]) * 0.28
         self.update()
@@ -192,23 +320,40 @@ class WaveformWidget(QWidget):
         total_w = n * self.BAR_WIDTH + (n - 1) * self.BAR_GAP
         x0 = (self.width() - total_w) / 2.0
         mid = self.height() / 2.0
-        max_half = max(6.0, mid - 6.0)
+        max_half = max(8.0, mid - 8.0)
         painter.setPen(Qt.PenStyle.NoPen)
         for i, height in enumerate(self._heights):
-            env = math.sin(math.pi * (i + 0.5) / n) ** 0.8
-            half = max(3.0, height * env * max_half)
+            t = (i + 0.5) / n
+            # Two lobes flank the orb, dipping at centre and fading at edges.
+            env = (
+                math.sin(math.pi * t) ** 0.55
+                * (0.28 + 0.72 * math.sin(2.0 * math.pi * t) ** 2)
+            )
+            half = max(2.4, height * env * max_half)
             x = x0 + i * (self.BAR_WIDTH + self.BAR_GAP)
+            alpha = int(90 + 165 * min(1.0, env * 1.6))
+            # Soft neon glow behind each bar.
+            glow_color = QColor(NEON_CYAN)
+            glow_color.setAlpha(int(alpha * 0.30))
+            painter.setBrush(glow_color)
+            painter.drawRoundedRect(
+                QRectF(x - 2.5, mid - half - 2.5, self.BAR_WIDTH + 5.0, half * 2.0 + 5.0),
+                5.0,
+                5.0,
+            )
             rect = QRectF(x, mid - half, self.BAR_WIDTH, half * 2.0)
             gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-            alpha = int(70 + 170 * env)
-            top = QColor(NEON_CYAN)
+            top = QColor("#9CEBFF")
             top.setAlpha(alpha)
+            middle = QColor(NEON_CYAN)
+            middle.setAlpha(alpha)
             bottom = QColor(NEON_BLUE)
             bottom.setAlpha(alpha)
             gradient.setColorAt(0.0, top)
+            gradient.setColorAt(0.5, middle)
             gradient.setColorAt(1.0, bottom)
             painter.setBrush(gradient)
-            painter.drawRoundedRect(rect, 2.5, 2.5)
+            painter.drawRoundedRect(rect, self.BAR_WIDTH / 2.0, self.BAR_WIDTH / 2.0)
         painter.end()
 
 
@@ -233,7 +378,7 @@ def _draw_mic_glyph(painter: QPainter, center: QPointF, scale: float) -> None:
     painter.setPen(stroke)
     arc = QPainterPath()
     arc.moveTo(-16, 4)
-    arc.arcTo(QRectF(-16, -12, 32, 32), 180, 0)
+    arc.arcTo(QRectF(-16, -12, 32, 32), 180, 180)
     painter.drawPath(arc)
 
     # Stem + base.
@@ -309,42 +454,96 @@ class MicOrbWidget(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         center = QPointF(self.width() / 2.0, self.height() / 2.0)
-        base_r = self.width() / 2.0 - 8.0
+        base_r = self.width() / 2.0 - 6.0
         pulse = (math.sin(self._phase) * 0.5 + 0.5) if self._listening else 0.5
 
         # Soft outer halo (breathes while listening).
-        halo_r = base_r * 1.18
+        halo_r = base_r
         halo = QRadialGradient(center, halo_r)
-        halo_a = int(50 + 60 * pulse) if self._listening else 46
+        halo_a = int(70 + 70 * pulse) if self._listening else 62
         halo_mid = QColor(NEON_CYAN)
         halo_mid.setAlpha(halo_a)
         halo_edge = QColor(NEON_CYAN)
         halo_edge.setAlpha(0)
         halo.setColorAt(0.0, halo_mid)
-        halo.setColorAt(0.62, halo_mid)
+        halo.setColorAt(0.58, halo_mid)
         halo.setColorAt(1.0, halo_edge)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(halo)
         painter.drawEllipse(center, halo_r, halo_r)
 
-        # Outer glow ring.
-        ring_r = base_r * (0.88 + 0.035 * pulse) if self._listening else base_r * 0.88
-        ring = QPen(QColor(NEON_CYAN), 3.5)
-        ring.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(ring)
+        # Dotted orbit ring around the sphere (mockup detail).
+        orbit_r = base_r * 0.94
+        painter.setPen(Qt.PenStyle.NoPen)
+        orbit = QColor(NEON_CYAN)
+        orbit.setAlpha(150 if self._listening else 110)
+        painter.setBrush(orbit)
+        for i in range(36):
+            angle = (i / 36.0) * math.tau
+            dot_r = 1.9 if i % 3 else 2.6
+            painter.drawEllipse(
+                QPointF(
+                    center.x() + math.cos(angle) * orbit_r,
+                    center.y() + math.sin(angle) * orbit_r,
+                ),
+                dot_r,
+                dot_r,
+            )
+
+        ring_r = base_r * (0.80 + 0.025 * pulse) if self._listening else base_r * 0.80
+
+        # Expanding pulse rings while listening.
+        if self._listening:
+            for k in range(2):
+                frac = (self._phase * 0.35 + k * 0.5) % 1.0
+                pr = ring_r * (1.02 + 0.22 * frac)
+                ring_pen = QPen(QColor(NEON_CYAN), 2.0)
+                pulse_color = ring_pen.color()
+                pulse_color.setAlpha(int(120 * (1.0 - frac)))
+                ring_pen.setColor(pulse_color)
+                painter.setPen(ring_pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(center, pr, pr)
+
+        # Outer rim ring.
+        rim_pen = QPen(QColor(NEON_CYAN), 2.6)
+        painter.setPen(rim_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(center, ring_r + 1.0, ring_r + 1.0)
+
+        # Glossy blue glass sphere (bright top-left highlight → deep navy edge).
+        sphere = QRadialGradient(
+            QPointF(center.x() - ring_r * 0.30, center.y() - ring_r * 0.36),
+            ring_r * 1.55,
+        )
+        sphere.setColorAt(0.0, QColor("#E8FAFF"))
+        sphere.setColorAt(0.16, QColor("#7FDBFF"))
+        sphere.setColorAt(0.40, QColor("#2E9BFF"))
+        sphere.setColorAt(0.70, QColor("#0F4FC4"))
+        sphere.setColorAt(1.0, QColor("#071E63"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(sphere)
         painter.drawEllipse(center, ring_r, ring_r)
 
-        # Inner disc.
-        disc = QRadialGradient(QPointF(center.x(), center.y() - ring_r * 0.18), ring_r)
-        disc.setColorAt(0.0, QColor("#0E3358"))
-        disc.setColorAt(1.0, QColor("#071A33"))
+        # Inner cyan rim light (bottom-right crescent).
+        inner_pen = QPen(QColor(NEON_CYAN), 2.4)
+        painter.setPen(inner_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(center, ring_r * 0.86, ring_r * 0.86)
+
+        # Specular gloss highlight.
+        gloss = QColor("#FFFFFF")
+        gloss.setAlpha(70)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(disc)
-        painter.drawEllipse(center, ring_r - 5.0, ring_r - 5.0)
+        painter.setBrush(gloss)
+        painter.drawEllipse(
+            QPointF(center.x() - ring_r * 0.30, center.y() - ring_r * 0.46),
+            ring_r * 0.30,
+            ring_r * 0.17,
+        )
 
         # Microphone glyph.
-        _draw_mic_glyph(painter, center, ring_r / 48.0)
+        _draw_mic_glyph(painter, center, ring_r / 44.0)
         painter.end()
 
 
@@ -548,12 +747,14 @@ class TrySayingCard(QFrame):
         layout.setContentsMargins(16, 14, 16, 16)
         layout.setSpacing(8)
 
-        header = QLabel("💡  Try Saying")
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(BulbGlyph(self, 22))
+        header = QLabel("Try Saying")
         header.setObjectName("glassCardTitle")
         arrow = QLabel("›")
-        arrow.setObjectName("glassCardHint")
-        arrow.setStyleSheet("font-size: 20px;")
-        top = QHBoxLayout()
+        arrow.setObjectName("tryArrow")
+        arrow.setStyleSheet(f"color: {NEON_CYAN}; font-size: 26px; font-weight: 700;")
         top.addWidget(header)
         top.addStretch(1)
         top.addWidget(arrow)
@@ -563,6 +764,8 @@ class TrySayingCard(QFrame):
             button = QPushButton(f"“{text}”")
             button.setObjectName("tryChip")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setIcon(wave_icon(NEON_CYAN, 20))
+            button.setIconSize(QSize(18, 18))
             button.setAccessibleName(f"Try saying: {text}")
             button.clicked.connect(
                 lambda _checked=False, t=text: self.suggestion_chosen.emit(t)
@@ -580,9 +783,9 @@ class BackgroundWidget(QWidget):
     with soft bokeh and a vignette is painted instead — never a blank page.
     """
 
-    FALLBACK_TOP = "#061426"
-    FALLBACK_MID = "#0A2038"
-    FALLBACK_BOTTOM = "#030A14"
+    FALLBACK_TOP = "#0B3F86"
+    FALLBACK_MID = "#072B5E"
+    FALLBACK_BOTTOM = "#03102A"
     OVERLAY_ALPHA = 150
 
     def __init__(
@@ -653,42 +856,101 @@ class BackgroundWidget(QWidget):
 
     def _render_fallback(self) -> QPixmap:
         size = self.size().expandedTo(QSize(1, 1))
+        w, h = float(size.width()), float(size.height())
         pixmap = QPixmap(size)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rng = random.Random(42)
 
-        gradient = QLinearGradient(0, 0, 0, pixmap.height())
+        # Vivid blue night gradient (mockup 58075.png city bokeh).
+        gradient = QLinearGradient(0, 0, 0, h)
         gradient.setColorAt(0.0, QColor(self.FALLBACK_TOP))
-        gradient.setColorAt(0.5, QColor(self.FALLBACK_MID))
+        gradient.setColorAt(0.48, QColor(self.FALLBACK_MID))
         gradient.setColorAt(1.0, QColor(self.FALLBACK_BOTTOM))
         painter.fillRect(pixmap.rect(), gradient)
 
-        # Soft city-light bokeh (deterministic, like the mockup photo).
-        rng = random.Random(42)
-        palette = (QColor(NEON_CYAN), QColor(NEON_BLUE), QColor("#BFE3FF"))
-        for _ in range(24):
-            cx = rng.uniform(0, pixmap.width())
-            cy = rng.uniform(0, pixmap.height())
-            radius = rng.uniform(10.0, 52.0)
-            color = QColor(rng.choice(palette))
-            color.setAlpha(rng.randint(8, 26))
+        # Out-of-focus vertical building silhouettes.
+        painter.setPen(Qt.PenStyle.NoPen)
+        for _ in range(16):
+            bw = rng.uniform(w * 0.03, w * 0.09)
+            bx = rng.uniform(0, w - bw)
+            shade = QColor(2, 10, 28)
+            shade.setAlpha(rng.randint(18, 46))
+            painter.setBrush(shade)
+            painter.drawRoundedRect(QRectF(bx, -20, bw, h + 40), 14, 14)
+
+        # Large soft light washes.
+        washes = (
+            (0.10, 0.18, 0.30, "#38BDF8", 62),
+            (0.88, 0.22, 0.34, "#2563EB", 70),
+            (0.50, 0.05, 0.40, "#60A5FA", 42),
+            (0.20, 0.82, 0.36, "#1D4ED8", 60),
+            (0.80, 0.78, 0.38, "#38BDF8", 52),
+            (0.50, 0.95, 0.46, "#1E40AF", 55),
+        )
+        for fx, fy, fr, color_hex, alpha in washes:
+            radius = min(w, h) * fr
+            color = QColor(color_hex)
+            color.setAlpha(alpha)
+            edge = QColor(color)
+            edge.setAlpha(0)
+            glow = QRadialGradient(QPointF(w * fx, h * fy), radius)
+            glow.setColorAt(0.0, color)
+            glow.setColorAt(0.55, color)
+            glow.setColorAt(1.0, edge)
+            painter.setBrush(glow)
+            painter.drawEllipse(QPointF(w * fx, h * fy), radius, radius)
+
+        # City-light bokeh: cool cyan/blue/white discs + a few warm street lights.
+        cool = (QColor("#38BDF8"), QColor("#2563EB"), QColor("#DBEAFE"), QColor(NEON_CYAN))
+        for _ in range(54):
+            cx = rng.uniform(0, w)
+            cy = rng.uniform(0, h)
+            radius = rng.uniform(h * 0.012, h * 0.085)
+            color = QColor(rng.choice(cool))
+            color.setAlpha(rng.randint(22, 78))
             glow = QRadialGradient(QPointF(cx, cy), radius)
             glow.setColorAt(0.0, color)
-            glow_edge = QColor(color)
-            glow_edge.setAlpha(0)
-            glow.setColorAt(1.0, glow_edge)
-            painter.setPen(Qt.PenStyle.NoPen)
+            glow.setColorAt(0.62, color)
+            edge = QColor(color)
+            edge.setAlpha(0)
+            glow.setColorAt(1.0, edge)
+            painter.setBrush(glow)
+            painter.drawEllipse(QPointF(cx, cy), radius, radius)
+            if radius > h * 0.04:
+                core = QColor(color)
+                core.setAlpha(min(130, color.alpha() + 45))
+                painter.setBrush(core)
+                painter.drawEllipse(QPointF(cx, cy), radius * 0.28, radius * 0.28)
+
+        warm = QColor("#FBBF24")
+        for _ in range(8):
+            cx = rng.uniform(0, w * 0.35)
+            cy = rng.uniform(h * 0.15, h * 0.9)
+            radius = rng.uniform(h * 0.010, h * 0.030)
+            color = QColor(warm)
+            color.setAlpha(rng.randint(60, 130))
+            glow = QRadialGradient(QPointF(cx, cy), radius)
+            glow.setColorAt(0.0, color)
+            edge = QColor(color)
+            edge.setAlpha(0)
+            glow.setColorAt(1.0, edge)
             painter.setBrush(glow)
             painter.drawEllipse(QPointF(cx, cy), radius, radius)
 
-        # Vignette so text stays readable in the middle.
-        vignette = QRadialGradient(
-            QPointF(pixmap.width() / 2.0, pixmap.height() / 2.0),
-            min(pixmap.width(), pixmap.height()) * 0.75,
-        )
-        vignette.setColorAt(0.5, QColor(0, 0, 0, 0))
-        vignette.setColorAt(1.0, QColor(0, 0, 0, 110))
+        # Bottom reflection band (city lights on glass/water).
+        band = QLinearGradient(0, h * 0.80, 0, h)
+        band.setColorAt(0.0, QColor(56, 189, 248, 0))
+        band.setColorAt(0.45, QColor(56, 189, 248, 34))
+        band.setColorAt(1.0, QColor(2, 10, 28, 120))
+        painter.fillRect(QRectF(0, h * 0.80, w, h * 0.20), band)
+
+        # Vignette + slight darkening so foreground text stays readable.
+        vignette = QRadialGradient(QPointF(w / 2.0, h / 2.0), max(w, h) * 0.72)
+        vignette.setColorAt(0.45, QColor(2, 8, 22, 0))
+        vignette.setColorAt(1.0, QColor(2, 8, 22, 130))
         painter.fillRect(pixmap.rect(), vignette)
+        painter.fillRect(pixmap.rect(), QColor(3, 10, 24, 42))
         painter.end()
         return pixmap
