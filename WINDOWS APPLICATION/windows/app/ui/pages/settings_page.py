@@ -903,10 +903,12 @@ class SettingsPage(QWidget):
         root.setContentsMargins(24, 16, 24, 18)
         root.setSpacing(0)
 
-        # Mobile-style single column, centred like a phone settings screen.
+        # Single column that fills the available page width.
         self._column = QWidget()
         self._column.setObjectName("settingsColumn")
-        self._column.setMaximumWidth(780)
+        self._column.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         column_layout = QVBoxLayout(self._column)
         column_layout.setContentsMargins(0, 0, 0, 0)
         column_layout.setSpacing(14)
@@ -915,8 +917,7 @@ class SettingsPage(QWidget):
         column_layout.addWidget(self._index_view, 1)
         column_layout.addWidget(self._detail_view, 1)
         column_layout.addWidget(self._build_footer())
-        self._column.setFixedWidth(min(780, max(420, self.width() - 48)))
-        root.addWidget(self._column, 1, Qt.AlignmentFlag.AlignHCenter)
+        root.addWidget(self._column, 1)
 
         # Build order is the on-screen section order in the scroll area.
         self._build_appearance()
@@ -933,12 +934,6 @@ class SettingsPage(QWidget):
         self._load()
         self._refresh_security_state()
         self._apply_search("")
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt signature
-        super().resizeEvent(event)
-        if hasattr(self, "_column"):
-            # Keep the phone-like column capped at 780px and centred.
-            self._column.setFixedWidth(min(780, max(420, self.width() - 48)))
 
     # -- layout scaffolding -------------------------------------------
 

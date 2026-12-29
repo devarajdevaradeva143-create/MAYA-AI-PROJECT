@@ -77,6 +77,7 @@ def test_settings_builds_boxed_category_list_with_clickable_rows(
     assert all(button.isEnabled() for button in page._nav_buttons.values())
     assert not any(button.isChecked() for button in page._nav_buttons.values())
     assert all(button.height() >= 52 for button in page._nav_buttons.values())
+    assert page._column.width() == page.width() - 48, "settings column fills full width"
     assert page._nav_scroll.verticalScrollBar().maximum() > 0
     assert len(page.findChildren(QLabel, "settingsNavGroupTitle")) == 8
     assert len(page.findChildren(QLabel, "settingsNavSubtitle")) == row_count
