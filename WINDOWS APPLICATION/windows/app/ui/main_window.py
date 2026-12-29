@@ -253,6 +253,7 @@ class MayaMainWindow(QMainWindow):
                 security=self._security,
             )
             page.suggested_prompt.connect(self._on_suggested_prompt)
+            page.settings_requested.connect(lambda: self.navigate("settings"))
         elif key == "monitor":
             page = MonitorPage()
         elif key == "phone_remote":

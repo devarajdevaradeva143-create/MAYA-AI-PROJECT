@@ -5,22 +5,25 @@ Local-first PySide6 desktop app in `WINDOWS APPLICATION\windows\`.
 ## UI — neon glass (Voice + Chat + Monitoring)
 
 The Voice and Chat screens and the shell follow the blue-neon glass mockups
-(`58075.png`, `58032.png` at the repo root); the Monitoring page follows the
+(`58075.png`, `58031.png` at the repo root); the Monitoring page follows the
 System Monitor v2.5 screenshot (`Downloads\image_912d0e51.jpg`) in the same
 neon-glass family:
 
 - **Shell**: navy-gradient sidebar with two-tone `MAYA AI` wordmark, cyan
   active pill, version-only footer; header carries a live clock, honest
   status chip and the settings gear.
-- **Voice page**: immersive background, animated waveform + glowing mic orb,
+- **Voice page**: immersive background inside a glowing neon frame, top
+  header bar (Maya logo + `MAYA AI` brand + subtitle + Online/date/settings
+  gear pill wired to the Settings page), animated waveform + glowing mic orb,
   "Try Saying" suggestion chips (route into chat via `suggested_prompt` →
   `ChatPage.prefill`), bottom control bar (Voice / Language / Volume / Mode)
   wired to real settings, collapsible "Voice setup" drawer keeps the
   transcript, wake and TTS controls.
-- **Chat page**: glass toolbar (orb badge + brand + honest Online/Offline
-  chip + persona pill), blue-gradient user bubbles with initial avatar,
-  glass assistant bubbles with crystal-orb avatar and timestamps, pill
-  composer with mic/image buttons and a circular send→stop button.
+- **Chat page**: neon frame + glass header (Maya avatar + brand + honest
+  Online/Offline chip + Wi-Fi + live clock) over a compact persona/model/New
+  chat row, blue-gradient user bubbles with initial avatar, timestamp and
+  sent checks, glass assistant bubbles with Maya avatar and timestamps, pill
+  composer with circular mic/image buttons and a circular send→stop button.
 - **Monitoring page**: "SYSTEM MONITOR // <host>" header, hardware summary
   band, five live stat cards (CPU / RAM / Storage / GPU / Network) with
   per-metric neon accents (`MONITOR_*` tokens), a unified 60-second
@@ -36,8 +39,9 @@ neon-glass family:
   `neon_rgba()`) plus the QSS object names (`#glassPanel`, `#tryChip`,
   `#bubbleUserNeo`, `#composerBar`, `#monitorCard`, `#monitorChartPanel`, …);
   reusable widgets in `app/ui/widgets/glass.py` (`WaveformWidget`,
-  `MicOrbWidget`, `TrySayingCard`, `BackgroundWidget`, `ClockLabel`,
-  `OrbBadge`, `GlassPanel`); monitor widgets (`StatCard`,
+  `WaveGlyph`, `MicOrbWidget`, `TrySayingCard`, `BackgroundWidget`,
+  `ClockLabel`, `MayaAvatar`, `WifiBadge`, `OrbBadge`, `GlassPanel`);
+  monitor widgets (`StatCard`,
   `UnifiedChartWidget`, `ElidedLabel`) live in `monitor_page.py`.
 - **Background photo**: drop `bg_maya.png` into `app/ui/assets/` (see its
   README) and the Voice/Chat/Monitoring pages load it; until then a painted

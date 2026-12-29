@@ -58,13 +58,18 @@ class MessageBubble(QFrame):
         self._time = QLabel(_creation_time())
         self._time.setObjectName("bubbleTime")
         self._time.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self._time.setVisible(role == "assistant")
+
+        # Sent/delivered double check on user bubbles (mockup).
+        self._check = QLabel("✓✓")
+        self._check.setObjectName("bubbleCheck")
+        self._check.setVisible(role == "user")
 
         bottom = QHBoxLayout()
         bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(6)
+        bottom.setSpacing(4)
         bottom.addStretch(1)
         bottom.addWidget(self._time)
+        bottom.addWidget(self._check)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 10, 14, 8)
@@ -76,15 +81,13 @@ class MessageBubble(QFrame):
         self._sync_wrap_width()
 
     def _sync_wrap_width(self) -> None:
-        """Long assistant text wraps at a comfortable width; short text hugs.
+        """Long text wraps at a comfortable width; short text hugs.
 
         Qt gives a word-wrapped QLabel a narrow preferred width, which would
-        turn replies into tall thin columns — floor it from the raw text.
+        turn bubbles into tall thin columns — floor it from the raw text.
         """
-        if self.role == "user":
-            return
         ideal = self._label.fontMetrics().horizontalAdvance(self._label.text())
-        self._label.setMinimumWidth(min(ideal, BUBBLE_MAX_WIDTH - 60))
+        self._label.setMinimumWidth(min(ideal + 12, BUBBLE_MAX_WIDTH - 60))
 
     @property
     def source(self) -> str:

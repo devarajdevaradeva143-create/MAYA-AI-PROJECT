@@ -1,11 +1,12 @@
 """Voice page — immersive neon home: orb, waveform, controls, setup drawer.
 
-Layout follows the 58075.png mockup: full-bleed background, centred hero
-(waveform + floating mic orb + status pill), the "Try Saying" card on the
-right, a bottom control bar (Voice / Language / Volume / Mode), the
-"Just Speak..." tagline, and a hidden "Voice setup" drawer that keeps the
-secondary controls (TTS engine, TTS test, wake status, transcript log)
-reachable without cluttering the hero.
+Layout follows the 58075.png mockup: full-bleed background inside a glowing
+neon frame, top header bar (Maya logo + brand + subtitle + online/date/settings
+pill), centred hero (waveform + floating mic orb + status pill), the
+"Try Saying" card on the right, a bottom control bar (Voice / Language /
+Volume / Mode), the "Just Speak..." tagline, and a hidden "Voice setup" drawer
+that keeps the secondary controls (TTS engine, TTS test, wake status,
+transcript log) reachable without cluttering the hero.
 
 Control honesty:
 - Voice  → gates push-to-talk STT (session state; Off = the orb will not
@@ -26,7 +27,8 @@ import threading
 from collections import deque
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -50,10 +52,13 @@ from app.settings_repository import SettingsRepository
 from app.ui.theme import NEON_CYAN, neon_rgba
 from app.ui.widgets.glass import (
     BackgroundWidget,
+    ClockLabel,
     GlassPanel,
+    MayaAvatar,
     MicOrbWidget,
     TrySayingCard,
     WaveformWidget,
+    WaveGlyph,
 )
 from app.ui.workers import VoiceChallengeWorker
 
@@ -64,10 +69,27 @@ _ENGINE_LABELS = (
     ("Windows SAPI", "sapi"),
 )
 
-# Small waveform glyph (brand line, mic pill, footer, Voice icon).
-_WAVE_GLYPH = "▁▃▅▇"
-
 _CIRCLE_SIZE = QSize(44, 44)
+
+
+def _wave_icon(color: str) -> QIcon:
+    """Painted waveform-bars icon for the Voice circle button."""
+    pixmap = QPixmap(28, 28)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color))
+    heights = (10.0, 18.0, 24.0, 15.0, 9.0)
+    bar_w = 3.2
+    gap = (28.0 - len(heights) * bar_w) / (len(heights) - 1)
+    for i, bar_h in enumerate(heights):
+        x = i * (bar_w + gap)
+        painter.drawRoundedRect(
+            QRectF(x, (28.0 - bar_h) / 2.0, bar_w, bar_h), 1.6, 1.6
+        )
+    painter.end()
+    return QIcon(pixmap)
 
 
 class _CircleIconButton(QPushButton):
@@ -96,6 +118,7 @@ class VoicePage(QWidget):
 
     transcript_added = Signal(str, str)  # role, text
     suggested_prompt = Signal(str)  # a "Try Saying" chip was picked (plain text)
+    settings_requested = Signal()  # header gear clicked (wired to Settings page)
     _listen_finished = Signal()  # emitted when a PTT listen cycle ends
 
     def __init__(self, voice: VoiceAdapter | None = None, wake: WakeAdapter | None = None,
@@ -162,9 +185,20 @@ class VoicePage(QWidget):
         content.setObjectName("pageImmersive")
         grid.addWidget(content, 0, 0)  # same cell → stacked on top
 
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(24, 20, 24, 18)
+        # Glowing neon frame around the whole page (mockup 58075.png).
+        outer = QVBoxLayout(content)
+        outer.setContentsMargins(16, 14, 16, 14)
+        outer.setSpacing(0)
+        self._frame = QFrame()
+        self._frame.setObjectName("neonFrame")
+        outer.addWidget(self._frame)
+
+        layout = QVBoxLayout(self._frame)
+        layout.setContentsMargins(18, 14, 18, 12)
         layout.setSpacing(10)
+
+        # --- top header: logo + brand + online/clock/settings pill ---
+        layout.addWidget(self._build_header())
 
         # --- middle: centred hero + right "Try Saying" card ---
         mid = QHBoxLayout()
@@ -189,20 +223,87 @@ class VoicePage(QWidget):
         # Wire up transcript signals
         self.transcript_added.connect(self._append_transcript_local)
 
+    def _build_header(self) -> QFrame:
+        """Top bar (mockup 58075.png): logo + brand + online/date/gear pill."""
+        bar = QFrame()
+        bar.setObjectName("pageHeaderBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(14, 10, 14, 10)
+        row.setSpacing(12)
+
+        logo = MayaAvatar(bar, 48)
+        names = QVBoxLayout()
+        names.setContentsMargins(0, 0, 0, 0)
+        names.setSpacing(0)
+        self._header_brand = QLabel(
+            f'<span style="color:#FFFFFF">MAYA</span> '
+            f'<span style="color:{NEON_CYAN}">AI</span>'
+        )
+        self._header_brand.setObjectName("headerBrand")
+        self._header_brand.setAccessibleName("MAYA AI")
+        self._header_subtitle = QLabel("Your Intelligent Assistant")
+        self._header_subtitle.setObjectName("headerSubtitle")
+        names.addWidget(self._header_brand)
+        names.addWidget(self._header_subtitle)
+        row.addWidget(logo)
+        row.addLayout(names)
+        row.addStretch(1)
+
+        pill = QFrame()
+        pill.setObjectName("statusPill")
+        pill_row = QHBoxLayout(pill)
+        pill_row.setContentsMargins(14, 6, 8, 6)
+        pill_row.setSpacing(10)
+
+        dot = QLabel("●")
+        dot.setObjectName("onlineDot")
+        self._header_online = QLabel("Online")
+        self._header_online.setObjectName("headerOnline")
+        sep = QFrame()
+        sep.setObjectName("headerSeparator")
+        sep.setFixedSize(1, 18)
+        self._page_clock = ClockLabel(pill)
+        self._page_clock.setObjectName("pageClock")
+        self._page_clock.setFixedWidth(215)
+        self._page_clock.setToolTip("Current date and time")
+        self._settings_button = QPushButton("⚙")
+        self._settings_button.setObjectName("gearButton")
+        self._settings_button.setFixedSize(32, 32)
+        self._settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._settings_button.setAccessibleName("Open settings")
+        self._settings_button.setToolTip("Open Settings")
+        self._settings_button.clicked.connect(
+            lambda _checked=False: self.settings_requested.emit()
+        )
+
+        pill_row.addWidget(dot)
+        pill_row.addWidget(self._header_online)
+        pill_row.addWidget(sep)
+        pill_row.addWidget(self._page_clock)
+        pill_row.addWidget(self._settings_button)
+        row.addWidget(pill)
+        return bar
+
     def _build_hero(self) -> QVBoxLayout:
         """Brand line, tagline, waveform+orb hero, mic pill and hint."""
         hero = QVBoxLayout()
         hero.setSpacing(6)
         hero.addStretch(1)
 
-        self._brand = QLabel(
-            f'<span style="color:{NEON_CYAN}">{_WAVE_GLYPH}</span> '
-            f'MAYA <span style="color:{NEON_CYAN}">AI</span>'
-        )
+        brand_row = QWidget()
+        brand_row.setObjectName("brandRow")
+        brand_lay = QHBoxLayout(brand_row)
+        brand_lay.setContentsMargins(0, 0, 0, 0)
+        brand_lay.setSpacing(10)
+        brand_lay.addStretch(1)
+        brand_lay.addWidget(WaveGlyph(brand_row, 34, 26))
+        self._brand = QLabel(f'MAYA <span style="color:{NEON_CYAN}">AI</span>')
         self._brand.setObjectName("neonBrand")
         self._brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._brand.setAccessibleName("MAYA AI")
-        hero.addWidget(self._brand)
+        brand_lay.addWidget(self._brand)
+        brand_lay.addStretch(1)
+        hero.addWidget(brand_row)
 
         self._tagline = QLabel("Speak naturally · Get instant answers")
         self._tagline.setObjectName("neonTagline")
@@ -234,8 +335,7 @@ class VoicePage(QWidget):
         pill_row.setContentsMargins(24, 0, 24, 0)
         pill_row.setSpacing(10)
         pill_row.addStretch(1)
-        self._pill_icon = QLabel(_WAVE_GLYPH)
-        self._pill_icon.setStyleSheet(f"color: {NEON_CYAN}; font-size: 15px;")
+        self._pill_icon = WaveGlyph(self._mic_pill, 22, 16)
         pill_row.addWidget(self._pill_icon)
         self._mic_text = QLabel("Tap to speak")
         self._mic_text.setObjectName("micPillText")
@@ -289,10 +389,13 @@ class VoicePage(QWidget):
         # 1. Voice — checkable toggle for push-to-talk (STT).
         voice_group, voice_lay = self._control_group()
         self._voice_button = self._circle_button(
-            _WAVE_GLYPH, "Turn the microphone (push-to-talk) on or off", "Voice"
+            "", "Turn the microphone (push-to-talk) on or off", "Voice"
         )
         self._voice_button.setCheckable(True)
         self._voice_button.setChecked(True)
+        self._voice_button.setIconSize(QSize(24, 24))
+        self._set_voice_button_icon(True)
+        self._voice_button.toggled.connect(self._set_voice_button_icon)
         self._voice_button.clicked.connect(self._on_voice_toggled)
         voice_lay.addWidget(self._voice_button, 0, Qt.AlignmentFlag.AlignHCenter)
         voice_lay.addWidget(self._control_label("Voice"), 0, Qt.AlignmentFlag.AlignHCenter)
@@ -314,6 +417,7 @@ class VoicePage(QWidget):
         self._lang_combo.addItem("English", "en")
         self._lang_combo.addItem("Tamil", "ta")
         self._lang_combo.setFixedWidth(140)
+        self._lang_combo.setFixedHeight(28)
         self._lang_combo.setAccessibleName("Speech language")
         self._lang_combo.setToolTip("Language Maya listens in (offline STT)")
         self._selected_lang = str(self._lang_combo.currentData() or "en")
@@ -360,6 +464,7 @@ class VoicePage(QWidget):
         self._mode_combo.addItem("Natural", "natural")
         self._mode_combo.addItem("Manual", "manual")
         self._mode_combo.setFixedWidth(140)
+        self._mode_combo.setFixedHeight(28)
         self._mode_combo.setCurrentIndex(0 if self._mode == "natural" else 1)
         self._mode_combo.setAccessibleName("Listening mode")
         self._mode_combo.setToolTip(
@@ -416,9 +521,7 @@ class VoicePage(QWidget):
 
         tag_row = QHBoxLayout()
         tag_row.setSpacing(8)
-        tag_glyph = QLabel(_WAVE_GLYPH)
-        tag_glyph.setStyleSheet(f"color: {NEON_CYAN}; font-size: 16px;")
-        tag_row.addWidget(tag_glyph)
+        tag_row.addWidget(WaveGlyph(self, 26, 20))
         self._voice_tagline = QLabel("Just Speak...\nI'm Here for You ♥")
         self._voice_tagline.setObjectName("voiceTagline")
         self._voice_tagline.setAlignment(
@@ -496,8 +599,8 @@ class VoicePage(QWidget):
     def _control_group() -> tuple[QWidget, QVBoxLayout]:
         group = QWidget()
         lay = QVBoxLayout(group)
-        lay.setContentsMargins(6, 4, 6, 4)
-        lay.setSpacing(4)
+        lay.setContentsMargins(6, 2, 6, 2)
+        lay.setSpacing(2)
         return group, lay
 
     @staticmethod
@@ -513,6 +616,10 @@ class VoicePage(QWidget):
         label.setObjectName("controlValue")
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         return label
+
+    def _set_voice_button_icon(self, checked: bool) -> None:
+        color = "#04101F" if checked else NEON_CYAN
+        self._voice_button.setIcon(_wave_icon(color))
 
     @staticmethod
     def _circle_button(text: str, tooltip: str, accessible: str) -> QPushButton:
@@ -552,7 +659,7 @@ class VoicePage(QWidget):
         if self._setup_button.width() == 0:  # layout not run yet
             QTimer.singleShot(0, self._position_drawer)
             return
-        margin = 24
+        margin = 34
         gap = 10
         width = self.width() - 2 * margin
         if width <= 0:

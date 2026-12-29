@@ -84,6 +84,16 @@ def test_voice_suggestion_opens_chat_prefilled(window: MayaMainWindow) -> None:
     assert chat.composer.toPlainText() == "Open YouTube"
 
 
+def test_voice_header_gear_opens_settings(window: MayaMainWindow) -> None:
+    window.navigate("voice")
+    voice = window.page("voice")
+    assert voice is not None
+
+    voice._settings_button.click()
+
+    assert window.current_page == "settings"
+
+
 def test_empty_voice_suggestion_does_not_navigate(window: MayaMainWindow) -> None:
     voice = window.page("voice")
     window.navigate("monitor")

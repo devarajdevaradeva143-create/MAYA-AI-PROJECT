@@ -447,8 +447,67 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         font-size: 13px;
         font-weight: 600;
     }}
+    QFrame#neonFrame {{
+        background-color: {neon_rgba("#041226", 0.32)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.45)};
+        border-radius: 24px;
+    }}
+    QFrame#pageHeaderBar {{
+        background-color: {NEON_PANEL_BG};
+        border: 1px solid {NEON_PANEL_BORDER};
+        border-radius: 18px;
+    }}
+    QLabel#headerBrand {{
+        font-size: 22px;
+        font-weight: 700;
+        color: #FFFFFF;
+    }}
+    QLabel#headerSubtitle {{
+        font-size: 12px;
+        color: {NEON_TEXT_DIM};
+    }}
+    QFrame#statusPill {{
+        background-color: {neon_rgba("#071A33", 0.72)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.28)};
+        border-radius: 18px;
+    }}
+    QLabel#onlineDot {{
+        color: #4ADE80;
+        font-size: 14px;
+        background: transparent;
+    }}
+    QLabel#headerOnline {{
+        color: #4ADE80;
+        font-size: 13px;
+        font-weight: 600;
+        background: transparent;
+    }}
+    QFrame#headerSeparator {{
+        background-color: {neon_rgba(NEON_CYAN, 0.35)};
+        border: none;
+    }}
+    QLabel#pageClock {{
+        color: {NEON_TEXT_SOFT};
+        font-size: 12px;
+        font-weight: 600;
+        background: transparent;
+    }}
+    QPushButton#gearButton {{
+        background-color: transparent;
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.30)};
+        border-radius: 16px;
+        color: {NEON_TEXT_SOFT};
+        font-size: 15px;
+        padding: 0px;
+        min-height: 0px;
+    }}
+    QPushButton#gearButton:hover {{
+        background-color: {neon_rgba(NEON_CYAN, 0.18)};
+        border-color: {NEON_CYAN};
+        color: #FFFFFF;
+    }}
     QLabel#neonBrand {{
-        font-size: 34px;
+        font-size: 36px;
         font-weight: 700;
         color: #FFFFFF;
     }}
@@ -583,7 +642,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 16px;
     }}
     QLabel#chatBrand {{
-        font-size: 18px;
+        font-size: 22px;
         font-weight: 700;
         color: #FFFFFF;
     }}
@@ -627,12 +686,17 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         color: {neon_rgba("#D2E8FF", 0.70)};
     }}
     QLabel#avatarNeo {{
-        background-color: {neon_rgba(NEON_CYAN, 0.16)};
+        background-color: {NEON_USER_GRADIENT};
         border: 1px solid {neon_rgba(NEON_CYAN, 0.55)};
-        border-radius: 16px;
-        color: {NEON_CYAN};
+        border-radius: 17px;
+        color: #FFFFFF;
         font-size: 13px;
         font-weight: 700;
+    }}
+    QLabel#bubbleCheck {{
+        font-size: 10px;
+        font-weight: 600;
+        color: #8FD8FF;
     }}
     QFrame#composerBar {{
         background-color: {neon_rgba("#07162C", 0.62)};
@@ -640,21 +704,40 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 24px;
     }}
     QPlainTextEdit#composerInput {{
-        background: transparent;
-        border: none;
-        padding: 8px 4px;
+        background-color: {neon_rgba("#061428", 0.55)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.22)};
+        border-radius: 18px;
+        padding: 8px 14px;
         color: #EAF6FF;
     }}
     QPlainTextEdit#composerInput:focus {{
-        border: none;
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.55)};
+    }}
+    QPushButton#composerMic {{
+        background-color: {neon_rgba(NEON_BLUE, 0.65)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.70)};
+        border-radius: 23px;
+        color: #FFFFFF;
+        font-size: 18px;
+        padding: 0px;
+        min-height: 0px;
+    }}
+    QPushButton#composerMic:hover {{
+        background-color: {NEON_BLUE};
+    }}
+    QPushButton#composerMic:disabled {{
+        background-color: {neon_rgba(NEON_BLUE, 0.35)};
+        border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
+        color: {neon_rgba("#FFFFFF", 0.65)};
     }}
     QPushButton#composerIcon {{
-        background-color: transparent;
+        background-color: {neon_rgba(NEON_CYAN, 0.10)};
         border: 1px solid {neon_rgba(NEON_CYAN, 0.35)};
-        border-radius: 18px;
+        border-radius: 19px;
         color: #BFE3FF;
         font-size: 16px;
-        padding: 6px;
+        padding: 4px;
+        min-height: 0px;
     }}
     QPushButton#composerIcon:hover {{
         background-color: {neon_rgba(NEON_CYAN, 0.16)};
@@ -668,10 +751,12 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QPushButton#sendButton {{
         background-color: {NEON_USER_GRADIENT};
         border: none;
-        border-radius: 22px;
+        border-radius: 23px;
         color: #FFFFFF;
         font-size: 18px;
         font-weight: 700;
+        padding: 0px;
+        min-height: 0px;
     }}
     QPushButton#sendButton:hover {{
         background-color: {NEON_BLUE};

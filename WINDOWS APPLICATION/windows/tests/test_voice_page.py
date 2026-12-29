@@ -6,7 +6,7 @@ import threading
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton
 
 from app.ui.pages.voice_page import VoicePage
 from app.ui.widgets.glass import BackgroundWidget
@@ -283,6 +283,27 @@ def test_mode_combo_writes_wake_enabled_and_drives_the_adapter(qtbot) -> None:
     assert repo.data["wake.enabled"] is True
     assert wake.name_wake_started is True
     assert page._mode_button.isChecked() is True
+
+
+def test_voice_header_has_brand_clock_and_settings_gear(qtbot) -> None:
+    page = VoicePage(voice=FakeVoice(), wake=FakeWake())
+    qtbot.addWidget(page)
+    page.show()
+
+    assert page.findChild(QFrame, "neonFrame") is not None
+    assert page.findChild(QFrame, "pageHeaderBar") is not None
+    brand = page.findChild(QLabel, "headerBrand")
+    assert brand is not None and "MAYA" in brand.text() and "AI" in brand.text()
+    subtitle = page.findChild(QLabel, "headerSubtitle")
+    assert subtitle is not None and subtitle.text() == "Your Intelligent Assistant"
+    assert page._header_online.text() == "Online"
+    assert page._page_clock.objectName() == "pageClock"
+    assert page._page_clock.text() != ""
+
+    requested: list[bool] = []
+    page.settings_requested.connect(lambda: requested.append(True))
+    page._settings_button.click()
+    assert requested == [True]
 
 
 def test_voice_setup_drawer_toggles_and_keeps_secondary_controls(qtbot) -> None:

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QWidget
 
 from app.services.chat_service import ChatService
 from app.settings_repository import SettingsRepository
@@ -501,6 +501,39 @@ def test_empty_state_visible_only_without_messages(qtbot, tmp_path) -> None:
 
     page.new_chat(ask=False)
     assert empty.isVisible()
+
+
+# -- mockup shell (neon frame, header, avatars, timestamps) -----------
+
+
+def test_chat_header_has_avatar_brand_clock_and_wifi(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path)
+
+    assert page.findChild(QFrame, "neonFrame") is not None
+    assert page.findChild(QWidget, "mayaAvatar") is not None
+    assert page.findChild(QWidget, "wifiBadge") is not None
+    assert page.findChild(QLabel, "chatBrand") is not None
+    assert page._page_clock.objectName() == "pageClock"
+    assert re.search(r"\d{1,2}:\d{2} [AP]M", page._page_clock.text())
+    assert page._mic_button.objectName() == "composerMic"
+
+
+def test_user_bubble_has_timestamp_and_check_mark(qtbot, tmp_path) -> None:
+    page = _page(qtbot, tmp_path)
+
+    page.composer.setPlainText("hi")
+    page.send()
+    qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
+
+    user = page._rows[0].findChild(MessageBubble)
+    assert re.fullmatch(r"\d{1,2}:\d{2} [AP]M", user.time)
+    time_label = user.findChild(QLabel, "bubbleTime")
+    assert time_label is not None and time_label.isVisible()
+    check = user.findChild(QLabel, "bubbleCheck")
+    assert check is not None and check.text() == "✓✓" and check.isVisible()
+
+    assistant = page._rows[1].findChild(MessageBubble)
+    assert assistant.findChild(QLabel, "bubbleCheck").isHidden()
 
 
 # -- chat model selector (FLM / MAYA 3.0.0 / MAYA 3.1.0) --------------

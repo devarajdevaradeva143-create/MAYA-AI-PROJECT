@@ -89,6 +89,40 @@ class ClockLabel(QLabel):
         )
 
 
+class WaveGlyph(QWidget):
+    """Small vertical-bar waveform glyph (brand line, mic pill, footer)."""
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        width: int = 28,
+        height: int = 20,
+    ) -> None:
+        super().__init__(parent)
+        self.setFixedSize(width, height)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        heights = (0.42, 0.78, 1.0, 0.62, 0.36)
+        count = len(heights)
+        gap = self.width() * 0.09
+        bar_w = (self.width() - gap * (count - 1)) / count
+        mid = self.height() / 2.0
+        painter.setPen(Qt.PenStyle.NoPen)
+        for i, frac in enumerate(heights):
+            bar_h = max(bar_w, self.height() * frac)
+            rect = QRectF(i * (bar_w + gap), mid - bar_h / 2.0, bar_w, bar_h)
+            gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            gradient.setColorAt(0.0, QColor(NEON_CYAN))
+            gradient.setColorAt(1.0, QColor(NEON_BLUE))
+            painter.setBrush(gradient)
+            painter.drawRoundedRect(rect, bar_w / 2.0, bar_w / 2.0)
+        painter.end()
+
+
 class WaveformWidget(QWidget):
     """Symmetric animated waveform bars: gentle hum idle, lively while listening."""
 
@@ -311,6 +345,114 @@ class MicOrbWidget(QWidget):
 
         # Microphone glyph.
         _draw_mic_glyph(painter, center, ring_r / 48.0)
+        painter.end()
+
+
+class MayaAvatar(QWidget):
+    """Circular neon Maya avatar (page headers + assistant chat bubbles).
+
+    Painted (no bundled photo needed): glowing cyan ring, deep-blue glass
+    disc and a white "M" monogram, matching the mockup avatar badges.
+    """
+
+    def __init__(self, parent: QWidget | None = None, size: int = 44) -> None:
+        super().__init__(parent)
+        self.setObjectName("mayaAvatar")
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        center = QPointF(self.width() / 2.0, self.height() / 2.0)
+        r = min(self.width(), self.height()) / 2.0 - 2.0
+
+        # Soft cyan halo behind the badge.
+        halo = QRadialGradient(center, r)
+        halo_mid = QColor(NEON_CYAN)
+        halo_mid.setAlpha(70)
+        halo_edge = QColor(NEON_CYAN)
+        halo_edge.setAlpha(0)
+        halo.setColorAt(0.0, halo_mid)
+        halo.setColorAt(0.68, halo_mid)
+        halo.setColorAt(1.0, halo_edge)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(halo)
+        painter.drawEllipse(center, r, r)
+
+        # Glass disc + neon ring.
+        ring_r = r * 0.86
+        disc = QRadialGradient(
+            QPointF(center.x() - ring_r * 0.25, center.y() - ring_r * 0.30),
+            ring_r * 1.4,
+        )
+        disc.setColorAt(0.0, QColor("#2B6FB8"))
+        disc.setColorAt(0.55, QColor("#0E3358"))
+        disc.setColorAt(1.0, QColor("#061A33"))
+        painter.setBrush(disc)
+        painter.setPen(QPen(QColor(NEON_CYAN), max(1.6, ring_r * 0.09)))
+        painter.drawEllipse(center, ring_r, ring_r)
+
+        # Stylised "M" monogram.
+        path = QPainterPath()
+        path.moveTo(center.x() - ring_r * 0.42, center.y() + ring_r * 0.34)
+        path.lineTo(center.x() - ring_r * 0.42, center.y() - ring_r * 0.30)
+        path.lineTo(center.x(), center.y() + ring_r * 0.10)
+        path.lineTo(center.x() + ring_r * 0.42, center.y() - ring_r * 0.30)
+        path.lineTo(center.x() + ring_r * 0.42, center.y() + ring_r * 0.34)
+        pen = QPen(QColor("#EAF8FF"), max(2.0, ring_r * 0.15))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+
+        # Sparkle accent (top-right of the monogram).
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(NEON_CYAN))
+        painter.drawEllipse(
+            QPointF(center.x() + ring_r * 0.30, center.y() - ring_r * 0.46),
+            max(1.4, ring_r * 0.07),
+            max(1.4, ring_r * 0.07),
+        )
+        painter.end()
+
+
+class WifiBadge(QWidget):
+    """Small neon Wi-Fi glyph used in the Chat header (mockup)."""
+
+    def __init__(self, parent: QWidget | None = None, size: int = 22) -> None:
+        super().__init__(parent)
+        self.setObjectName("wifiBadge")
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAccessibleName("Connected")
+
+    def paintEvent(self, event: Any) -> None:  # noqa: N802 - Qt signature
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = float(self.width())
+        h = float(self.height())
+        origin = QPointF(w / 2.0, h * 0.78)
+        pen = QPen(QColor(NEON_CYAN), max(1.4, w * 0.075))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for factor in (0.78, 0.54, 0.30):
+            radius = w * 0.42 * factor
+            rect = QRectF(
+                origin.x() - radius,
+                origin.y() - radius,
+                radius * 2.0,
+                radius * 2.0,
+            )
+            painter.drawArc(rect, 45 * 16, 90 * 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(NEON_CYAN))
+        dot = max(1.3, w * 0.075)
+        painter.drawEllipse(origin, dot, dot)
         painter.end()
 
 

@@ -1,9 +1,11 @@
-"""Chat page — neon glass streaming chat (mockup rebuild).
+"""Chat page — neon glass streaming chat (mockup 58031.png rebuild).
 
-Immersive look: full-bleed background, glass toolbar (orb + brand + honest
-status chip), gradient/glass bubbles with avatars and timestamps, and a pill
-composer. All behaviour (streaming, stop/retry, personas, history, health,
-cloud consent) is unchanged from the previous build.
+Immersive look: full-bleed background inside a glowing neon frame, glass
+header (Maya avatar + brand + honest status chip + Wi-Fi + live clock) with a
+compact controls row (persona/model/New chat), gradient/glass bubbles with
+avatars, timestamps and sent checks, and a pill composer. All behaviour
+(streaming, stop/retry, personas, history, health, cloud consent) is
+unchanged from the previous build.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ from app.ui.theme import (
     NEON_TEXT_SOFT,
     neon_rgba,
 )
-from app.ui.widgets.glass import BackgroundWidget, OrbBadge
+from app.ui.widgets.glass import BackgroundWidget, ClockLabel, MayaAvatar, WifiBadge
 from app.ui.widgets.message_bubble import MessageBubble
 from app.ui.workers import ChatStreamWorker, HealthWorker
 
@@ -50,8 +52,8 @@ SUGGESTIONS: tuple[str, ...] = (
     "Help me write a message",
 )
 
-AVATAR_SIZE = 32
-ORB_SIZE = 34
+AVATAR_SIZE = 34
+HEADER_AVATAR_SIZE = 48
 
 # Chat model selector: key, menu label, backend hardware, Lemonade model id.
 MODEL_CHOICES: tuple[tuple[str, str, str, str], ...] = (
@@ -150,9 +152,17 @@ class ChatPage(QWidget):
         content.setObjectName("pageImmersive")
         grid.addWidget(content, 0, 0)
 
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(24, 20, 24, 18)
-        layout.setSpacing(14)
+        # Glowing neon frame around the whole page (mockup 58031.png).
+        outer = QVBoxLayout(content)
+        outer.setContentsMargins(16, 14, 16, 14)
+        outer.setSpacing(0)
+        self._frame = QFrame()
+        self._frame.setObjectName("neonFrame")
+        outer.addWidget(self._frame)
+
+        layout = QVBoxLayout(self._frame)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(12)
 
         layout.addWidget(self._build_toolbar())
 
@@ -184,14 +194,17 @@ class ChatPage(QWidget):
         layout.addWidget(self._build_composer())
 
     def _build_toolbar(self) -> QFrame:
-        """Glass strip: orb + brand + honest status chip … persona/model/new chat."""
+        """Glass strip: avatar + brand + honest status + clock … chat controls."""
         toolbar = QFrame()
         toolbar.setObjectName("chatToolbar")
-        bar = QHBoxLayout(toolbar)
-        bar.setContentsMargins(16, 12, 16, 12)
-        bar.setSpacing(12)
+        outer = QVBoxLayout(toolbar)
+        outer.setContentsMargins(16, 10, 16, 10)
+        outer.setSpacing(8)
 
-        orb = OrbBadge(toolbar, ORB_SIZE)
+        # Top row (mockup): circular Maya avatar, brand, Online chip, Wi-Fi, clock.
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        avatar = MayaAvatar(toolbar, HEADER_AVATAR_SIZE)
 
         brand = QLabel(toolbar)
         brand.setObjectName("chatBrand")
@@ -201,14 +214,34 @@ class ChatPage(QWidget):
         self._neo_chip.setObjectName("neoChip")
         self._neo_chip.setToolTip("Checking the engine…")
 
+        self._wifi_badge = WifiBadge(toolbar)
+
+        self._page_clock = ClockLabel(toolbar)
+        self._page_clock.setObjectName("pageClock")
+        self._page_clock.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self._page_clock.setToolTip("Current date and time")
+
+        top.addWidget(avatar)
+        top.addWidget(brand)
+        top.addWidget(self._neo_chip)
+        top.addStretch(1)
+        top.addWidget(self._wifi_badge)
+        top.addWidget(self._page_clock)
+        outer.addLayout(top)
+
+        # Controls row: persona, model, active model hint, New chat.
+        bar = QHBoxLayout()
+        bar.setSpacing(10)
         self._persona_combo = QComboBox(toolbar)
         self._persona_combo.setObjectName("pillCombo")
-        self._persona_combo.setFixedWidth(190)
+        self._persona_combo.setFixedWidth(170)
         self._persona_combo.currentIndexChanged.connect(self._on_persona_index)
 
         self._model_combo = QComboBox(toolbar)
         self._model_combo.setObjectName("pillCombo")
-        self._model_combo.setFixedWidth(156)
+        self._model_combo.setFixedWidth(150)
         self._model_combo.setAccessibleName("Chat model")
         self._model_combo.setToolTip(
             "Pick who answers: FLM runs on the NPU, MAYA 3.0.0 / 3.1.0 run on the GPU"
@@ -217,21 +250,19 @@ class ChatPage(QWidget):
 
         self._model_label = QLabel("", toolbar)
         self._model_label.setObjectName("glassCardHint")
-        self._model_label.setMaximumWidth(180)
+        self._model_label.setMaximumWidth(160)
 
         self._new_chat_button = QPushButton("New chat", toolbar)
         self._new_chat_button.setObjectName("ghostNeo")
         self._new_chat_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._new_chat_button.clicked.connect(lambda: self.new_chat())
 
-        bar.addWidget(orb)
-        bar.addWidget(brand)
-        bar.addWidget(self._neo_chip)
-        bar.addStretch(1)
         bar.addWidget(self._persona_combo)
         bar.addWidget(self._model_combo)
         bar.addWidget(self._model_label)
+        bar.addStretch(1)
         bar.addWidget(self._new_chat_button)
+        outer.addLayout(bar)
         return toolbar
 
     def _build_transcript(self) -> QScrollArea:
@@ -295,7 +326,7 @@ class ChatPage(QWidget):
         return box
 
     def _build_composer(self) -> QFrame:
-        """Glass pill: mic · input · image · circular send/stop."""
+        """Glass pill: mic · input · image · circular send/stop (mockup)."""
         bar = QFrame()
         bar.setObjectName("composerBar")
         # Preferred would split the page with the transcript; cap it at its
@@ -306,8 +337,8 @@ class ChatPage(QWidget):
         row.setSpacing(10)
 
         self._mic_button = QPushButton("🎤")
-        self._mic_button.setObjectName("composerIcon")
-        self._mic_button.setFixedSize(36, 36)
+        self._mic_button.setObjectName("composerMic")
+        self._mic_button.setFixedSize(46, 46)
         self._mic_button.setEnabled(False)
         self._mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._mic_button.setAccessibleName("Voice input")
@@ -316,14 +347,14 @@ class ChatPage(QWidget):
 
         self._input = QPlainTextEdit()
         self._input.setObjectName("composerInput")
-        self._input.setPlaceholderText("Type a message…")
-        self._input.setFixedHeight(72)
+        self._input.setPlaceholderText("Type your message…")
+        self._input.setFixedHeight(66)
         self._input.setAccessibleName("Message")
         self._input.installEventFilter(self)
 
         self._image_button = QPushButton("🖼")
         self._image_button.setObjectName("composerIcon")
-        self._image_button.setFixedSize(36, 36)
+        self._image_button.setFixedSize(38, 38)
         self._image_button.setEnabled(False)
         self._image_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._image_button.setAccessibleName("Attach image")
@@ -331,7 +362,7 @@ class ChatPage(QWidget):
 
         self._send_button = QPushButton("✈")
         self._send_button.setObjectName("sendButton")
-        self._send_button.setFixedSize(44, 44)
+        self._send_button.setFixedSize(46, 46)
         self._send_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._send_button.setAccessibleName("Send")
         self._send_button.setToolTip("Send (Enter)")
@@ -480,8 +511,8 @@ class ChatPage(QWidget):
             avatar.setAccessibleName("You")
             row_layout.addWidget(avatar)
         else:
-            orb = OrbBadge(row, ORB_SIZE)
-            row_layout.addWidget(orb)
+            avatar = MayaAvatar(row, AVATAR_SIZE)
+            row_layout.addWidget(avatar)
             row_layout.addWidget(bubble)
             row_layout.addStretch(1)
         self._messages_layout.insertWidget(self._messages_layout.count() - 1, row)
