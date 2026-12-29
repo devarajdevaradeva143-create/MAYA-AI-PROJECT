@@ -1064,17 +1064,17 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsNavGroupTitle {{
         background: transparent;
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 700;
         color: {settings_heading};
     }}
     QWidget#settingsPage QLineEdit#settingsSearch {{
         background-color: {settings_input_bg};
         border: 1px solid {settings_input_border};
-        border-radius: 19px;
-        padding: 8px 16px;
+        border-radius: 21px;
+        padding: 9px 16px;
         color: {p.text};
-        font-size: 13px;
+        font-size: 15px;
     }}
     QWidget#settingsPage QLineEdit#settingsSearch:focus {{
         border-color: {accent};
@@ -1084,8 +1084,8 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border: 1px solid transparent;
         border-radius: 12px;
         padding: 0px;
-        min-height: 54px;
-        max-height: 58px;
+        min-height: 60px;
+        max-height: 64px;
         text-align: left;
     }}
     QPushButton#settingsNavButton:hover {{
@@ -1104,7 +1104,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsNavTitle {{
         background: transparent;
-        font-size: 14px;
+        font-size: 16px;
         font-weight: 600;
         color: {settings_heading};
     }}
@@ -1113,12 +1113,12 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsNavSubtitle {{
         background: transparent;
-        font-size: 11px;
+        font-size: 13px;
         color: {settings_text_dim};
     }}
     QLabel#settingsNavChevron {{
         background: transparent;
-        font-size: 20px;
+        font-size: 24px;
         font-weight: 400;
         color: {settings_text_dim};
     }}
@@ -1133,9 +1133,9 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border: 1px solid {settings_button_border};
         border-radius: 16px;
         padding: 6px 14px;
-        min-height: 20px;
+        min-height: 22px;
         color: {settings_heading};
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 600;
         text-align: left;
     }}
@@ -1148,7 +1148,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsNavEmpty {{
         color: {settings_text_dim};
-        font-size: 12px;
+        font-size: 14px;
         padding: 8px 8px;
     }}
     QScrollArea#settingsScroll,
@@ -1178,12 +1178,12 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         background: {accent};
     }}
     QLabel#settingsSectionTitle {{
-        font-size: 19px;
+        font-size: 22px;
         font-weight: 700;
         color: {settings_heading};
     }}
     QLabel#settingsSectionHint {{
-        font-size: 12px;
+        font-size: 14px;
         color: {settings_text_dim};
     }}
     QFrame#settingsCard {{
@@ -1192,21 +1192,21 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 16px;
     }}
     QLabel#settingsCardTitle {{
-        font-size: 15px;
+        font-size: 17px;
         font-weight: 600;
         color: {settings_heading};
     }}
     QLabel#settingsCardHint {{
-        font-size: 12px;
+        font-size: 14px;
         color: {settings_text_dim};
     }}
     QLabel#settingsRowTitle {{
-        font-size: 13px;
+        font-size: 15px;
         font-weight: 600;
         color: {settings_heading};
     }}
     QLabel#settingsRowHint {{
-        font-size: 11px;
+        font-size: 13px;
         color: {settings_text_dim};
     }}
     QPushButton#settingsChoiceRow {{
@@ -1226,13 +1226,13 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsChoiceTitle {{
         background: transparent;
-        font-size: 14px;
+        font-size: 16px;
         font-weight: 600;
         color: {settings_heading};
     }}
     QLabel#settingsChoiceHint {{
         background: transparent;
-        font-size: 11px;
+        font-size: 13px;
         color: {settings_text_dim};
     }}
     QFrame#settingsNativeRow {{
@@ -1241,7 +1241,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 18px;
     }}
     QLabel#settingsNativeBadge {{
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 700;
         color: {settings_text_dim};
     }}
@@ -1261,7 +1261,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         min-height: 1px;
     }}
     QLabel#settingsStatusLine {{
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 600;
         color: {settings_text_dim};
     }}
@@ -1280,7 +1280,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 9px;
         padding: 4px 10px;
         color: {p.text};
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 500;
     }}
     QLabel#settingsPinValue {{
@@ -1290,7 +1290,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         padding: 10px 12px;
         color: {settings_heading};
         font-family: "Cascadia Mono", "Consolas", monospace;
-        font-size: 13px;
+        font-size: 15px;
         font-weight: 600;
     }}
     QLabel#settingsQrCode {{
@@ -1301,7 +1301,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsLink {{
         color: {accent};
-        font-size: 12px;
+        font-size: 14px;
     }}
     QWidget#settingsPage QPushButton#settingsButton {{
         background-color: {settings_button_bg};
@@ -1310,7 +1310,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         padding: 7px 14px;
         min-height: 22px;
         color: {settings_button_text};
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 600;
     }}
     QWidget#settingsPage QPushButton#settingsButton:hover {{
@@ -1333,7 +1333,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         padding: 8px 18px;
         min-height: 22px;
         color: {settings_primary_text};
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 700;
     }}
     QWidget#settingsPage QPushButton#settingsPrimaryButton:hover {{
@@ -1350,7 +1350,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         padding: 7px 14px;
         min-height: 22px;
         color: {p.error};
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 600;
     }}
     QWidget#settingsPage QPushButton#settingsDangerButton:hover {{
@@ -1394,7 +1394,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QPlainTextEdit#settingsCode {{
         font-family: "Cascadia Mono", "Consolas", monospace;
-        font-size: 11px;
+        font-size: 13px;
     }}
     QFrame#settingsActionBar {{
         background-color: {settings_panel_bg};
@@ -1407,7 +1407,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border-radius: 9px;
         padding: 4px 10px;
         color: {p.warning};
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 600;
     }}
     /* ------------------------------------------------------------

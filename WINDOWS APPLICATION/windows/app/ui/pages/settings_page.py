@@ -961,7 +961,7 @@ class SettingsPage(QWidget):
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setToolTip(description)
         button.setAccessibleName(label)
-        button.setFixedHeight(58)
+        button.setFixedHeight(64)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         row = QHBoxLayout(button)
@@ -1009,7 +1009,7 @@ class SettingsPage(QWidget):
         self._search_input.setPlaceholderText("Search settings")
         self._search_input.setClearButtonEnabled(True)
         self._search_input.setAccessibleName("Search settings")
-        self._search_input.setFixedHeight(42)
+        self._search_input.setFixedHeight(46)
         self._search_input.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
