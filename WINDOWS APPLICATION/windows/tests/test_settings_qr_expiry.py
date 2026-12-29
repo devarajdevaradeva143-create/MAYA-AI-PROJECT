@@ -7,7 +7,11 @@ from pathlib import Path
 
 from app.settings_repository import SettingsRepository
 from app.ui.pages import settings_page
-from app.ui.pages.settings_page import QR_VISIBLE_SECONDS, SettingsPage
+from app.ui.pages.settings_page import (
+    QR_BOX_SIZE,
+    QR_VISIBLE_SECONDS,
+    SettingsPage,
+)
 
 
 class _FakePairing:
@@ -74,7 +78,11 @@ def test_server_qr_hides_silently_after_expiry(qtbot, tmp_path: Path) -> None:
     assert server.pairing.generated == 1
     assert page._server_qr_label.isVisible()
     assert page._server_qr_label.pixmap() is not None
-    assert page._server_qr_status.text()
+    assert page._server_qr_label.width() == QR_BOX_SIZE
+    assert page._server_qr_label.height() == QR_BOX_SIZE
+    assert page._server_qr_label.toolTip()
+    assert not page._server_qr_status.isVisible()
+    assert page._server_qr_status.text() == ""
 
     qtbot.waitUntil(lambda: not page._server_qr_label.isVisible(), timeout=2000)
 
@@ -82,6 +90,7 @@ def test_server_qr_hides_silently_after_expiry(qtbot, tmp_path: Path) -> None:
     assert page._server_qr_label.pixmap().isNull()
     # Expiry is silent: no "expired" message is left on screen.
     assert page._server_qr_status.text() == ""
+    assert not page._server_qr_status.isVisible()
 
 
 def test_p2p_qr_hides_after_expiry(qtbot, tmp_path: Path, monkeypatch) -> None:
@@ -95,7 +104,9 @@ def test_p2p_qr_hides_after_expiry(qtbot, tmp_path: Path, monkeypatch) -> None:
     page._on_p2p_offer()
 
     assert page._p2p_qr_label.isVisible()
-    assert page._p2p_text.isVisible()
+    assert page._p2p_qr_label.width() == QR_BOX_SIZE
+    assert page._p2p_qr_label.height() == QR_BOX_SIZE
+    assert not page._p2p_text.isVisible(), "QR-only compact view hides the payload"
 
     qtbot.waitUntil(lambda: not page._p2p_qr_label.isVisible(), timeout=2000)
 

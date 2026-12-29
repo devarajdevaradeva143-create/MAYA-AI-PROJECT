@@ -72,6 +72,10 @@ logger = logging.getLogger("maya.ui.settings")
 # Pairing QR codes are single-use and expire server-side after 2 minutes.
 # The UI hides them at the same point and never keeps an expired QR on screen.
 QR_VISIBLE_SECONDS = 120
+# Compact QR presentation: just the code inside a small fixed square.
+QR_BOX_SIZE = 150
+QR_IMAGE_SIZE = 132
+QR_TOOLTIP = "Scan with the Maya phone app (Pairing → Scan QR). Valid ~2 min, single use."
 
 # Settings landing list: (key, label, description shown as the row subtitle).
 NAV_SECTIONS: tuple[tuple[str, str, str], ...] = (
@@ -380,6 +384,18 @@ def _glyph_icon(glyph: str, color: str, size: int = 18) -> QIcon:
     painter.end()
     pixmap.setDevicePixelRatio(float(scale))
     return QIcon(pixmap)
+
+
+def _qr_pixmap_from_png(png_bytes: bytes) -> QPixmap:
+    """Decode a PNG QR and scale it to the compact fixed QR box."""
+    image = QImage()
+    image.loadFromData(png_bytes, "PNG")
+    return QPixmap.fromImage(image).scaled(
+        QR_IMAGE_SIZE,
+        QR_IMAGE_SIZE,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
 
 
 def _paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> None:
@@ -2816,13 +2832,17 @@ class SettingsPage(QWidget):
         self._server_qr_label = QLabel()
         self._server_qr_label.setObjectName("settingsQrCode")
         self._server_qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._server_qr_label.setMinimumHeight(200)
+        self._server_qr_label.setFixedSize(QR_BOX_SIZE, QR_BOX_SIZE)
+        self._server_qr_label.setToolTip(QR_TOOLTIP)
         self._server_qr_label.hide()
-        layout.addWidget(self._server_qr_label)
+        layout.addWidget(
+            self._server_qr_label, 0, Qt.AlignmentFlag.AlignHCenter
+        )
 
         self._server_qr_status = QLabel("")
         self._server_qr_status.setObjectName("settingsCardHint")
         self._server_qr_status.setWordWrap(True)
+        self._server_qr_status.hide()
         layout.addWidget(self._server_qr_status)
 
         layout.addWidget(_divider())
@@ -3086,16 +3106,19 @@ class SettingsPage(QWidget):
         self._p2p_qr_label = QLabel()
         self._p2p_qr_label.setObjectName("settingsQrCode")
         self._p2p_qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._p2p_qr_label.setMinimumHeight(200)
+        self._p2p_qr_label.setFixedSize(QR_BOX_SIZE, QR_BOX_SIZE)
+        self._p2p_qr_label.setToolTip(QR_TOOLTIP)
         self._p2p_qr_label.hide()
-        layout.addWidget(self._p2p_qr_label)
+        layout.addWidget(
+            self._p2p_qr_label, 0, Qt.AlignmentFlag.AlignHCenter
+        )
 
+        # Kept for state cleanup/tests, but never shown: QR-only compact view.
         self._p2p_text = QPlainTextEdit()
         self._p2p_text.setObjectName("settingsCode")
         self._p2p_text.setReadOnly(True)
         self._p2p_text.setMaximumHeight(64)
         self._p2p_text.hide()
-        layout.addWidget(self._p2p_text)
         self._add_card("p2p", card, key="p2p_direct")
 
         tunnel_card, tunnel_layout = _card(
@@ -3214,19 +3237,19 @@ class SettingsPage(QWidget):
             image = qrcode.make(payload)
             buf = io.BytesIO()
             image.save(buf, format="PNG")
-            qimage = QImage()
-            qimage.loadFromData(buf.getvalue(), "PNG")
-            self._p2p_qr_label.setPixmap(
-                QPixmap.fromImage(qimage).scaled(220, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
+            self._p2p_qr_label.setPixmap(_qr_pixmap_from_png(buf.getvalue()))
             self._p2p_qr_label.show()
         except Exception as exc:  # noqa: BLE001 - QR is display-only
             self._p2p_qr_timer.stop()
             self._p2p_qr_label.hide()
+            self._p2p_qr_label.clear()
+            self._p2p_text.clear()
+            self._p2p_text.hide()
             self._p2p_status.setText(f"Status: QR error — {exc}")
-        self._p2p_text.setPlainText(payload)
-        self._p2p_text.show()
-        self._p2p_status.setText("Status: offer ready — share QR/code with phone")
+            return
+        self._p2p_text.clear()
+        self._p2p_text.hide()
+        self._p2p_status.setText("Status: offer ready — scan the QR with phone")
         self._p2p_qr_timer.start(QR_VISIBLE_SECONDS * 1000)
 
     def _on_p2p_answer(self) -> None:
@@ -3367,9 +3390,10 @@ class SettingsPage(QWidget):
         self._server_qr_label.hide()
         self._server_qr_label.clear()
         self._server_qr_status.setText("")
+        self._server_qr_status.hide()
 
     def _expire_p2p_qr(self) -> None:
-        """Hide an expired P2P offer QR and its copyable payload."""
+        """Hide an expired P2P offer QR."""
         self._p2p_qr_timer.stop()
         self._p2p_qr_label.hide()
         self._p2p_qr_label.clear()
@@ -3437,6 +3461,7 @@ class SettingsPage(QWidget):
             self._server_qr_label.hide()
             self._server_qr_label.clear()
             self._server_qr_status.setText("")
+            self._server_qr_status.hide()
 
     def _on_server_auto_toggled(self, checked: bool) -> None:
         """Persist the checkbox immediately (no Start click required)."""
@@ -3536,6 +3561,7 @@ class SettingsPage(QWidget):
         self._server_qr_label.hide()
         self._server_qr_label.clear()
         self._server_qr_status.setText("")
+        self._server_qr_status.hide()
         self._server_start_btn.setEnabled(True)
 
     def _on_server_pin(self) -> None:
@@ -3556,6 +3582,7 @@ class SettingsPage(QWidget):
         svc = self._server
         if svc is None or not svc.running:
             self._server_qr_status.setText("Start the phone server first.")
+            self._server_qr_status.show()
             self._server_qr_label.hide()
             return
         try:
@@ -3567,17 +3594,10 @@ class SettingsPage(QWidget):
             img = qrcode.make(json.dumps(payload, separators=(",", ":")))
             buf = io.BytesIO()
             img.save(buf, format="PNG")
-            qimg = QImage()
-            qimg.loadFromData(buf.getvalue(), "PNG")
-            pixmap = QPixmap.fromImage(qimg)
-            self._server_qr_label.setPixmap(
-                pixmap.scaled(220, 220, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
+            self._server_qr_label.setPixmap(_qr_pixmap_from_png(buf.getvalue()))
             self._server_qr_label.show()
-            self._server_qr_status.setText(
-                "Scan this with the Maya phone app (Pairing → Scan QR). "
-                "Valid ~2 min, single use."
-            )
+            self._server_qr_status.setText("")
+            self._server_qr_status.hide()
             expires_at = svc.pairing.qr_expires_at()
             ttl = (
                 QR_VISIBLE_SECONDS
@@ -3589,6 +3609,7 @@ class SettingsPage(QWidget):
             self._server_qr_timer.stop()
             self._server_qr_label.hide()
             self._server_qr_status.setText(f"QR error — {exc}")
+            self._server_qr_status.show()
 
     # -- data ---------------------------------------------------------
 

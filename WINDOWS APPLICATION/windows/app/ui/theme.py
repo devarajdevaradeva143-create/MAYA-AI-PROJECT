@@ -1329,8 +1329,8 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QLabel#settingsQrCode {{
         background-color: #FFFFFF;
         border: 1px solid {settings_chip_border};
-        border-radius: 12px;
-        padding: 10px;
+        border-radius: 10px;
+        padding: 8px;
     }}
     QLabel#settingsLink {{
         color: {accent};
