@@ -35,9 +35,15 @@ neon-glass family:
   each phone gets compact Battery / Storage / RAM / Uptime cards plus its own
   neon 60-second graph (battery / RAM / storage, from `phone_devices[].history`)
   and shows "Waiting for phone telemetry…" when no fresh samples exist.
+- **Settings page**: follows the mobile app's Settings format — grouped
+  rounded cards of action rows (accent icon tile + title + subtitle + chevron),
+  section cards with icon headers, mobile-style choice cards for the theme,
+  and the "Maya AI · Private by design" tagline; search, unsaved-changes chip,
+  bottom action bar and all existing controls stay wired to `SettingsRepository`.
 - **Design system**: tokens in `app/ui/theme.py` (`NEON_*`, `MONITOR_*`,
-  `neon_rgba()`) plus the QSS object names (`#glassPanel`, `#tryChip`,
-  `#bubbleUserNeo`, `#composerBar`, `#monitorCard`, `#monitorChartPanel`, …);
+  `SETTINGS_TILE_COLORS`, `neon_rgba()`) plus the QSS object names
+  (`#glassPanel`, `#tryChip`, `#bubbleUserNeo`, `#composerBar`, `#monitorCard`,
+  `#monitorChartPanel`, `#settingsNavGroup`, `#settingsChoiceRow`, …);
   reusable widgets in `app/ui/widgets/glass.py` (`WaveformWidget`,
   `WaveGlyph`, `MicOrbWidget`, `TrySayingCard`, `BackgroundWidget`,
   `ClockLabel`, `MayaAvatar`, `WifiBadge`, `OrbBadge`, `GlassPanel`);
@@ -75,7 +81,7 @@ cd "WINDOWS APPLICATION\windows"
 ## Test
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q      # 195 tests
+.\.venv\Scripts\python.exe -m pytest -q      # 400 tests
 .\.venv\Scripts\ruff.exe check app tests      # clean
 ```
 

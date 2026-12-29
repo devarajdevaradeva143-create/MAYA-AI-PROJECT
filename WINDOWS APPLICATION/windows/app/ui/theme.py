@@ -106,6 +106,16 @@ MONITOR_NET = "#D0407B"
 MONITOR_CARD_BG = "rgba(15, 26, 48, 0.82)"
 MONITOR_CARD_BORDER = "rgba(255, 255, 255, 0.08)"
 
+# Settings — mobile-style action-row icon tiles (vivid in both themes).
+SETTINGS_TILE_COLORS: dict[str, str] = {
+    "primary": "#00B8D4",
+    "secondary": "#2979FF",
+    "tertiary": "#8B5CF6",
+    "success": "#22C55E",
+    "warning": "#F59E0B",
+    "danger": "#EF4444",
+}
+
 
 def neon_rgba(hex_color: str, alpha: float) -> str:
     """`rgba(r, g, b, a)` from a hex color, for translucent neon chips."""
@@ -156,7 +166,6 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     settings_nav_hover = "rgba(0, 229, 255, 0.08)" if p.dark else p.rgba("primary", 0.08)
     settings_nav_checked_bg = "rgba(0, 229, 255, 0.14)" if p.dark else p.rgba("primary", 0.10)
     settings_nav_checked_border = "rgba(0, 229, 255, 0.55)" if p.dark else p.rgba("primary", 0.35)
-    settings_nav_checked_text = "#FFFFFF" if p.dark else p.primary
     settings_button_bg = "rgba(15, 38, 68, 0.86)" if p.dark else p.surface
     settings_button_hover = "rgba(0, 229, 255, 0.14)" if p.dark else p.rgba("primary", 0.08)
     settings_button_border = "rgba(120, 200, 255, 0.26)" if p.dark else p.border
@@ -172,6 +181,10 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         else p.secondary
     )
     settings_primary_text = "#04101F" if p.dark else "#FFFFFF"
+    settings_choice_bg = "rgba(15, 38, 68, 0.55)" if p.dark else p.surface_high
+    settings_choice_checked_bg = (
+        "rgba(0, 229, 255, 0.14)" if p.dark else p.rgba("primary", 0.10)
+    )
     return f"""
     QWidget {{
         font-family: "Segoe UI", "Noto Sans", sans-serif;
@@ -979,18 +992,22 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         background: {settings_page_bg};
     }}
     QFrame#settingsNavPanel {{
-        background-color: {settings_panel_bg};
-        border: 1px solid {settings_panel_border};
-        border-radius: 18px;
+        background-color: transparent;
+        border: none;
     }}
-    QLabel#settingsNavKicker {{
-        color: {accent};
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 1.4px;
+    QFrame#settingsNavGroup {{
+        background-color: {settings_card_bg};
+        border: 1px solid {settings_card_border};
+        border-radius: 22px;
+    }}
+    QFrame#settingsNavDivider {{
+        background-color: {settings_card_border};
+        border: none;
+        max-height: 1px;
+        min-height: 1px;
     }}
     QLabel#settingsPageTitle {{
-        font-size: 26px;
+        font-size: 30px;
         font-weight: 700;
         color: {settings_heading};
     }}
@@ -1001,10 +1018,10 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QWidget#settingsPage QLineEdit#settingsSearch {{
         background-color: {settings_input_bg};
         border: 1px solid {settings_input_border};
-        border-radius: 10px;
-        padding: 8px 10px;
+        border-radius: 16px;
+        padding: 10px 14px;
         color: {p.text};
-        font-size: 12px;
+        font-size: 13px;
     }}
     QWidget#settingsPage QLineEdit#settingsSearch:focus {{
         border-color: {accent};
@@ -1012,26 +1029,48 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QPushButton#settingsNavButton {{
         background-color: transparent;
         border: 1px solid transparent;
-        border-radius: 10px;
-        padding: 10px 12px;
+        border-radius: 14px;
+        padding: 0px;
         text-align: left;
-        color: {settings_text_dim};
-        font-size: 13px;
-        font-weight: 500;
-        min-height: 20px;
     }}
     QPushButton#settingsNavButton:hover {{
         background-color: {settings_nav_hover};
-        color: {settings_heading};
     }}
     QPushButton#settingsNavButton:checked {{
         background-color: {settings_nav_checked_bg};
         border: 1px solid {settings_nav_checked_border};
-        color: {settings_nav_checked_text};
-        font-weight: 600;
     }}
     QPushButton#settingsNavButton:focus {{
         border: 1px solid {accent};
+    }}
+    QPushButton#settingsNavButton:disabled {{
+        background-color: transparent;
+    }}
+    QLabel#settingsNavTitle {{
+        background: transparent;
+        font-size: 14px;
+        font-weight: 600;
+        color: {settings_heading};
+    }}
+    QLabel#settingsNavSubtitle {{
+        background: transparent;
+        font-size: 11px;
+        color: {settings_text_dim};
+    }}
+    QLabel#settingsNavChevron {{
+        background: transparent;
+        font-size: 22px;
+        font-weight: 600;
+        color: {settings_text_dim};
+    }}
+    QPushButton#settingsNavButton:disabled QLabel#settingsNavTitle,
+    QPushButton#settingsNavButton:disabled QLabel#settingsNavSubtitle,
+    QPushButton#settingsNavButton:disabled QLabel#settingsNavChevron {{
+        color: {settings_text_dim};
+    }}
+    QLabel#settingsTagline {{
+        font-size: 11px;
+        color: {settings_text_dim};
     }}
     QLabel#settingsNavEmpty {{
         color: {settings_text_dim};
@@ -1072,10 +1111,10 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     QFrame#settingsCard {{
         background-color: {settings_card_bg};
         border: 1px solid {settings_card_border};
-        border-radius: 16px;
+        border-radius: 22px;
     }}
     QLabel#settingsCardTitle {{
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 600;
         color: {settings_heading};
     }}
@@ -1089,6 +1128,32 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         color: {settings_heading};
     }}
     QLabel#settingsRowHint {{
+        font-size: 11px;
+        color: {settings_text_dim};
+    }}
+    QPushButton#settingsChoiceRow {{
+        background-color: {settings_choice_bg};
+        border: 1px solid {settings_card_border};
+        border-radius: 18px;
+        padding: 0px;
+        text-align: left;
+    }}
+    QPushButton#settingsChoiceRow:hover {{
+        background-color: {settings_nav_hover};
+        border-color: {settings_input_border};
+    }}
+    QPushButton#settingsChoiceRow:checked {{
+        background-color: {settings_choice_checked_bg};
+        border: 1px solid {settings_nav_checked_border};
+    }}
+    QLabel#settingsChoiceTitle {{
+        background: transparent;
+        font-size: 14px;
+        font-weight: 600;
+        color: {settings_heading};
+    }}
+    QLabel#settingsChoiceHint {{
+        background: transparent;
         font-size: 11px;
         color: {settings_text_dim};
     }}

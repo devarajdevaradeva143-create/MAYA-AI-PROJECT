@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import socket
 import threading
 import time
@@ -19,8 +20,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QImage, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QImage,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QPolygonF,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -32,6 +43,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -47,7 +59,7 @@ from app.services.security_service import SecurityService
 from app.services.server_service import lan_ip, shared_server_service
 from app.services.wan_remote_client import reset_wan_client
 from app.settings_repository import SettingsError, SettingsRepository
-from app.ui.theme import MODES, ThemeManager
+from app.ui.theme import MODES, SETTINGS_TILE_COLORS, ThemeManager
 from app.ui.workers import HelloCheckWorker, ServerStartWorker
 
 logger = logging.getLogger("maya.ui.settings")
@@ -65,6 +77,345 @@ NAV_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("server", "Phone Server", "LAN pairing server, PIN and QR code"),
     ("p2p", "Internet P2P", "Direct remote link, tunnel and helper relay"),
 )
+
+# Mobile-app hub format: two rounded group cards of icon action rows.
+NAV_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("general", "security", "engine"),
+    ("connections", "server", "p2p"),
+)
+
+# Per-section icon tile (glyph name, tile accent token).
+_SECTION_STYLE: dict[str, tuple[str, str]] = {
+    "general": ("sliders", "primary"),
+    "security": ("shield", "success"),
+    "engine": ("chip", "tertiary"),
+    "connections": ("link", "secondary"),
+    "server": ("server", "warning"),
+    "p2p": ("globe", "primary"),
+}
+
+
+def _contrast_on(hex_color: str) -> QColor:
+    """Dark ink on bright tiles, white ink on deep tiles."""
+    color = QColor(hex_color)
+    luminance = 0.299 * color.red() + 0.587 * color.green() + 0.114 * color.blue()
+    return QColor("#061426") if luminance > 165 else QColor("#FFFFFF")
+
+
+def _paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> None:
+    """Draw a minimal line icon inside `rect` (normalised to a 24-unit box)."""
+    painter.save()
+    scale = min(rect.width(), rect.height()) / 24.0
+    painter.translate(rect.center().x() - 12.0 * scale, rect.center().y() - 12.0 * scale)
+    painter.scale(scale, scale)
+    pen = QPen(color, 1.9)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    if glyph == "sliders":
+        for y, knob_x in ((6.5, 9.0), (12.0, 15.0), (17.5, 7.0)):
+            painter.drawLine(QPointF(3.5, y), QPointF(20.5, y))
+            painter.setBrush(color)
+            painter.drawEllipse(QPointF(knob_x, y), 2.2, 2.2)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+    elif glyph == "shield":
+        path = QPainterPath()
+        path.moveTo(12.0, 3.2)
+        path.lineTo(19.5, 6.0)
+        path.lineTo(19.5, 12.2)
+        path.cubicTo(19.5, 16.8, 16.3, 19.8, 12.0, 21.2)
+        path.cubicTo(7.7, 19.8, 4.5, 16.8, 4.5, 12.2)
+        path.lineTo(4.5, 6.0)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawLine(QPointF(8.6, 12.2), QPointF(11.0, 14.7))
+        painter.drawLine(QPointF(11.0, 14.7), QPointF(15.6, 9.6))
+    elif glyph == "chip":
+        painter.drawRoundedRect(QRectF(6.5, 6.5, 11.0, 11.0), 2.2, 2.2)
+        painter.drawRoundedRect(QRectF(10.0, 10.0, 4.0, 4.0), 1.0, 1.0)
+        for x in (9.5, 12.0, 14.5):
+            painter.drawLine(QPointF(x, 3.5), QPointF(x, 6.5))
+            painter.drawLine(QPointF(x, 17.5), QPointF(x, 20.5))
+        for y in (9.5, 12.0, 14.5):
+            painter.drawLine(QPointF(3.5, y), QPointF(6.5, y))
+            painter.drawLine(QPointF(17.5, y), QPointF(20.5, y))
+    elif glyph == "link":
+        painter.drawRoundedRect(QRectF(3.5, 8.5, 9.0, 7.0), 3.5, 3.5)
+        painter.drawRoundedRect(QRectF(11.5, 8.5, 9.0, 7.0), 3.5, 3.5)
+        painter.drawLine(QPointF(9.0, 12.0), QPointF(15.0, 12.0))
+    elif glyph == "server":
+        painter.drawRoundedRect(QRectF(4.0, 4.5, 16.0, 6.2), 2.0, 2.0)
+        painter.drawRoundedRect(QRectF(4.0, 13.3, 16.0, 6.2), 2.0, 2.0)
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(7.5, 7.6), 1.1, 1.1)
+        painter.drawEllipse(QPointF(7.5, 16.4), 1.1, 1.1)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawLine(QPointF(11.0, 7.6), QPointF(17.0, 7.6))
+        painter.drawLine(QPointF(11.0, 16.4), QPointF(17.0, 16.4))
+    elif glyph == "globe":
+        painter.drawEllipse(QPointF(12.0, 12.0), 8.5, 8.5)
+        painter.drawLine(QPointF(3.5, 12.0), QPointF(20.5, 12.0))
+        painter.drawEllipse(QPointF(12.0, 12.0), 3.8, 8.5)
+    elif glyph == "palette":
+        painter.drawEllipse(QRectF(3.2, 4.2, 17.6, 15.6))
+        painter.setBrush(color)
+        for x, y in ((8.2, 8.8), (12.0, 7.4), (15.4, 9.2), (7.0, 12.6)):
+            painter.drawEllipse(QPointF(x, y), 1.15, 1.15)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QPointF(16.2, 15.0), 1.7, 1.7)
+    elif glyph == "lock":
+        painter.drawRoundedRect(QRectF(5.5, 10.5, 13.0, 9.5), 2.2, 2.2)
+        shackle = QPainterPath()
+        shackle.moveTo(8.5, 10.5)
+        shackle.lineTo(8.5, 8.0)
+        shackle.cubicTo(8.5, 4.0, 15.5, 4.0, 15.5, 8.0)
+        shackle.lineTo(15.5, 10.5)
+        painter.drawPath(shackle)
+        painter.drawLine(QPointF(12.0, 14.2), QPointF(12.0, 16.6))
+    elif glyph == "face":
+        painter.drawRoundedRect(QRectF(4.0, 4.0, 16.0, 16.0), 5.0, 5.0)
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(9.2, 10.2), 1.1, 1.1)
+        painter.drawEllipse(QPointF(14.8, 10.2), 1.1, 1.1)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        smile = QPainterPath()
+        smile.moveTo(8.6, 14.4)
+        smile.quadTo(12.0, 17.4, 15.4, 14.4)
+        painter.drawPath(smile)
+    elif glyph == "waveform":
+        for x, top, bottom in (
+            (5.5, 9.5, 14.5),
+            (8.6, 6.5, 17.5),
+            (11.7, 4.2, 19.8),
+            (14.8, 7.5, 16.5),
+            (17.9, 10.0, 14.0),
+        ):
+            painter.drawLine(QPointF(x, top), QPointF(x, bottom))
+    elif glyph in {"timer", "history"}:
+        painter.drawEllipse(QPointF(12.0, 12.6), 8.0, 8.0)
+        painter.drawLine(QPointF(12.0, 8.2), QPointF(12.0, 12.6))
+        painter.drawLine(QPointF(12.0, 12.6), QPointF(15.2, 14.4))
+        painter.drawLine(QPointF(9.5, 3.2), QPointF(14.5, 3.2))
+        painter.drawLine(QPointF(12.0, 3.2), QPointF(12.0, 4.6))
+    elif glyph == "cloud":
+        path = QPainterPath()
+        path.moveTo(7.2, 18.0)
+        path.cubicTo(3.6, 18.0, 2.8, 13.2, 6.4, 12.4)
+        path.cubicTo(6.6, 8.2, 11.8, 6.6, 14.0, 9.8)
+        path.cubicTo(17.8, 8.6, 21.0, 11.4, 19.4, 15.0)
+        path.cubicTo(18.6, 17.2, 16.6, 18.0, 14.4, 18.0)
+        path.closeSubpath()
+        painter.drawPath(path)
+    elif glyph == "phone":
+        painter.drawRoundedRect(QRectF(7.0, 3.5, 10.0, 17.0), 2.4, 2.4)
+        painter.drawLine(QPointF(10.5, 17.6), QPointF(13.5, 17.6))
+    elif glyph == "bluetooth":
+        painter.drawLine(QPointF(12.0, 3.2), QPointF(12.0, 20.8))
+        painter.drawLine(QPointF(12.0, 3.2), QPointF(17.0, 7.6))
+        painter.drawLine(QPointF(17.0, 7.6), QPointF(7.5, 15.6))
+        painter.drawLine(QPointF(12.0, 20.8), QPointF(17.0, 16.4))
+        painter.drawLine(QPointF(17.0, 16.4), QPointF(7.5, 8.4))
+    elif glyph == "tunnel":
+        painter.drawEllipse(QPointF(12.0, 12.0), 8.0, 8.0)
+        painter.drawEllipse(QPointF(12.0, 12.0), 4.2, 4.2)
+        painter.drawLine(QPointF(12.0, 12.0), QPointF(19.2, 4.8))
+    elif glyph == "power":
+        painter.drawArc(QRectF(4.2, 5.2, 15.6, 15.6), 55 * 16, 250 * 16)
+        painter.drawLine(QPointF(12.0, 3.6), QPointF(12.0, 11.0))
+    elif glyph == "auto":
+        painter.drawEllipse(QPointF(12.0, 12.0), 8.0, 8.0)
+        half = QPainterPath()
+        half.moveTo(12.0, 4.0)
+        half.arcTo(QRectF(4.0, 4.0, 16.0, 16.0), 90, -180)
+        half.closeSubpath()
+        painter.setBrush(color)
+        painter.drawPath(half)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+    elif glyph == "sun":
+        painter.drawEllipse(QPointF(12.0, 12.0), 4.2, 4.2)
+        for angle in range(0, 360, 45):
+            rad = math.radians(angle)
+            painter.drawLine(
+                QPointF(12.0 + 7.2 * math.cos(rad), 12.0 + 7.2 * math.sin(rad)),
+                QPointF(12.0 + 9.8 * math.cos(rad), 12.0 + 9.8 * math.sin(rad)),
+            )
+    elif glyph == "moon":
+        path = QPainterPath()
+        path.moveTo(15.8, 4.0)
+        path.cubicTo(10.0, 5.2, 6.2, 10.6, 8.2, 15.6)
+        path.cubicTo(9.8, 19.4, 14.8, 20.6, 18.6, 18.2)
+        path.cubicTo(14.0, 18.0, 11.0, 13.2, 12.6, 8.8)
+        path.cubicTo(13.2, 6.8, 14.4, 5.0, 15.8, 4.0)
+        path.closeSubpath()
+        painter.drawPath(path)
+    elif glyph == "info":
+        painter.drawEllipse(QPointF(12.0, 12.0), 8.2, 8.2)
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(12.0, 8.2), 1.1, 1.1)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawLine(QPointF(12.0, 11.2), QPointF(12.0, 16.2))
+    elif glyph == "key":
+        painter.drawEllipse(QPointF(8.2, 12.0), 3.6, 3.6)
+        painter.drawLine(QPointF(11.8, 12.0), QPointF(20.0, 12.0))
+        painter.drawLine(QPointF(17.0, 12.0), QPointF(17.0, 14.8))
+        painter.drawLine(QPointF(19.6, 12.0), QPointF(19.6, 14.2))
+    elif glyph == "bolt":
+        polygon = QPolygonF(
+            [
+                QPointF(13.2, 3.2),
+                QPointF(6.4, 13.0),
+                QPointF(11.2, 13.0),
+                QPointF(10.2, 20.8),
+                QPointF(17.6, 10.6),
+                QPointF(12.8, 10.6),
+            ]
+        )
+        painter.drawPolygon(polygon)
+    else:
+        painter.drawEllipse(QPointF(12.0, 12.0), 7.5, 7.5)
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(12.0, 12.0), 2.0, 2.0)
+    painter.restore()
+
+
+class GlyphTile(QWidget):
+    """Mobile-style rounded accent tile with a painted line icon."""
+
+    def __init__(
+        self,
+        glyph: str,
+        accent: str,
+        size: int = 40,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._glyph = glyph
+        self._accent = accent
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
+        radius = self.width() * 0.30
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(self._accent))
+        painter.drawRoundedRect(rect, radius, radius)
+        highlight = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        highlight.setColorAt(0.0, QColor(255, 255, 255, 46))
+        highlight.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.setBrush(highlight)
+        painter.drawRoundedRect(rect, radius, radius)
+        inset = self.width() * 0.24
+        _paint_glyph(
+            painter,
+            self._glyph,
+            rect.adjusted(inset, inset, -inset, -inset),
+            _contrast_on(self._accent),
+        )
+        painter.end()
+
+
+class RadioDot(QWidget):
+    """Animated-style radio indicator for mobile choice rows."""
+
+    def __init__(self, accent: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._accent = accent
+        self._checked = False
+        self.setFixedSize(22, 22)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def set_checked(self, checked: bool) -> None:
+        checked = bool(checked)
+        if checked != self._checked:
+            self._checked = checked
+            self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt signature
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        accent = QColor(self._accent)
+        ring = accent if self._checked else QColor(140, 160, 185, 140)
+        painter.setPen(QPen(ring, 2.0 if self._checked else 1.4))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(2.0, 2.0, 18.0, 18.0))
+        if self._checked:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(accent)
+            painter.drawEllipse(QRectF(6.5, 6.5, 9.0, 9.0))
+        painter.end()
+
+
+class _LayoutButton(QPushButton):
+    """QPushButton whose size follows an embedded row layout, not its text."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt signature
+        hint = super().sizeHint()
+        layout = self.layout()
+        if layout is None:
+            return hint
+        row = layout.sizeHint()
+        return QSize(max(hint.width(), row.width()), max(hint.height(), row.height()))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 - Qt signature
+        layout = self.layout()
+        if layout is None:
+            return super().minimumSizeHint()
+        return layout.minimumSize()
+
+
+class _ChoiceRow(_LayoutButton):
+    """Illustrated single-choice card (mobile OptionPicker row)."""
+
+    def __init__(
+        self,
+        value: str,
+        title: str,
+        description: str,
+        glyph: str,
+        accent: str,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.value = value
+        self.setObjectName("settingsChoiceRow")
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(title)
+        self.setMinimumHeight(64)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(12)
+        layout.addWidget(GlyphTile(glyph, accent, 38))
+
+        text_layout = QVBoxLayout()
+        text_layout.setSpacing(2)
+        label = QLabel(title)
+        label.setObjectName("settingsChoiceTitle")
+        hint = QLabel(description)
+        hint.setObjectName("settingsChoiceHint")
+        hint.setWordWrap(True)
+        for widget in (label, hint):
+            widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        text_layout.addWidget(label)
+        text_layout.addWidget(hint)
+        layout.addLayout(text_layout, 1)
+
+        self._dot = RadioDot(accent)
+        layout.addWidget(self._dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.toggled.connect(self._dot.set_checked)
+
+    def set_checked_silent(self, checked: bool) -> None:
+        self.blockSignals(True)
+        self.setChecked(bool(checked))
+        self.blockSignals(False)
+        self._dot.set_checked(bool(checked))
 
 
 def _flag(value: Any, default: bool = True) -> bool:
@@ -153,21 +504,40 @@ class _StatusLabel(QLabel):
         self._apply_state(_infer_status_state(text))
 
 
-def _card(title: str, hint: str = "") -> tuple[QFrame, QVBoxLayout]:
+def _card(
+    title: str,
+    hint: str = "",
+    *,
+    glyph: str = "",
+    accent: str = "primary",
+) -> tuple[QFrame, QVBoxLayout]:
     frame = QFrame()
     frame.setObjectName("settingsCard")
     layout = QVBoxLayout(frame)
-    layout.setContentsMargins(20, 16, 20, 18)
+    layout.setContentsMargins(18, 14, 18, 16)
     layout.setSpacing(11)
 
+    header = QHBoxLayout()
+    header.setSpacing(12)
+    if glyph:
+        header.addWidget(
+            GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 38),
+            0,
+            Qt.AlignmentFlag.AlignTop,
+        )
+    text_layout = QVBoxLayout()
+    text_layout.setSpacing(2)
     heading = QLabel(title)
     heading.setObjectName("settingsCardTitle")
-    layout.addWidget(heading)
+    text_layout.addWidget(heading)
     if hint:
         note = QLabel(hint)
         note.setObjectName("settingsCardHint")
         note.setWordWrap(True)
-        layout.addWidget(note)
+        text_layout.addWidget(note)
+    header.addLayout(text_layout, 1)
+    layout.addLayout(header)
+    layout.addWidget(_divider())
     return frame, layout
 
 
@@ -177,6 +547,20 @@ def _divider() -> QFrame:
     line.setFrameShape(QFrame.Shape.NoFrame)
     line.setFixedHeight(1)
     return line
+
+
+def _inset_divider(left: int = 56) -> QWidget:
+    host = QWidget()
+    host.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+    row = QHBoxLayout(host)
+    row.setContentsMargins(left, 0, 8, 0)
+    row.setSpacing(0)
+    line = QFrame()
+    line.setObjectName("settingsNavDivider")
+    line.setFrameShape(QFrame.Shape.NoFrame)
+    line.setFixedHeight(1)
+    row.addWidget(line)
+    return host
 
 
 def _card_search_text(card: QFrame) -> str:
@@ -238,6 +622,7 @@ class SettingsPage(QWidget):
         self._section_meta: dict[str, tuple[str, str]] = {}
         self._section_cards: dict[str, list[QFrame]] = {}
         self._nav_buttons: dict[str, QPushButton] = {}
+        self._theme_choice_rows: dict[str, _ChoiceRow] = {}
         self._current_section = "general"
 
         self._server_qr_timer = QTimer(self)
@@ -297,17 +682,57 @@ class SettingsPage(QWidget):
         header.addWidget(subtitle)
         root.addLayout(header)
 
+    def _make_nav_row(self, key: str, label: str, description: str) -> QPushButton:
+        """One mobile-style action row: accent tile, title, subtitle, chevron."""
+        glyph, accent = _SECTION_STYLE.get(key, ("sliders", "primary"))
+        button = _LayoutButton()
+        button.setObjectName("settingsNavButton")
+        button.setCheckable(True)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setToolTip(description)
+        button.setAccessibleName(label)
+        button.setMinimumHeight(64)
+        button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+        row = QHBoxLayout(button)
+        row.setContentsMargins(8, 8, 8, 8)
+        row.setSpacing(12)
+        row.addWidget(
+            GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 40),
+            0,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
+
+        text_layout = QVBoxLayout()
+        text_layout.setSpacing(1)
+        title = QLabel(label)
+        title.setObjectName("settingsNavTitle")
+        subtitle = QLabel(description)
+        subtitle.setObjectName("settingsNavSubtitle")
+        subtitle.setWordWrap(True)
+        for widget in (title, subtitle):
+            widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        text_layout.addWidget(title)
+        text_layout.addWidget(subtitle)
+        row.addLayout(text_layout, 1)
+
+        chevron = QLabel("›")
+        chevron.setObjectName("settingsNavChevron")
+        chevron.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        row.addWidget(chevron, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        button.clicked.connect(
+            lambda _checked=False, section=key: self._select_section(section)
+        )
+        return button
+
     def _build_navigation(self) -> QFrame:
         panel = QFrame()
         panel.setObjectName("settingsNavPanel")
-        panel.setFixedWidth(236)
+        panel.setFixedWidth(300)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(14, 16, 14, 14)
-        layout.setSpacing(8)
-
-        kicker = QLabel("SETTINGS")
-        kicker.setObjectName("settingsNavKicker")
-        layout.addWidget(kicker)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
 
         self._search_input = QLineEdit()
         self._search_input.setObjectName("settingsSearch")
@@ -316,26 +741,29 @@ class SettingsPage(QWidget):
         self._search_input.setAccessibleName("Search settings")
         self._search_input.textChanged.connect(self._apply_search)
         layout.addWidget(self._search_input)
-        layout.addSpacing(4)
-
-        for key, label, description in NAV_SECTIONS:
-            button = QPushButton(label)
-            button.setObjectName("settingsNavButton")
-            button.setCheckable(True)
-            button.setAutoExclusive(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setToolTip(description)
-            button.setAccessibleName(label)
-            button.clicked.connect(
-                lambda _checked=False, section=key: self._select_section(section)
-            )
-            layout.addWidget(button)
-            self._nav_buttons[key] = button
 
         self._nav_empty = QLabel("No matching sections")
         self._nav_empty.setObjectName("settingsNavEmpty")
+        self._nav_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._nav_empty.hide()
         layout.addWidget(self._nav_empty)
+
+        meta = {key: (label, description) for key, label, description in NAV_SECTIONS}
+        for group_keys in NAV_GROUPS:
+            group = QFrame()
+            group.setObjectName("settingsNavGroup")
+            group_layout = QVBoxLayout(group)
+            group_layout.setContentsMargins(8, 6, 8, 6)
+            group_layout.setSpacing(2)
+            for index, key in enumerate(group_keys):
+                if index:
+                    group_layout.addWidget(_inset_divider())
+                label, description = meta[key]
+                button = self._make_nav_row(key, label, description)
+                group_layout.addWidget(button)
+                self._nav_buttons[key] = button
+            layout.addWidget(group)
+
         layout.addStretch(1)
 
         nav_hint = QLabel(
@@ -345,6 +773,12 @@ class SettingsPage(QWidget):
         nav_hint.setObjectName("settingsRowHint")
         nav_hint.setWordWrap(True)
         layout.addWidget(nav_hint)
+
+        tagline = QLabel("Maya AI · Private by design · Data stays on your devices.")
+        tagline.setObjectName("settingsTagline")
+        tagline.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tagline.setWordWrap(True)
+        layout.addWidget(tagline)
 
         self._nav_buttons["general"].setChecked(True)
         return panel
@@ -417,13 +851,25 @@ class SettingsPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
+        glyph, accent = _SECTION_STYLE.get(key, ("sliders", "primary"))
+        header = QHBoxLayout()
+        header.setSpacing(12)
+        header.addWidget(
+            GlyphTile(glyph, SETTINGS_TILE_COLORS.get(accent, accent), 44),
+            0,
+            Qt.AlignmentFlag.AlignTop,
+        )
+        text_layout = QVBoxLayout()
+        text_layout.setSpacing(2)
         heading = QLabel(title)
         heading.setObjectName("settingsSectionTitle")
         note = QLabel(hint)
         note.setObjectName("settingsSectionHint")
         note.setWordWrap(True)
-        layout.addWidget(heading)
-        layout.addWidget(note)
+        text_layout.addWidget(heading)
+        text_layout.addWidget(note)
+        header.addLayout(text_layout, 1)
+        layout.addLayout(header)
 
         self._scroll_layout.addWidget(section)
         self._sections[key] = section
@@ -496,9 +942,10 @@ class SettingsPage(QWidget):
         if key not in self._sections:
             return
         self._current_section = key
-        button = self._nav_buttons.get(key)
-        if button is not None and not button.isChecked():
-            button.setChecked(True)
+        for section_key, button in self._nav_buttons.items():
+            button.blockSignals(True)
+            button.setChecked(section_key == key)
+            button.blockSignals(False)
         if scroll:
             self._scroll_to_section(key)
 
@@ -560,30 +1007,52 @@ class SettingsPage(QWidget):
         )
         card, layout = _card(
             "Appearance",
-            "Dark matches Maya's neon-glass workspace; Light is easier in bright "
-            "rooms; System follows Windows. Theme applies after you save.",
+            "Pick a theme or follow Windows. Theme applies after you save.",
+            glyph="palette",
+            accent="primary",
         )
 
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        theme_label = self._field_label("Theme", 150)
-        self._theme_combo = QComboBox()
+        self._theme_combo = QComboBox(self)
         self._theme_combo.setMinimumWidth(220)
         for label, mode in (("Dark", "dark"), ("Light", "light"), ("System", "system")):
             self._theme_combo.addItem(label, mode)
         self._theme_combo.currentIndexChanged.connect(self._update_dirty_state)
-        row.addWidget(theme_label)
-        row.addWidget(self._theme_combo, 0)
-        row.addStretch(1)
-        layout.addLayout(row)
+        self._theme_combo.currentIndexChanged.connect(self._sync_theme_choices)
+        self._theme_combo.hide()
+
+        choices = QWidget()
+        choices_layout = QVBoxLayout(choices)
+        choices_layout.setContentsMargins(0, 0, 0, 0)
+        choices_layout.setSpacing(8)
+        accent = SETTINGS_TILE_COLORS["primary"]
+        for mode, label, description, glyph in (
+            ("system", "System", "Follow Windows' light or dark setting", "auto"),
+            ("light", "Light", "Bright surfaces with dark text", "sun"),
+            ("dark", "Dark", "Dim surfaces, easy on the eyes at night", "moon"),
+        ):
+            choice = _ChoiceRow(mode, label, description, glyph, accent)
+            choice.clicked.connect(
+                lambda _checked=False, value=mode: self.set_theme_choice(value)
+            )
+            self._theme_choice_rows[mode] = choice
+            choices_layout.addWidget(choice)
+        layout.addWidget(choices)
+        layout.addWidget(self._theme_combo)
 
         self._add_card("general", card)
+
+    def _sync_theme_choices(self, *_args: Any) -> None:
+        mode = str(self._theme_combo.currentData() or "system")
+        for key, row in self._theme_choice_rows.items():
+            row.set_checked_silent(key == mode)
 
     def _build_startup(self) -> None:
         card, layout = _card(
             "Startup & background",
             "Saved to settings.yaml with Save settings. The Windows startup entry "
             "changes immediately.",
+            glyph="power",
+            accent="primary",
         )
 
         self._close_to_tray = self._add_toggle_row(
@@ -644,6 +1113,8 @@ class SettingsPage(QWidget):
             "App PIN lock",
             "The PIN is stored only as a salted PBKDF2 hash in the local security "
             "store — never in settings.yaml and never in the cloud.",
+            glyph="lock",
+            accent="success",
         )
         self._pin_status = _StatusLabel("Status: —")
         pin_layout.addWidget(self._pin_status)
@@ -704,6 +1175,8 @@ class SettingsPage(QWidget):
             "Windows Hello",
             "Verify it's you through Windows Hello (face or fingerprint). Set it up "
             "in Windows Settings first.",
+            glyph="face",
+            accent="success",
         )
         self._hello_status = _StatusLabel("Status: Not checked")
         hello_layout.addWidget(self._hello_status)
@@ -732,6 +1205,8 @@ class SettingsPage(QWidget):
             "Voiceprint",
             "Enroll your spoken phrase so Maya can recognize your voice locally. "
             "Audio is discarded; only salted hashes and the speaker vector are kept.",
+            glyph="waveform",
+            accent="success",
         )
         self._voiceprint_status = _StatusLabel("Status: —")
         voice_layout.addWidget(self._voiceprint_status)
@@ -756,6 +1231,8 @@ class SettingsPage(QWidget):
             "Auto-lock (watchdog)",
             "Thresholds used by the Maya security watchdog. Use 0 to turn a check "
             "off. Saved to settings.yaml with Save settings.",
+            glyph="timer",
+            accent="success",
         )
         self._watchdog_idle = self._add_minutes_row(
             lock_layout,
@@ -781,6 +1258,8 @@ class SettingsPage(QWidget):
         audit_card, audit_layout = _card(
             "Recent security activity",
             "Wrong PIN attempts and other alerts recorded locally on this laptop.",
+            glyph="history",
+            accent="success",
         )
         self._security_audit_view = QPlainTextEdit()
         self._security_audit_view.setObjectName("settingsCode")
@@ -1055,6 +1534,8 @@ class SettingsPage(QWidget):
             "Local engine — Lemonade",
             "Runs on this laptop. If it is off or unavailable, Gemini answers "
             "instead whenever cloud is enabled.",
+            glyph="chip",
+            accent="tertiary",
         )
 
         local_header = QWidget()
@@ -1133,6 +1614,8 @@ class SettingsPage(QWidget):
             "Cloud engine — Gemini",
             "Google's cloud model. Your API key is stored locally in .env and "
             "is never shown again.",
+            glyph="cloud",
+            accent="primary",
         )
 
         cloud_header = QWidget()
@@ -1464,6 +1947,8 @@ class SettingsPage(QWidget):
             "Phone server",
             "LAN-only FastAPI server on port 8420 for the Maya phone app. "
             "Start it here or run `maya --headless`.",
+            glyph="server",
+            accent="warning",
         )
 
         self._server = None  # resolved from the app-wide shared instance
@@ -1542,6 +2027,8 @@ class SettingsPage(QWidget):
             "Phone Remote",
             "View and control a paired phone from this laptop over your local "
             "network (screen view, input, files).",
+            glyph="phone",
+            accent="secondary",
         )
 
         row, self._phone_remote_enable = self._toggle_row(
@@ -1585,6 +2072,8 @@ class SettingsPage(QWidget):
             "Bluetooth Remote",
             "Control the phone over Bluetooth when Wi-Fi is not available. "
             "Requires Bluetooth tethering and the PAN profile on the phone.",
+            glyph="bluetooth",
+            accent="secondary",
         )
 
         row, self._bluetooth_remote_enable = self._toggle_row(
@@ -1628,6 +2117,8 @@ class SettingsPage(QWidget):
             "Internet / WAN Remote",
             "Reach the phone through a self-hosted relay server. Requires TLS "
             "certificates and a relay deployment.",
+            glyph="globe",
+            accent="secondary",
         )
 
         row, self._wan_remote_enable = self._toggle_row(
@@ -1723,6 +2214,8 @@ class SettingsPage(QWidget):
             "Direct connection",
             "Create an offer QR on this laptop and scan it with the phone, or "
             "paste the phone's answer. Offers expire after 2 minutes.",
+            glyph="link",
+            accent="tertiary",
         )
 
         row, self._p2p_enable = self._toggle_row(
@@ -1789,6 +2282,8 @@ class SettingsPage(QWidget):
             "Loopback tunnel & helper relay",
             "Open 127.0.0.1:18421 to reach the paired phone's local API, or use a "
             "self-hosted helper when direct WebRTC is blocked.",
+            glyph="tunnel",
+            accent="tertiary",
         )
 
         tunnel_row = QHBoxLayout()
@@ -2279,6 +2774,7 @@ class SettingsPage(QWidget):
             current = str(self._repository.get("ui.theme", "system")).lower()
             index = self._theme_combo.findData(current if current in MODES else "system")
             self._theme_combo.setCurrentIndex(max(0, index))
+            self._sync_theme_choices()
 
             self._close_to_tray.setChecked(
                 bool(self._repository.get("ui.close_to_tray", True))
@@ -2367,6 +2863,7 @@ class SettingsPage(QWidget):
         index = self._theme_combo.findData(mode)
         if index >= 0:
             self._theme_combo.setCurrentIndex(index)
+        self._sync_theme_choices()
 
     def set_startup_choices(
         self,
