@@ -101,6 +101,106 @@ phone server, and delegates the hot/tricky spots to two native modules:
   `WINDOWS APPLICATION\windows\native\README.md` for the protocol, ABI and
   toolchain notes.
 
+## Maya Desktop (Tauri 2 + React) — preview UI
+
+`WINDOWS APPLICATION\maya-desktop\` is the upgraded desktop shell approved
+after the hybrid core work: **Tauri 2** (Rust) + **React 19** + **TypeScript**
++ **Vite** + **Tailwind CSS v4**. The PySide6 app in `windows\` is untouched
+and keeps working in parallel.
+
+### Architecture
+
+```
+maya-desktop (Tauri window, tray, single exe)
+  └─ React/TS/Tailwind webview (7 pages, neon-glass dark/light tokens)
+        │  fetch 127.0.0.1:<random>  (Authorization: Bearer <token>)
+        ▼
+  app.bridge_server (FastAPI sidecar, 127.0.0.1 only)
+        └─ reuses existing windows/app/services/* + JARVIS/custom/tools/*
+              └─ Rust maya_core.exe + C++ maya_native.dll (Python fallback)
+```
+
+- **Shell (`maya-desktop\src-tauri`)** — spawns
+  `<windows>\.venv\Scripts\python.exe -m app.bridge_server --port 0 --parent-pid <pid>`
+  with `CREATE_NO_WINDOW`, reads `MAYA_BRIDGE_READY <port> <token>` from
+  stdout, and returns port + token to the frontend via the `bridge_status`
+  command. Python resolution order: `MAYA_PYTHON` → `<windows>\.venv\Scripts\python.exe`
+  → `python` on `PATH`. Windows folder discovery: `MAYA_WINDOWS_DIR` →
+  `CARGO_MANIFEST_DIR\..\..\windows` (dev) → walking up from the exe
+  (`windows\`, `resources\windows\`). Tray menu: Show Maya, New chat, Quick
+  Ask, Settings, Quit; closing hides to tray unless `ui.close_to_tray` is off.
+  The bridge also watches the shell PID and exits if it disappears.
+- **Bridge (`windows\app\bridge_server.py`)** — FastAPI + uvicorn bound to
+  `127.0.0.1` on a random port (`--port 0`). A random 48-hex-char token is
+  generated unless `--token` is passed and printed in the ready line so it
+  never appears in argv. `/health` is open; every `/api/*` call requires
+  `Authorization: Bearer <token>` or `X-Maya-Token`. CORS is open so the Vite
+  dev server can connect. `--parent-pid` enables the watchdog.
+- **Frontend (`maya-desktop\src`)** — pages: Chat, Voice, Monitoring, Phone
+  Remote, English Teacher, Security, Settings. Extras: command palette
+  (`Ctrl+K`), Quick Ask overlay (`Ctrl+Shift+Space` or tray), slash commands in
+  chat (`/help /clear /new /voice /lock /theme /settings /persona /export`),
+  SSE streaming with stop/retry, live telemetry polling, toast notifications,
+  and theme persistence through `ui.theme`.
+
+### Bridge endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Open liveness probe (`service: maya-bridge`) |
+| GET | `/api/health` | Bridge + app version details |
+| GET/POST | `/api/settings` | Read / update whitelisted keys (validated, backed up) |
+| GET/POST | `/api/chat` | History + persona / streaming chat (SSE `chunk`/`done`/`error`) |
+| POST | `/api/chat/cancel`, `/api/chat/new`, `/api/chat/persona` | Stop stream, reset, switch persona |
+| GET/POST | `/api/native/status`, `/api/native/selftest`, `/api/native/reset` | Hybrid core status / self-test / reload |
+| GET | `/api/monitor` | Live CPU/RAM/GPU/NPU/battery/disk/network + top processes |
+| GET/POST | `/api/voice/status`, `/api/voice/listen`, `/api/voice/speak`, `/api/voice/stop` | Local STT / TTS controls |
+| GET/POST | `/api/phone/status`, `/api/phone/start`, `/api/phone/stop`, `/api/phone/pin`, `/api/phone/qr` | LAN phone pairing server |
+| GET/POST | `/api/security/status`, `/api/security/lock`, `/api/security/unlock`, `/api/security/set-pin` | PIN lock, alerts, biometric availability |
+| GET | `/api/teacher` | Daily word, grammar, pronunciation, idioms, progress |
+| GET | `/api/diagnostics` | Version, platform, paths, native status, log tail |
+
+### Run and test
+
+```powershell
+# 1. Standalone bridge (for browser preview or manual API checks)
+cd "WINDOWS APPLICATION\windows"
+.\.venv\Scripts\python.exe -m app.bridge_server --port 8765 --token dev-token
+.\.venv\Scripts\python.exe -m pytest tests\test_bridge_server.py -q   # 9 tests
+
+# 2. Tauri dev (Rust shell + Vite dev server)
+cd "WINDOWS APPLICATION\maya-desktop"
+npm install
+npm run tauri dev
+
+# 3. Frontend checks / tests / release exe (no installer bundle)
+npm run build           # tsc --noEmit && vite build
+npm test                # Vitest + Testing Library (41 tests)
+$env:PATH = "C:\Users\devar\windres_wrap;C:\Users\devar\w64devkit\w64devkit\bin;$env:USERPROFILE\.cargo\bin;$env:PATH"
+npx tauri build --no-bundle   # -> src-tauri\target\release\maya-desktop.exe
+```
+
+Browser preview against a manually started bridge: run `npm run dev`, open
+`http://127.0.0.1:5173`, then in DevTools set
+`window.__MAYA_BRIDGE__ = { baseUrl: 'http://127.0.0.1:8765', token: 'dev-token' }`
+and reload (or set `VITE_MAYA_BRIDGE_URL` / `VITE_MAYA_BRIDGE_TOKEN` in
+`maya-desktop\.env.local`). Use `MAYA_PYTHON` and `MAYA_WINDOWS_DIR` to point
+the Tauri shell at a different Python or `windows\` folder. The desktop exe is
+unsigned and built with the GNU toolchain (`x86_64-pc-windows-gnu`, w64devkit
+linker); Tauri crate versions are pinned to the cached 2.12.x line
+(`tauri = "=2.12.1"`, `tauri-build = "=2.7.1"`, `@tauri-apps/api` 2.12.0).
+
+### Security boundary
+
+- The bridge binds only `127.0.0.1` and requires the per-launch bearer token
+  printed on stdout; the token is never passed in argv or baked into the
+  frontend bundle.
+- Settings writes stay whitelisted and validated by the existing
+  `SettingsRepository`; API keys and cloud secrets are never returned to the
+  UI.
+- Native core status, self-test, security lock/unlock and phone pairing reuse
+  the existing Python services, so behaviour matches the PySide6 app.
+
 ## Run
 
 ```powershell
