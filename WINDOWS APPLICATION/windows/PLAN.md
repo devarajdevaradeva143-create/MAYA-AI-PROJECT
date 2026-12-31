@@ -4,7 +4,7 @@
 > Vera AI coder ithai paathu phase-by-phase code pannalam.
 > Simple Thanglish-la ezhuthirukken.
 
-**Status:** Build complete — all 13 phases implemented (195 tests green). Monitor, Teacher, Security pages wired; PIN lock, tray settings, phone server UI added.
+**Status:** Build complete — all 13 phases implemented. Monitor, Teacher, Security pages wired; PIN lock, tray settings, phone server UI added. QML (Qt Quick) desktop UI added as the default shell (`--classic-ui` / `MAYA_UI=classic` keeps the widgets UI).
 
 | Phase | Status |
 |---|---|
@@ -20,9 +20,10 @@
 | 9 — Pairing + phone server (real-engine E2E verified) | ✅ |
 | 10 — Tray / autostart | ✅ |
 | 11 — Packaging + docs | ✅ |
-| 12 — Phone Remote (laptop controls phone) | 🔄 Planned |
+| 12 — Phone Remote (laptop controls phone) | 🔄 Planned (QML page wired) |
+| 13 — QML (Qt Quick) desktop UI | ✅ Default shell + classic fallback |
 
-**All 161 tests pass, ruff clean.**
+**All tests pass, ruff clean.**
 
 **OS:** Windows 10 / 11 (tested on Windows 11 build 26300)
 **Project folder:** `C:\Users\devar\Desktop\MAYA AI PROJECT\WINDOWS APPLICATION\windows\`
@@ -45,6 +46,7 @@
 | **9** | Pairing + phone server: real-engine E2E verified (health 200, claim 200, chat 200, revoke 200) | ✅ |
 | **10** | Tray/Autostart: minimize to system tray, tray menu (Open/Quit), autostart registry key | ✅ |
 | **11** | Packaging + docs: PyInstaller build, README/HANDOFF update | ✅ |
-| **12** | Phone Remote: PhoneRemotePage (screen view, input controls, file browser), WebSocket client for screen stream, session start/stop with phone confirm, Settings toggle | 🔄 Planned |
+| **12** | Phone Remote: PhoneRemotePage (screen view, input controls, file browser), WebSocket client for screen stream, session start/stop with phone confirm, Settings toggle | 🔄 Planned (QML page wired) |
+| **13** | QML (Qt Quick) desktop shell: `app/qml/main.qml` + components + 7 pages, `QmlBridge` exposing Python services (signals/slots, worker threads), glyph/image providers, glass styling from `palette_for(mode)`, close/minimize-to-tray via QML window events, classic widgets fallback (`--classic-ui` / `MAYA_UI=classic` / QML load failure), spec bundles QML + QtQuick modules | ✅ |
 
 **Author:** Vera AI (Nemotron 3.5 Lightning Free) — local-first personal AI assistant for Windows.

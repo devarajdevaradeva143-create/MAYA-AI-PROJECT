@@ -9,6 +9,11 @@ from __future__ import annotations
 
 import re
 
+try:  # Optional offline classifier (lipi-lid); heuristic still works without it.
+    from custom.tools import lipi_detect as _lipi_detect
+except Exception:  # pragma: no cover - path/import edge cases
+    _lipi_detect = None
+
 TAMIL_RANGE = ("\u0B80", "\u0BFF")
 
 #: Distinctive Romanised-Tamil words. Deliberately excludes ambiguous English
@@ -23,13 +28,15 @@ TANGLISH_HINTS = frozenset(
         "iruka", "irukka", "irukkiya", "irukku", "irukken", "irukkanga",
         "kelu", "kelunga", "kelvi", "konjam",
         "kaalai", "kaalaila", "kaduppu", "kashtam", "kathukiren",
-        "kathukkanum", "kobam", "kopam", "mattum", "mudinja", "mudiyala",
+        "kathukkanum", "kobam", "kopam", "machan", "machi", "mattum",
+        "mudinja", "mudiyala",
         "naalai", "naalaikku", "naaliku", "naama", "naan", "nalla", "nee",
         "neenga", "ninaivu", "nyabagam", "padika", "padikka", "padichiya",
         "pannalaam", "panalaam", "pannu", "pannuda", "pannunga", "pannuren",
         "pannuveya", "panren", "panra", "panna", "pannitten", "padikkiren",
         "pesalam", "pesu", "pidikkum", "puriyala", "puriyudhu", "podhu",
-        "romba", "saapten", "saaptiya", "saayangaalam", "santhosham", "sari",
+        "romba", "saapten", "saaptiya", "saptiya", "saayangaalam",
+        "santhosham", "sari", "semma",
         "seri", "sollu", "solluda", "sollunga", "summa",
         "sorvu", "soukiyam", "tha", "thambi", "thangachi", "theriyala",
         "theriyum", "thookam", "thungu", "un", "unaku", "unga", "ungaloda",
@@ -41,6 +48,28 @@ TANGLISH_HINTS = frozenset(
 
 _TAMIL_SCRIPT_RE = re.compile(r"[\u0B80-\u0BFF]")
 _WORD_RE = re.compile(r"[A-Za-z]+")
+
+#: Minimum confidence before the optional lipi-lid classifier may override
+#: the heuristic. Short noisy phrases stay on the curated word-list path.
+LIPI_MIN_CONFIDENCE = 0.65
+
+
+def _lipi_says_tanglish(text: str) -> bool:
+    """True when the optional offline classifier (lipi-lid) says Tanglish."""
+    if _lipi_detect is None:
+        return False
+    try:
+        result = _lipi_detect.classify(text)
+    except Exception:
+        return False
+    if not result:
+        return False
+    if result.get("is_uncertain") or result.get("confidence", 0.0) < LIPI_MIN_CONFIDENCE:
+        return False
+    if result.get("writing_style") == "romanized" and result.get("language") == "ta":
+        return True
+    detected = result.get("languages_detected") or []
+    return bool(result.get("code_mixed")) and "ta" in detected
 
 
 def tamil_char_ratio(text: str) -> float:
@@ -76,6 +105,11 @@ def detect_language(text: str) -> str:
         if hits >= 1 and (len(words) <= 12 or hits / len(words) >= 0.15):
             return "tanglish"
 
+    # Optional offline classifier (lipi-lid) for romanised Tanglish that the
+    # word list misses (e.g. long English-heavy Tanglish messages).
+    if _lipi_says_tanglish(text):
+        return "tanglish"
+
     return "english"
 
 
@@ -98,6 +132,18 @@ def language_directive(language: str) -> str:
         "The user wrote in English. Reply ONLY in English. "
         "Do not use Tamil script or Tanglish words."
     )
+
+
+def infer_reply_language(persona_prompt: str | None) -> str | None:
+    """Pin the reply language when a persona declares Roman-script Tanglish."""
+    lowered = (persona_prompt or "").lower()
+    if (
+        "roman-script tanglish" in lowered
+        or "tanglish-la mattum" in lowered
+        or "default reply language:** tanglish" in lowered
+    ):
+        return "tanglish"
+    return None
 
 
 def has_tamil_script(text: str) -> bool:

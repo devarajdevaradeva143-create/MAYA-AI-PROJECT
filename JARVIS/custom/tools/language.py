@@ -15,6 +15,8 @@ from typing import Any, Dict, Protocol
 
 from custom.config import load_settings
 
+from . import lipi_detect
+
 
 # ── Language normalization ───────────────────────────────────────────────
 
@@ -193,6 +195,29 @@ def detect_language(text: str) -> Dict[str, Any]:
                 "confidence": "mix of Hindi + English",
             }
         )
+
+    # Optional offline classifier (lipi-lid): catches romanised Tanglish /
+    # Hinglish / English that the short keyword lists above miss.
+    try:
+        lipi = lipi_detect.classify(text)
+    except Exception:
+        lipi = None
+    if lipi is not None and not lipi["is_uncertain"]:
+        style = lipi["writing_style"]
+        language = lipi["language"]
+        confidence = lipi["confidence"]
+        pct = f"{round(confidence * 100)}%"
+        if style == "romanized" and language == "ta" and confidence >= 0.6:
+            return _detected_result(
+                "ta-Latn", {"ta-Latn", "tanglish", "romanized"}, TANGLISH, pct
+            )
+        # Higher bar for romanised Hindi: short Tamil words can be confused
+        # with Hindi by the small model (e.g. "Saptiya?").
+        if style == "romanized" and language == "hi" and confidence >= 0.8:
+            return _detected_result("hi-Latn", {"hi-Latn", "hinglish"}, HINDI, pct)
+        if style == "english" and language == "en" and confidence >= 0.6:
+            return _detected_result("en", {"en", "english"}, ENGLISH, pct)
+
     if english_ratio > 0.5:
         code = _LangCode("en", {"en", "english"})
         return _Detected(
@@ -496,6 +521,24 @@ class _Detected(dict):
         return super().__eq__(other)
 
 
+def _detected_result(iso: str, variants: set[str], name: str, confidence: str) -> _Detected:
+    """Build a detection result dict for a language code."""
+    code = _LangCode(iso, variants)
+    return _Detected(
+        {
+            "primary": code,
+            "code": code,
+            "language": code,
+            "iso": code,
+            "iso_code": code,
+            "lang": code,
+            "name": name,
+            "language_name": name,
+            "confidence": confidence,
+        }
+    )
+
+
 # ── Engine protocol ──────────────────────────────────────────────────────
 
 class ChatEngine(Protocol):
@@ -516,6 +559,12 @@ _TANGLISH_HINTS = frozenset(
         "sollunga", "sonna", "vandhu", "poitu", "poga", "inge", "ange", "yaaru",
         "yaar", "enge", "enga", "aama", "aamaa", "appo", "ippo", "ipdi", "adhu",
         "idhu", "avaru", "ivaru", "avan", "ival", "enakku", "unakku", "unga",
+        "da", "di", "pannu", "panna", "panren", "panra", "mudiyala", "mudiyum",
+        "theriyala", "theriyum", "puriyala", "puriyudhu", "venum", "vendum",
+        "vendam", "epo", "eppo", "evlo", "konjam", "innikku", "innaiku",
+        "naalai", "naan", "nee", "neenga", "avanga", "iruka", "irukka",
+        "irukken", "mattum", "summa", "semma", "aachu", "saptiya",
+        "saaptiya", "saapten", "saapadu",
     }
 )
 

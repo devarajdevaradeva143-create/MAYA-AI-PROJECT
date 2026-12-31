@@ -7,6 +7,7 @@ run on a machine without Qt (and `custom.server` never sees a Qt import).
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 from collections.abc import Sequence
@@ -53,6 +54,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--native-status",
         action="store_true",
         help="print the hybrid native core status (Rust/C++) and exit",
+    )
+    parser.add_argument(
+        "--classic-ui",
+        action="store_true",
+        help="use the classic Qt Widgets interface instead of the QML interface",
     )
     parser.add_argument("--version", action="version", version=f"Maya AI {__version__}")
     return parser.parse_args(argv)
@@ -156,19 +162,26 @@ def _make_tray_icon(icon_name: str = "Maya") -> pystray.Icon:
     return pystray.Icon(icon_name, img, title="Maya AI")
 
 
-def run_gui(argv: Sequence[str] | None = None, start_hidden: bool = False, tray_only: bool = False) -> int:
+def run_gui(
+    argv: Sequence[str] | None = None,
+    start_hidden: bool = False,
+    tray_only: bool = False,
+    classic_ui: bool = False,
+) -> int:
     """Start the Qt app. Returns the process exit code.
 
     Args:
         argv: Command-line arguments.
         start_hidden: Start with main window hidden (minimized to tray).
         tray_only: Start only the system tray icon, no main window at all (for autostart).
+        classic_ui: Use the classic Qt Widgets shell instead of the QML shell.
     """
     logger = setup_logging()
     install_excepthook(logger)
     logger.info("Starting Maya AI desktop %s", __version__)
     _log_native_status(logger)
 
+    from PySide6.QtCore import QObject, Qt, Signal
     from PySide6.QtWidgets import QApplication
 
     from app.settings_repository import SettingsRepository
@@ -225,17 +238,42 @@ def run_gui(argv: Sequence[str] | None = None, start_hidden: bool = False, tray_
 
     threading.Thread(target=_ensure_local_engine, name="maya-engine-bootstrap", daemon=True).start()
 
-    # In tray-only mode, don't create the main window at all
+    # In tray-only mode, don't create the main window at all. QML is the
+    # default shell; `--classic-ui` / `MAYA_UI=classic` or a QML load failure
+    # falls back to the classic Qt Widgets window.
+    qml_controller = None
+    _main_window = None
+    use_classic = classic_ui or os.environ.get("MAYA_UI", "").strip().lower() == "classic"
     if not tray_only:
-        _main_window = MayaMainWindow(
-            repository=repository, theme=theme, security=security,
-            tray_available=HAS_PYSTRAY,
-        )
+        if not use_classic:
+            try:
+                from app.ui.qml_app import create_qml_app
+
+                qml_controller = create_qml_app(
+                    repository=repository,
+                    theme=theme,
+                    tray_available=HAS_PYSTRAY,
+                    start_hidden=start_hidden,
+                )
+                _main_window = qml_controller.window()
+                logger.info("QML desktop shell loaded")
+            except Exception as exc:  # noqa: BLE001 - always keep a working UI
+                logger.warning("QML UI unavailable (%s); using classic UI", exc)
+                qml_controller = None
+                _main_window = None
+        if _main_window is None:
+            _main_window = MayaMainWindow(
+                repository=repository, theme=theme, security=security,
+                tray_available=HAS_PYSTRAY,
+            )
 
     # --- Tray setup ---
     tray_icon = _make_tray_icon("Maya AI")
 
     def _show_window() -> None:
+        if qml_controller is not None:
+            qml_controller.show()
+            return
         window = _main_window
         if window is None:
             return
@@ -243,25 +281,45 @@ def run_gui(argv: Sequence[str] | None = None, start_hidden: bool = False, tray_
         window.raise_()
         window.activateWindow()
 
-    def _on_tray_double_click(icon: pystray.Icon, item: pystray.MenuItem) -> None:
-        _show_window()
+    # pystray runs its callbacks on a worker thread. Route the window/quit
+    # requests onto the GUI thread (a queued Qt signal) before touching Qt
+    # windows or the event loop.
+    class _TrayRequests(QObject):
+        showWindow = Signal()
+        quitApp = Signal()
 
-    def _on_tray_quit(icon: pystray.Icon, item: pystray.MenuItem) -> None:
-        icon.stop()
+    tray_requests = _TrayRequests()
+
+    def _quit_from_tray() -> None:
         instance.close()
         app.quit()
 
+    tray_requests.showWindow.connect(_show_window, Qt.ConnectionType.QueuedConnection)
+    tray_requests.quitApp.connect(_quit_from_tray, Qt.ConnectionType.QueuedConnection)
+
+    def _on_tray_double_click(icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        tray_requests.showWindow.emit()
+
+    def _on_tray_quit(icon: pystray.Icon, item: pystray.MenuItem) -> None:
+        try:
+            icon.stop()
+        finally:
+            tray_requests.quitApp.emit()
+
     tray_icon.menu = pystray.Menu(
-        pystray.MenuItem("Open", _show_window),
+        pystray.MenuItem("Open", _on_tray_double_click),
         pystray.MenuItem("Quit", _on_tray_quit),
     )
     tray_icon.double_click_callback = _on_tray_double_click
     tray_icon.run_detached()  # run in background; does not block
 
-    instance.activated.connect(_show_window)
+    instance.activated.connect(tray_requests.showWindow.emit)
 
     if not start_hidden and not tray_only:
-        _main_window.show()
+        if qml_controller is not None:
+            qml_controller.show()
+        elif _main_window is not None:
+            _main_window.show()
 
     # Optional phone-server auto-start (Settings -> "Start phone server with Maya").
     # Runs in a worker so uvicorn boot never freezes the window.
@@ -296,6 +354,11 @@ def run_gui(argv: Sequence[str] | None = None, start_hidden: bool = False, tray_
         return app.exec()
     finally:
         instance.close()
+        if qml_controller is not None:
+            try:
+                qml_controller.shutdown()
+            except Exception:  # noqa: BLE001 - never block shutdown
+                pass
         from app.services.server_service import stop_shared_server
 
         stop_shared_server()
@@ -326,7 +389,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.tray_only:
         return run_gui(start_hidden=True, tray_only=True)
     if args.tray:
-        return run_gui(start_hidden=True)
+        return run_gui(start_hidden=True, classic_ui=args.classic_ui)
 
     # Honor the "start minimized" setting when the tray is available.
     try:
@@ -335,7 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         start_minimized = bool(_repo.get("ui.start_minimized", False)) and HAS_PYSTRAY
     except Exception:  # noqa: BLE001 - never block startup
         start_minimized = False
-    return run_gui(start_hidden=start_minimized)
+    return run_gui(start_hidden=start_minimized, classic_ui=args.classic_ui)
 
 
 _main_window = None

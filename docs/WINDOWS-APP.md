@@ -2,7 +2,31 @@
 
 Local-first PySide6 desktop app in `WINDOWS APPLICATION\windows\`.
 
-## UI — neon glass (Voice + Chat + Monitoring)
+## UI — QML (Qt Quick) shell
+
+The default desktop shell is **QML (Qt Quick)** while the Python backend stays
+unchanged:
+
+- `app/qml/main.qml` — application window, glass backdrop, sidebar navigation
+  (`bridge.navItems`), header clock/status/theme button, page `Loader`
+  (only the active page is instantiated), toast host and `LockOverlay`.
+- `app/qml/components/` — `GlassCard`, `Icon` (glyph provider), `MButton`,
+  `MTextField`, `MToggle`, `Pill`, `SectionTitle`, `ToggleRow`, `SettingField`,
+  `SettingToggle`, `SettingChoice`, `LockOverlay`.
+- `app/qml/pages/` — Chat, Voice, Monitor, Phone Remote, Teacher, Security,
+  Settings — all wired to the same services as the widgets pages.
+- `app/ui/qml_bridge.py` — `QmlBridge` exposes services as Qt properties/slots;
+  blocking calls run on daemon threads and report through Qt signals. Theme
+  colors come from `palette_for(mode)` (`app/ui/theme.py`), glyphs render via
+  `MayaGlyphProvider` (`paint_glyph`), QR/screen frames via image providers.
+- `app/ui/qml_app.py` — `create_qml_app()` sets up `QQuickStyle("Basic")`,
+  registers providers/context properties and loads `main.qml`.
+- `app/main.py` uses QML by default; `--classic-ui` or `MAYA_UI=classic`
+  selects the classic widgets shell, and a QML load failure falls back to
+  widgets automatically. `mayaai.spec` bundles `app/qml` plus the PySide6
+  QtQuick/QtQuickControls2 modules.
+
+## UI — neon glass (classic widgets: Voice + Chat + Monitoring)
 
 The Voice and Chat screens and the shell follow the blue-neon glass mockups
 (`58075.png`, `58031.png` at the repo root); the Monitoring page follows the

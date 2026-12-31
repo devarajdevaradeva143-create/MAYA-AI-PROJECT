@@ -16,6 +16,8 @@ custom/
 │  ├─ assistant.py    ← reminders + to-dos (local JSON persistence)
 │  ├─ chat_history.py ← chat history → memory/offline only
 │  ├─ knowledge.py    ← PDF / text search + persisted index
+│  ├─ language.py     ← Tanglish/Tamil/English detection, translation, transliteration
+│  ├─ lipi_detect.py  ← optional offline Tanglish classifier (lipi-lid, 9.5 MB)
 │  ├─ rag.py          ← chunking + BM25/semantic hybrid retrieval + grounded answers
 │  ├─ embeddings.py   ← model2vec local embeddings (optional, BM25 fallback)
 │  ├─ biometrics.py   ← Windows Hello face + Vosk phrase/voiceprint (local only)

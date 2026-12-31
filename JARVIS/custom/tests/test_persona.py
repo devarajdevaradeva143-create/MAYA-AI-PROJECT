@@ -59,6 +59,15 @@ def test_girlfriend_persona_defines_roles_and_roman_tanglish():
     assert "emoji" in content
 
 
+def test_girlfriend_persona_stays_compact_and_handles_teasing():
+    """A compact prompt stops the small local model parroting example lines."""
+    content = load_persona("girlfriend")
+    lowered = content.lower()
+    assert len(content) < 4000
+    assert "paitheyakari" in lowered
+    assert "copy pannaadha" in lowered
+
+
 if __name__ == "__main__":
     test_list_personas()
     print("✓ test_list_personas passed")

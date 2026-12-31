@@ -552,6 +552,19 @@ wheels = [
 ]
 
 [[package]]
+name = "lipi-lid"
+version = "2.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bb/36/bad37496a679bcb8677fdea716e8ba1f80362917cf213e6f9306defbda0c/lipi_lid-2.0.2.tar.gz", hash = "sha256:b3913aae920b1dfd35572ce676b550b2bb1499cb4680f3b8d68eff30c763baf1", size = 10033161, upload-time = "2026-12-15T12:59:11.27Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e8/a6/ceb3edd51a1b03669bbf67458ace7cbd29e77b1c9dc3222d6f70dbec0ec0/lipi_lid-2.0.2-py3-none-any.whl", hash = "sha256:50fd85e3e33706dcbb050939ecb7fd9b50959798518d34f23e2f87db90c37f31", size = 10030350, upload-time = "2026-12-15T12:58:36.118Z" },
+]
+
+[[package]]
 name = "markupsafe"
 version = "3.0.4"
 source = { registry = "https://pypi.org/simple" }
@@ -618,6 +631,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "lipi-lid" },
     { name = "psutil" },
     { name = "pydantic" },
     { name = "pypdf" },
@@ -658,6 +672,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.110" },
     { name = "faster-whisper", marker = "extra == 'voice'", specifier = ">=1.2.1" },
     { name = "httpx" },
+    { name = "lipi-lid", specifier = ">=2.0.2" },
     { name = "model2vec", marker = "extra == 'semantic'", specifier = ">=0.10" },
     { name = "onnxruntime", marker = "extra == 'kuyil'", specifier = ">=1.17" },
     { name = "piper-tts", marker = "extra == 'voice'", specifier = ">=1.8.0" },

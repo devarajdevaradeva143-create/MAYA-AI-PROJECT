@@ -4,11 +4,13 @@ from maya_intelligence.adapters.engine import EngineResult
 from maya_intelligence.orchestrator import Orchestrator
 
 
-def _build(temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge, confirm=None):
+def _build(
+    temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge, confirm=None, persona="Test persona"
+):
     orchestrator = Orchestrator(
         confirm_fn=confirm or (lambda message: True),
         db_path=str(temp_db),
-        persona="Test persona",
+        persona=persona,
     )
     orchestrator._engine = mock_engine
     orchestrator._pc = mock_pc
@@ -189,6 +191,21 @@ def test_tanglish_persona_greets_in_roman_tanglish_without_emoji(
     assert result.intent == "greeting"
     assert result.response == "Vanakkam da! Epdi irukka? Enna panra?"
     assert not any(ord(ch) > 0x2600 for ch in result.response)
+    mock_engine.chat.assert_not_called()
+
+
+def test_default_persona_greets_in_tanglish_without_explicit_language(
+    temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge
+):
+    """The shipped maya.md persona pins Tanglish by itself."""
+    orchestrator = _build(
+        temp_db, mock_engine, mock_pc, mock_assistant, mock_knowledge, persona=None
+    )
+
+    result = orchestrator.process("hii")
+
+    assert result.intent == "greeting"
+    assert result.response == "Vanakkam da! Epdi irukka? Enna panra?"
     mock_engine.chat.assert_not_called()
 
 

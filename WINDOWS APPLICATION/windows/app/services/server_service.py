@@ -532,6 +532,12 @@ _SHARED_SERVICE: ServerService | None = None
 _SHARED_LOCK = threading.Lock()
 
 
+def peek_shared_server() -> ServerService | None:
+    """Return the shared service if it was created, without constructing one."""
+    with _SHARED_LOCK:
+        return _SHARED_SERVICE
+
+
 def shared_server_service() -> ServerService:
     """One ServerService for the whole app (Settings page + auto-start)."""
     global _SHARED_SERVICE

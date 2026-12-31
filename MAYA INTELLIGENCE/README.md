@@ -84,7 +84,7 @@ This package **intentionally** lives outside `JARVIS/custom/` as a new top-level
 | **EQ** (§2) | `engines/eq.py` — prompt-level styling via tone heuristic + directive (no separate model) |
 | **AQ** (§2) | `engines/aq.py` over `adapters/pc.py`, `assistant.py` (+ permission gate) |
 | **Personality** (§3) | `persona/maya.md` as system prompt (college-age female: soft, sweet, kind, warm, caring, respectful — **not** romantic) |
-| **Language** (§4) | `adapters/language.py` — detect → reply in same language (Tamil/English/Tanglish) |
+| **Language** (§4) | `adapters/language.py` — Maya replies in Roman-script Tanglish by default (English/Tamil on request); persona pins the language |
 | **Memory** (§5) | `memory/store.py` — SQLite, 4 categories, FTS5, secret-guard, `MAYA_INTEL_DB` override |
 | **Windows Control** (§6) | `adapters/pc.py` + `path_guard`/`control_guard` — confirm destructive ops |
 | **Orchestration** (§7) | `orchestrator.py` — 10 steps with fast-path heuristics |
@@ -103,6 +103,7 @@ This package **intentionally** lives outside `JARVIS/custom/` as a new top-level
 ## Tamil / Tanglish Support
 
 - **Detection & translation:** via `custom.tools.language` (English-first, Tamil best-effort)
+- **Offline Tanglish classifier:** `custom.tools.lipi_detect` wraps [`lipi-lid`](https://github.com/A35-777/lipi) (9.5 MB, NumPy-only, offline) — catches romanised Tanglish that the keyword list misses. Missing package → automatic fallback to the built-in word list.
 - **Local FLM/Qwen weakness:** Known limitation (see `JARVIS/docs/HANDOFF.md`) — never fake fluency
 - **Tamil TTS/STT:** Pending (needs Whisper + Tamil `.onnx`) — voice replies English-only for now
 
@@ -130,7 +131,7 @@ git -C JARVIS/OpenJarvis status --porcelain           # empty
 - `maya-intel memory add/list/search/delete` → persists in SQLite
 - "open notepad" → confirm prompt → verified via `is_app_running`
 - EQ: sad/tired input → supportive style; no fake emotion
-- Tamil/Tanglish input → best-effort same-language reply; honest if weak
+- Maya persona → Roman-script Tanglish reply by default (even for English input); honest if weak
 
 ## Out of Scope
 

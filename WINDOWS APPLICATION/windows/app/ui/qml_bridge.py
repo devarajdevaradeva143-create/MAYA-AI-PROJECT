@@ -1,0 +1,2315 @@
+"""Python bridge for the Qt Quick (QML) desktop shell.
+
+The QML layer is deliberately thin: every action goes through :class:`QmlBridge`
+which reuses the existing services (`ChatService`, `VoiceAdapter`,
+`MonitorAdapter`, `TeacherService`, `SecurityService`, phone server) so both the
+classic Qt Widgets UI and the QML UI share the same local-first behaviour.
+
+Threading rule: work that can block runs on daemon threads. Workers never touch
+QML state directly; they emit private Qt signals that are handled on the GUI
+thread before public properties / signals change.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import socket
+import threading
+import time
+from collections.abc import Mapping
+from math import ceil
+from typing import Any
+
+from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QColor, QGuiApplication, QImage
+from PySide6.QtQuick import QQuickImageProvider
+
+from app import __version__
+from app.services.chat_service import PERSONA_LABELS, PERSONAS, ChatService
+from app.services.cloud_service import CloudAdapter
+from app.services.engine_service import EngineAdapter
+from app.services.monitor_service import MonitorAdapter
+from app.services.security_service import SecurityService
+from app.services.teacher_service import LEVELS as TEACHER_LEVELS
+from app.services.teacher_service import TOPICS as TEACHER_TOPICS
+from app.services.teacher_service import TeacherService
+from app.services.voice_service import VoiceAdapter
+from app.services.wake_service import WakeAdapter
+from app.settings_repository import SettingsRepository, writable_keys
+from app.ui.theme import DEFAULT_MODE, MODES, palette_for
+
+PAGE_META: tuple[tuple[str, str, str, str], ...] = (
+    ("chat", "Chat", "chat", "Talk with Maya — local AI assistant"),
+    ("voice", "Voice", "waveform", "Speech recognition and natural text-to-speech"),
+    ("monitor", "Monitoring", "chip", "Live CPU, memory, GPU, disk and network telemetry"),
+    ("phone_remote", "Phone Remote", "phone", "Pair your phone and control it locally"),
+    ("teacher", "English Teacher", "book", "Daily word, grammar, pronunciation and idioms"),
+    ("security", "Security", "shield", "PIN lock, session state and unauthorized alerts"),
+    ("settings", "Settings", "sliders", "Preferences and app controls"),
+)
+_PAGE_LABELS = {key: (label, subtitle) for key, label, _icon, subtitle in PAGE_META}
+PAGE_KEYS = tuple(key for key, _label, _icon, _subtitle in PAGE_META)
+
+VOICE_LANGUAGES = ("en", "ta")
+TTS_ENGINES = ("auto", "kuyil", "piper", "sapi")
+
+
+class QmlTheme(QObject):
+    """Palette tokens exposed to QML (follows `ui.theme`: dark/light/system)."""
+
+    changed = Signal()
+
+    def __init__(self, mode: str = DEFAULT_MODE, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        normalized = (mode or DEFAULT_MODE).strip().lower()
+        self._mode = normalized if normalized in MODES else DEFAULT_MODE
+        self._palette = palette_for(self._mode)
+        self._font = "Segoe UI" if __import__("sys").platform == "win32" else "Noto Sans"
+
+    def _get_color(self, token: str) -> QColor:
+        return QColor(getattr(self._palette, token))
+
+    def _get_mode(self) -> str:
+        return self._mode
+
+    def _get_dark(self) -> bool:
+        return bool(self._palette.dark)
+
+    def _get_resolved(self) -> str:
+        return "dark" if self._palette.dark else "light"
+
+    def _get_font(self) -> str:
+        return self._font
+
+    def refresh(self) -> None:
+        """Re-resolve the palette (used when the OS colour scheme changes)."""
+        self._palette = palette_for(self._mode)
+        self.changed.emit()
+
+    def set_mode(self, mode: str) -> None:
+        normalized = (mode or DEFAULT_MODE).strip().lower()
+        if normalized not in MODES:
+            normalized = DEFAULT_MODE
+        self._mode = normalized
+        self._palette = palette_for(normalized)
+        self.changed.emit()
+
+    mode = Property(str, _get_mode, notify=changed)
+    dark = Property(bool, _get_dark, notify=changed)
+    resolved = Property(str, _get_resolved, notify=changed)
+    fontFamily = Property(str, _get_font, constant=True)
+
+    background = Property(QColor, lambda self: self._get_color("background"), notify=changed)
+    surface = Property(QColor, lambda self: self._get_color("surface"), notify=changed)
+    surfaceHigh = Property(QColor, lambda self: self._get_color("surface_high"), notify=changed)
+    primary = Property(QColor, lambda self: self._get_color("primary"), notify=changed)
+    secondary = Property(QColor, lambda self: self._get_color("secondary"), notify=changed)
+    accent = Property(QColor, lambda self: self._get_color("accent"), notify=changed)
+    text = Property(QColor, lambda self: self._get_color("text"), notify=changed)
+    textMuted = Property(QColor, lambda self: self._get_color("text_muted"), notify=changed)
+    success = Property(QColor, lambda self: self._get_color("success"), notify=changed)
+    warning = Property(QColor, lambda self: self._get_color("warning"), notify=changed)
+    error = Property(QColor, lambda self: self._get_color("error"), notify=changed)
+    border = Property(QColor, lambda self: self._get_color("border"), notify=changed)
+
+
+class MayaImageProvider(QQuickImageProvider):
+    """Single-slot image provider (QR code / phone screen frames)."""
+
+    def __init__(self) -> None:
+        super().__init__(QQuickImageProvider.Image)
+        self._image = QImage()
+        self._lock = threading.Lock()
+
+    def set_image(self, image: QImage) -> None:
+        with self._lock:
+            self._image = image.copy() if not image.isNull() else QImage()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._image = QImage()
+
+    def requestImage(self, image_id: str, size: Any, requested_size: Any) -> QImage:  # noqa: N802
+        with self._lock:
+            if self._image.isNull():
+                return QImage()
+            return self._image.copy()
+
+
+class MayaGlyphProvider(QQuickImageProvider):
+    """Painted line icons from `app.ui.widgets.glyphs` for QML Image elements."""
+
+    def __init__(self, color_getter: Any) -> None:
+        super().__init__(QQuickImageProvider.Image)
+        self._color_getter = color_getter
+
+    def requestImage(self, image_id: str, size: Any, requested_size: Any) -> QImage:  # noqa: N802
+        raw = image_id.split("?")[0].strip() or "info"
+        parts = raw.split("__")
+        name = parts[0] or "info"
+        token = parts[1] if len(parts) > 1 and parts[1] else "text"
+        try:
+            from PySide6.QtCore import QRectF
+            from PySide6.QtGui import QPainter
+
+            from app.ui.widgets.glyphs import GLYPH_NAMES, paint_glyph
+
+            if name not in GLYPH_NAMES:
+                name = "info"
+            target = 48
+            image = QImage(target, target, QImage.Format.Format_ARGB32_Premultiplied)
+            image.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            paint_glyph(
+                painter,
+                name,
+                QRectF(4.0, 4.0, float(target - 8), float(target - 8)),
+                QColor(self._color_getter(token)),
+            )
+            painter.end()
+            return image
+        except Exception:  # noqa: BLE001 - a missing icon must never break the UI
+            return QImage()
+
+
+class QmlBridge(QObject):
+    """State + actions for every QML page (all services injectable for tests)."""
+
+    # -- public notifications -----------------------------------------
+    pageChanged = Signal()
+    statusChanged = Signal()
+    themeChanged = Signal()
+    chatChanged = Signal()
+    chatStreamChanged = Signal()
+    voiceChanged = Signal()
+    monitorChanged = Signal()
+    serverChanged = Signal()
+    pairingChanged = Signal()
+    devicesChanged = Signal()
+    remoteChanged = Signal()
+    teacherChanged = Signal()
+    securityChanged = Signal()
+    settingsChanged = Signal()
+    toast = Signal(str, str)  # message, kind: info | ok | warn | error
+
+    # -- private worker -> GUI signals --------------------------------
+    _engineHealthDone = Signal(object)
+    _chatChunk = Signal(str)
+    _chatDone = Signal()
+    _chatCancelled = Signal()
+    _chatFailed = Signal(str)
+    _voiceStatusDone = Signal(object)
+    _voiceHeard = Signal(str)
+    _voiceReply = Signal(str)
+    _voiceSystem = Signal(str)
+    _voiceListenDone = Signal()
+    _voiceSpeakState = Signal(bool)
+    _monitorDone = Signal(object)
+    _monitorFailed = Signal(str)
+    _serverStarted = Signal(bool, str)
+    _serverStopped = Signal()
+    _devicesDone = Signal(object)
+    _deviceRevoked = Signal(bool, str)
+    _remoteStart = Signal(object)
+    _remoteError = Signal(str)
+    _remotePoll = Signal(object)
+    _remoteStopped = Signal()
+    _remoteSessionEnded = Signal(str)
+    _remoteFrameArrived = Signal()
+    _teacherLessonDone = Signal(object)
+    _teacherLessonFailed = Signal(str)
+    _voiceSampleDone = Signal(object)
+    _voiceEnrolled = Signal(object)
+
+    def __init__(
+        self,
+        *,
+        repository: SettingsRepository | None = None,
+        theme: Any | None = None,
+        chat: ChatService | None = None,
+        engine: Any | None = None,
+        cloud: Any | None = None,
+        voice: Any | None = None,
+        wake: Any | None = None,
+        monitor: MonitorAdapter | None = None,
+        teacher: TeacherService | None = None,
+        security: SecurityService | None = None,
+        token_store: Any | None = None,
+        tray_available: bool = False,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._repository = repository or SettingsRepository()
+        self._tray_available = bool(tray_available)
+
+        mode = str(self._repository.get("ui.theme", DEFAULT_MODE) or DEFAULT_MODE)
+        if isinstance(theme, QmlTheme):
+            self._theme = theme
+        else:
+            # `app.main` owns a widgets `ThemeManager`; QML keeps its own
+            # palette object (same `ui.theme` mode) and ignores the rest.
+            external_mode = getattr(theme, "mode", None) if theme is not None else None
+            if isinstance(external_mode, str) and external_mode:
+                mode = external_mode
+            self._theme = QmlTheme(mode, self)
+        self._theme.changed.connect(self.themeChanged.emit)
+
+        # -- chat ------------------------------------------------------
+        if chat is None:
+            chat = self._build_chat()
+        self._chat = chat
+        self._engine = engine if engine is not None else getattr(chat, "engine", None)
+        self._cloud = cloud if cloud is not None else getattr(chat, "_cloud", None)
+        self._chat_messages: list[dict[str, Any]] = self._history_messages()
+        self._chat_busy = False
+        self._chat_streaming = ""
+        self._chat_cloud = False
+        self._chat_banner = ""
+        self._chat_banner_kind = ""
+        self._last_user_text = ""
+        self._pending_cloud = False
+        self._health_busy = False
+        self._engine_online = False
+        self._engine_checked = False
+        self._engine_detail = ""
+        self._engine_status_text = "Connecting…"
+        self._engine_status_state = "neutral"
+
+        # -- voice / wake ---------------------------------------------
+        self._voice = voice or VoiceAdapter()
+        self._wake = wake or WakeAdapter()
+        self._voice_enabled = True
+        self._voice_lang = "en"
+        self._voice_listening = False
+        self._voice_speaking = False
+        self._voice_log: list[dict[str, str]] = []
+        self._voice_stt_available = False
+        self._voice_tts_available = False
+        self._voice_stt_engine = ""
+        self._voice_tts_engine = ""
+        self._wake_enabled = bool(self._repository.get("wake.enabled", False))
+        self._wake_text = ""
+        self._voice_volume = self._read_int("voice.tts.volume", 100, 0, 100)
+        self._voice_cancel = threading.Event()
+        self._voice_chat_active = False
+
+        # -- monitor ---------------------------------------------------
+        self._monitor = monitor or MonitorAdapter()
+        self._monitor_snapshot: dict[str, Any] = {}
+        self._monitor_updated_at = 0
+        self._monitor_busy = False
+        self._monitor_error = ""
+
+        # -- phone server / pairing / devices -------------------------
+        self._token_store_override = token_store
+        self._server_running = False
+        self._server_busy = False
+        self._server_status_text = "Stopped"
+        self._server_address = ""
+        self._server_port = self._read_int("server.port", 8420, 1, 65535)
+        self._pairing_pin = ""
+        self._pairing_pin_expiry = 0.0
+        self._pairing_pin_seconds = 0
+        self._pairing_qr_active = False
+        self._pairing_qr_expiry = 0.0
+        self._pairing_qr_seconds = 0
+        self._pairing_qr_source = ""
+        self._qr_serial = 0
+        self._devices: list[dict[str, Any]] = []
+        self._devices_busy = False
+        self._phone_host = str(self._repository.get("phone_remote.host", "") or "")
+        self._remote_status_text = "No active session"
+        self._remote_session_active = False
+        self._remote_approval_pending = False
+        self._remote_approval_seconds = 0
+        self._remote_confirm_token = ""
+        self._remote_host = ""
+        self._remote_frame_source = ""
+        self._remote_has_frame = False
+        self._remote_poll_busy = False
+        self._remote_start_busy = False
+        self._remote_client: Any = None
+        self._remote_frame_serial = 0
+        self._qr_provider = MayaImageProvider()
+        self._remote_provider = MayaImageProvider()
+        self._glyph_provider = MayaGlyphProvider(
+            lambda token="text": getattr(self._theme, token, self._theme.text).name()
+        )
+        self._pairing_timer = QTimer(self)
+        self._pairing_timer.setInterval(1000)
+        self._pairing_timer.timeout.connect(self._tick_pairing)
+        self._remote_approval_timer = QTimer(self)
+        self._remote_approval_timer.setInterval(1000)
+        self._remote_approval_timer.timeout.connect(self._tick_remote_approval)
+
+        # -- teacher ---------------------------------------------------
+        self._teacher = teacher or TeacherService()
+        self._teacher_topics = list(TEACHER_TOPICS)
+        self._teacher_levels = list(TEACHER_LEVELS)
+        self._teacher_topic = self._teacher_topics[0] if self._teacher_topics else "Vocabulary"
+        self._teacher_level = self._teacher_levels[0] if self._teacher_levels else "Beginner"
+        self._teacher_lesson_type = "mixed"
+        self._teacher_lesson: dict[str, Any] = {}
+        self._teacher_busy = False
+        self._teacher_result: dict[str, Any] = {}
+        self._teacher_progress: dict[str, Any] = {}
+
+        # -- security --------------------------------------------------
+        self._security = security or SecurityService()
+        self._pin_set = False
+        self._session_locked = False
+        self._security_alerts: list[dict[str, Any]] = []
+        self._security_message = ""
+        self._security_message_ok = True
+        self._voiceprint_enrolled = False
+        self._face_available = False
+        self._voice_enroll_ready = False
+        self._voice_enroll_reason = ""
+        self._voice_enroll_samples: list[dict[str, Any]] = []
+        self._voice_enroll_needed = self._default_voice_samples()
+        self._voice_enroll_busy = False
+        self._voice_enroll_text = ""
+
+        # -- settings / ui --------------------------------------------
+        self._page = "chat"
+        self._status_text = "Connecting…"
+        self._status_state = "neutral"
+        self._settings_data = self._load_settings_map()
+
+        # -- wire private signals (queued: emitted from worker threads)
+        queued = Qt.ConnectionType.QueuedConnection
+        self._engineHealthDone.connect(self._on_engine_health, queued)
+        self._chatChunk.connect(self._on_chat_chunk, queued)
+        self._chatDone.connect(self._on_chat_done, queued)
+        self._chatCancelled.connect(self._on_chat_cancelled, queued)
+        self._chatFailed.connect(self._on_chat_failed, queued)
+        self._voiceStatusDone.connect(self._on_voice_status, queued)
+        self._voiceHeard.connect(self._on_voice_heard, queued)
+        self._voiceReply.connect(self._on_voice_reply, queued)
+        self._voiceSystem.connect(self._on_voice_system, queued)
+        self._voiceListenDone.connect(self._on_voice_listen_done, queued)
+        self._voiceSpeakState.connect(self._on_voice_speak_state, queued)
+        self._monitorDone.connect(self._on_monitor_done, queued)
+        self._monitorFailed.connect(self._on_monitor_failed, queued)
+        self._serverStarted.connect(self._on_server_started, queued)
+        self._serverStopped.connect(self._on_server_stopped, queued)
+        self._devicesDone.connect(self._on_devices_done, queued)
+        self._deviceRevoked.connect(self._on_device_revoked, queued)
+        self._remoteStart.connect(self._on_remote_start, queued)
+        self._remoteError.connect(self._on_remote_error, queued)
+        self._remotePoll.connect(self._on_remote_poll, queued)
+        self._remoteStopped.connect(self._on_remote_stopped, queued)
+        self._remoteSessionEnded.connect(self._on_remote_session_ended, queued)
+        self._remoteFrameArrived.connect(self._on_remote_frame_arrived, queued)
+        self._teacherLessonDone.connect(self._on_teacher_lesson, queued)
+        self._teacherLessonFailed.connect(self._on_teacher_failed, queued)
+        self._voiceSampleDone.connect(self._on_voice_sample, queued)
+        self._voiceEnrolled.connect(self._on_voice_enrolled, queued)
+
+        # OS colour-scheme changes for `system` theme.
+        try:
+            hints = QGuiApplication.styleHints()
+            if hints is not None and hasattr(hints, "colorSchemeChanged"):
+                hints.colorSchemeChanged.connect(self._on_system_scheme)
+        except Exception:  # noqa: BLE001 - no GUI hints in headless tests
+            pass
+
+        self._sync_security_flags(emit=False)
+        self._load_teacher_progress()
+        self.refreshEngineHealth()
+        self.refreshVoiceStatus()
+
+    # -- construction helpers -----------------------------------------
+
+    def _build_chat(self) -> ChatService:
+        intelligence = None
+        try:
+            from app.ui.main_window import _make_intelligence_bridge
+
+            intelligence = _make_intelligence_bridge()
+        except Exception:  # noqa: BLE001 - chat still works without tools
+            intelligence = None
+        return ChatService(
+            EngineAdapter(),
+            intelligence=intelligence,
+            cloud=CloudAdapter(settings=self._repository),
+            settings=self._repository,
+        )
+
+    def _read_int(self, key: str, default: int, low: int, high: int) -> int:
+        try:
+            value = int(self._repository.get(key, default))
+        except Exception:  # noqa: BLE001
+            value = default
+        return max(low, min(high, value))
+
+    def _load_settings_map(self) -> dict[str, Any]:
+        data: dict[str, Any] = {}
+        for key in writable_keys():
+            try:
+                data[key] = _plain_value(self._repository.get(key, None))
+            except Exception:  # noqa: BLE001
+                data[key] = None
+        return data
+
+    @staticmethod
+    def _default_voice_samples() -> int:
+        try:
+            from custom.tools import biometrics as _biometrics
+
+            return max(1, int(_biometrics.default_samples()))
+        except Exception:  # noqa: BLE001
+            return 3
+
+    def _history_messages(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        try:
+            for item in self._chat.messages():
+                role = str(item.get("role", "") or "")
+                text = str(item.get("content", "") or "")
+                if role in {"user", "assistant"} and text:
+                    out.append({"role": role, "text": text, "stopped": False})
+        except Exception:  # noqa: BLE001
+            return []
+        return out
+
+    def _load_teacher_progress(self) -> None:
+        try:
+            progress = self._teacher.progress()
+            self._teacher_progress = progress if isinstance(progress, dict) else {}
+        except Exception:  # noqa: BLE001
+            self._teacher_progress = {}
+
+    def _set_status(self, text: str, state: str = "neutral") -> None:
+        if text == self._status_text and state == self._status_state:
+            return
+        self._status_text = text
+        self._status_state = state
+        self.statusChanged.emit()
+
+    def _set_banner(self, kind: str, text: str) -> None:
+        self._chat_banner_kind = kind
+        self._chat_banner = text
+        self.chatChanged.emit()
+
+    def _on_system_scheme(self, *_args: Any) -> None:
+        if self._theme.mode == "system":
+            self._theme.refresh()
+
+    # -- providers (used by qml_app.py) -------------------------------
+
+    @property
+    def qr_provider(self) -> MayaImageProvider:
+        return self._qr_provider
+
+    @property
+    def remote_provider(self) -> MayaImageProvider:
+        return self._remote_provider
+
+    @property
+    def glyph_provider(self) -> MayaGlyphProvider:
+        return self._glyph_provider
+
+    @property
+    def theme(self) -> QmlTheme:
+        return self._theme
+
+    # -- app / navigation properties ----------------------------------
+
+    appName = Property(str, lambda self: "Maya AI", constant=True)
+    version = Property(str, lambda self: __version__, constant=True)
+    navItems = Property(
+        "QVariantList",
+        lambda self: [
+            {"key": key, "label": label, "icon": icon, "subtitle": subtitle}
+            for key, label, icon, subtitle in PAGE_META
+        ],
+        constant=True,
+    )
+    page = Property(str, lambda self: self._page, notify=pageChanged)
+    pageTitle = Property(
+        str, lambda self: _PAGE_LABELS.get(self._page, ("", ""))[0], notify=pageChanged
+    )
+    pageSubtitle = Property(
+        str, lambda self: _PAGE_LABELS.get(self._page, ("", ""))[1], notify=pageChanged
+    )
+    statusText = Property(str, lambda self: self._status_text, notify=statusChanged)
+    statusState = Property(str, lambda self: self._status_state, notify=statusChanged)
+    trayAvailable = Property(bool, lambda self: self._tray_available, constant=True)
+    closeToTray = Property(
+        bool,
+        lambda self: bool(self._settings_data.get("ui.close_to_tray", True)),
+        notify=settingsChanged,
+    )
+    minimizeToTray = Property(
+        bool,
+        lambda self: bool(self._settings_data.get("ui.minimize_to_tray", False)),
+        notify=settingsChanged,
+    )
+
+    @Slot(str)
+    def navigate(self, key: str) -> None:
+        if key not in _PAGE_LABELS or key == self._page:
+            return
+        self._page = key
+        self.pageChanged.emit()
+        if key == "chat":
+            self.refreshEngineHealth()
+        elif key == "voice":
+            self.refreshVoiceStatus()
+        elif key == "monitor":
+            self.refreshMonitor()
+        elif key == "phone_remote":
+            self.refreshServerState()
+            self.refreshDevices()
+        elif key == "teacher":
+            self.refreshTeacherProgress()
+        elif key == "security":
+            self.refreshSecurity()
+
+    @Slot(result="QVariantList")
+    def nav_items(self) -> list[dict[str, Any]]:
+        return [
+            {"key": key, "label": label, "icon": icon, "subtitle": subtitle}
+            for key, label, icon, subtitle in PAGE_META
+        ]
+
+    # -- theme --------------------------------------------------------
+
+    themeMode = Property(
+        str, lambda self: str(self._settings_data.get("ui.theme", DEFAULT_MODE)), notify=settingsChanged
+    )
+    themeDark = Property(bool, lambda self: self._theme.dark, notify=themeChanged)
+    themeResolved = Property(str, lambda self: self._theme.resolved, notify=themeChanged)
+
+    @Slot(str, result=bool)
+    def setThemeMode(self, mode: str) -> bool:
+        normalized = (mode or "").strip().lower()
+        if normalized not in MODES:
+            return False
+        try:
+            self._repository.update({"ui.theme": normalized})
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not save theme: {exc}", "error")
+            return False
+        self._settings_data["ui.theme"] = normalized
+        self._theme.set_mode(normalized)
+        self.settingsChanged.emit()
+        return True
+
+    # -- chat properties ----------------------------------------------
+
+    chatMessages = Property(
+        "QVariantList",
+        lambda self: [dict(item) for item in self._chat_messages],
+        notify=chatChanged,
+    )
+    chatBusy = Property(bool, lambda self: self._chat_busy, notify=chatChanged)
+    chatStreamingText = Property(str, lambda self: self._chat_streaming, notify=chatStreamChanged)
+    chatPersona = Property(
+        str, lambda self: str(getattr(self._chat, "persona", "maya")), notify=chatChanged
+    )
+    chatPersonaLabel = Property(
+        str,
+        lambda self: str(getattr(self._chat, "persona_label", PERSONA_LABELS["maya"])),
+        notify=chatChanged,
+    )
+    chatModel = Property(
+        str, lambda self: str(getattr(self._chat, "model", "") or ""), notify=chatChanged
+    )
+    chatCloud = Property(bool, lambda self: self._chat_cloud, notify=chatChanged)
+    cloudAvailable = Property(bool, lambda self: bool(self._chat.cloud_available), notify=chatChanged)
+    cloudEnabled = Property(bool, lambda self: bool(self._chat.cloud_enabled), notify=chatChanged)
+    cloudConfigured = Property(
+        bool, lambda self: bool(self._chat.cloud_configured), notify=chatChanged
+    )
+    engineEnabled = Property(bool, lambda self: bool(self._chat.engine_enabled), notify=chatChanged)
+    engineStatusText = Property(str, lambda self: self._engine_status_text, notify=chatChanged)
+    engineStatusState = Property(str, lambda self: self._engine_status_state, notify=chatChanged)
+    engineDetail = Property(str, lambda self: self._engine_detail, notify=chatChanged)
+    chatBanner = Property(str, lambda self: self._chat_banner, notify=chatChanged)
+    chatBannerKind = Property(str, lambda self: self._chat_banner_kind, notify=chatChanged)
+    personalities = Property(
+        "QVariantList",
+        lambda self: [
+            {"key": key, "label": label} for key, label in PERSONA_LABELS.items()
+        ],
+        constant=True,
+    )
+
+    @Slot()
+    def refreshEngineHealth(self) -> None:
+        if self._health_busy:
+            return
+        self._health_busy = True
+        if self._chat.engine_enabled:
+            self._engine_status_text = "Checking…"
+            self._engine_status_state = "neutral"
+        else:
+            self._engine_status_text = "AI off"
+            self._engine_status_state = "warn"
+        self.chatChanged.emit()
+        engine = self._engine
+
+        def work() -> None:
+            try:
+                health = engine.health() if engine is not None and hasattr(engine, "health") else {}
+            except Exception as exc:  # noqa: BLE001
+                health = {"ok": False, "error": str(exc)}
+            if not isinstance(health, dict):
+                health = {"ok": bool(health)}
+            self._engineHealthDone.emit(health)
+
+        threading.Thread(target=work, name="maya-qml-health", daemon=True).start()
+
+    def _on_engine_health(self, health: object) -> None:
+        data = health if isinstance(health, dict) else {}
+        self._health_busy = False
+        self._engine_checked = True
+        self._engine_online = bool(data.get("ok"))
+        self._engine_detail = str(data.get("error") or data.get("model") or "")
+        if not self._chat.engine_enabled:
+            self._engine_status_text = "AI off"
+            self._engine_status_state = "warn"
+            self._set_status("AI engine off", "warn")
+        elif self._engine_online:
+            self._engine_status_text = "Online"
+            self._engine_status_state = "ok"
+            self._set_status("Local engine online", "ok")
+        else:
+            self._engine_status_text = "Offline"
+            self._engine_status_state = "error"
+            self._set_status("Local engine offline", "error")
+        self.chatChanged.emit()
+
+    @Slot(str)
+    def sendMessage(self, text: str) -> None:
+        cleaned = (text or "").strip()
+        if not cleaned or self._chat_busy:
+            return
+        use_cloud = bool(self._chat_cloud)
+        if use_cloud and not (self.cloudAvailable and self.cloudEnabled):
+            self._set_banner("error", "Cloud AI is not ready — add an API key or switch back to Local.")
+            self.toast.emit("Cloud AI is not ready", "warn")
+            return
+        if not use_cloud and not self._chat.engine_enabled:
+            self._set_banner("error", "Lemonade (local engine) is turned off in Settings → AI Engine.")
+            self.toast.emit("Lemonade (local engine) is turned off", "warn")
+            return
+        self._last_user_text = cleaned
+        self._pending_cloud = use_cloud
+        self._chat_messages.append({"role": "user", "text": cleaned, "stopped": False})
+        self._chat_busy = True
+        self._chat_streaming = ""
+        self._chat_banner = ""
+        self._chat_banner_kind = ""
+        self.chatChanged.emit()
+        self.chatStreamChanged.emit()
+        self._start_chat_worker(cleaned, use_cloud)
+
+    def _start_chat_worker(self, text: str, use_cloud: bool) -> None:
+        chat = self._chat
+
+        def work() -> None:
+            try:
+                chunks = chat.stream_cloud(text) if use_cloud else chat.stream(text)
+                for piece in chunks:
+                    if piece:
+                        self._chatChunk.emit(str(piece))
+            except Exception as exc:  # noqa: BLE001
+                if getattr(chat, "was_cancelled", False):
+                    self._chatCancelled.emit()
+                else:
+                    self._chatFailed.emit(str(exc) or exc.__class__.__name__)
+                return
+            if getattr(chat, "was_cancelled", False):
+                self._chatCancelled.emit()
+            else:
+                self._chatDone.emit()
+
+        threading.Thread(target=work, name="maya-qml-chat", daemon=True).start()
+
+    def _on_chat_chunk(self, piece: str) -> None:
+        if not self._chat_busy:
+            return
+        self._chat_streaming += piece
+        self.chatStreamChanged.emit()
+
+    def _on_chat_done(self) -> None:
+        if not self._chat_busy:
+            return
+        reply = self._chat_streaming.strip()
+        source = "cloud" if self._pending_cloud else "local"
+        self._chat_busy = False
+        self._chat_streaming = ""
+        if reply:
+            self._chat_messages.append(
+                {"role": "assistant", "text": reply, "source": source, "stopped": False}
+            )
+            self._chat_banner = ""
+            self._chat_banner_kind = ""
+        else:
+            self._chat_banner_kind = "error"
+            self._chat_banner = "Maya returned an empty reply."
+        self.chatStreamChanged.emit()
+        self.chatChanged.emit()
+
+    def _on_chat_cancelled(self) -> None:
+        if not self._chat_busy:
+            return
+        partial = self._chat_streaming.strip()
+        self._chat_busy = False
+        self._chat_streaming = ""
+        if partial:
+            self._chat_messages.append(
+                {
+                    "role": "assistant",
+                    "text": partial,
+                    "source": "cloud" if self._pending_cloud else "local",
+                    "stopped": True,
+                }
+            )
+        self.chatStreamChanged.emit()
+        self.chatChanged.emit()
+        self.toast.emit("Generation stopped", "info")
+
+    def _on_chat_failed(self, message: str) -> None:
+        if not self._chat_busy:
+            return
+        self._chat_busy = False
+        self._chat_streaming = ""
+        self._chat_banner_kind = "error"
+        self._chat_banner = message or "Maya could not answer."
+        self.chatStreamChanged.emit()
+        self.chatChanged.emit()
+        self.toast.emit(self._chat_banner, "error")
+
+    @Slot()
+    def cancelChat(self) -> None:
+        if self._chat_busy:
+            try:
+                self._chat.cancel()
+            except Exception:  # noqa: BLE001
+                pass
+
+    @Slot()
+    def retryLast(self) -> None:
+        if self._chat_busy or not self._last_user_text:
+            return
+        if (
+            self._chat_messages
+            and self._chat_messages[-1].get("role") == "user"
+            and self._chat_messages[-1].get("text") == self._last_user_text
+        ):
+            self._chat_messages.pop()
+            self.chatChanged.emit()
+        self.sendMessage(self._last_user_text)
+
+    @Slot()
+    def newChat(self) -> None:
+        if self._chat_busy:
+            self.toast.emit("Wait for the current reply to finish or stop it first.", "warn")
+            return
+        try:
+            self._chat.new_chat()
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not start a new chat: {exc}", "error")
+            return
+        self._chat_messages = self._history_messages()
+        self._chat_streaming = ""
+        self._chat_banner = ""
+        self._chat_banner_kind = ""
+        self.chatStreamChanged.emit()
+        self.chatChanged.emit()
+        self.toast.emit("New chat started", "info")
+
+    @Slot(str)
+    def setPersona(self, key: str) -> None:
+        if key not in PERSONAS:
+            return
+        if self._chat_busy:
+            self.toast.emit("Wait for the current reply to finish or stop it first.", "warn")
+            return
+        if key == getattr(self._chat, "persona", "maya"):
+            return
+        try:
+            self._chat.set_persona(key)
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not switch persona: {exc}", "error")
+            return
+        self._chat_messages = self._history_messages()
+        self._chat_streaming = ""
+        self._chat_banner = ""
+        self._chat_banner_kind = ""
+        self.chatStreamChanged.emit()
+        self.chatChanged.emit()
+        self.toast.emit(f"{PERSONA_LABELS.get(key, key)} persona active", "info")
+
+    @Slot(bool)
+    def setChatCloud(self, enabled: bool) -> None:
+        if enabled and not (self.cloudAvailable and self.cloudEnabled):
+            self._chat_cloud = False
+            self.chatChanged.emit()
+            self.toast.emit("Cloud AI is not ready — add an API key in Settings.", "warn")
+            return
+        self._chat_cloud = bool(enabled)
+        self.chatChanged.emit()
+
+    @Slot()
+    def speakSample(self) -> None:
+        def work() -> None:
+            self._voiceSpeakState.emit(True)
+            try:
+                self._voice.speak(
+                    "Hello da! Naan Maya. Eppadi irukka?",
+                    lang="english",
+                    engine="auto",
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._voiceSystem.emit(f"TTS error: {exc}")
+            self._voiceSpeakState.emit(False)
+
+        threading.Thread(target=work, name="maya-qml-tts-test", daemon=True).start()
+
+    # -- voice / wake -------------------------------------------------
+
+    voiceListening = Property(bool, lambda self: self._voice_listening, notify=voiceChanged)
+    voiceEnabled = Property(bool, lambda self: self._voice_enabled, notify=voiceChanged)
+    voiceLanguage = Property(str, lambda self: self._voice_lang, notify=voiceChanged)
+    voiceSpeaking = Property(bool, lambda self: self._voice_speaking, notify=voiceChanged)
+    voiceSttAvailable = Property(bool, lambda self: self._voice_stt_available, notify=voiceChanged)
+    voiceTtsAvailable = Property(bool, lambda self: self._voice_tts_available, notify=voiceChanged)
+    voiceSttEngine = Property(str, lambda self: self._voice_stt_engine, notify=voiceChanged)
+    voiceTtsEngine = Property(str, lambda self: self._voice_tts_engine, notify=voiceChanged)
+    voiceWakeEnabled = Property(bool, lambda self: self._wake_enabled, notify=voiceChanged)
+    voiceWakeText = Property(str, lambda self: self._wake_text, notify=voiceChanged)
+    voiceVolume = Property(int, lambda self: self._voice_volume, notify=voiceChanged)
+    voiceLog = Property(
+        "QVariantList", lambda self: [dict(item) for item in self._voice_log], notify=voiceChanged
+    )
+    voiceLanguages = Property(
+        "QVariantList",
+        lambda self: [{"key": "en", "label": "English"}, {"key": "ta", "label": "Tamil"}],
+        constant=True,
+    )
+
+    @Slot()
+    def refreshVoiceStatus(self) -> None:
+        voice = self._voice
+        wake = self._wake
+
+        def work() -> None:
+            info: dict[str, Any] = {}
+            try:
+                info["voice"] = voice.status() if hasattr(voice, "status") else {}
+            except Exception as exc:  # noqa: BLE001
+                info["voice"] = {"error": str(exc)}
+            try:
+                info["wake"] = wake.status() if hasattr(wake, "status") else {}
+            except Exception:  # noqa: BLE001
+                info["wake"] = {}
+            self._voiceStatusDone.emit(info)
+
+        threading.Thread(target=work, name="maya-qml-voice-status", daemon=True).start()
+
+    def _on_voice_status(self, payload: object) -> None:
+        data = payload if isinstance(payload, dict) else {}
+        st = data.get("voice", {})
+        st = st if isinstance(st, dict) else {}
+        stt = st.get("stt", {}) if isinstance(st.get("stt"), dict) else {}
+        tts = st.get("tts", {}) if isinstance(st.get("tts"), dict) else {}
+        self._voice_stt_available = bool(stt.get("available"))
+        self._voice_tts_available = bool(tts.get("available"))
+        self._voice_stt_engine = str(stt.get("engine") or "auto")
+        self._voice_tts_engine = str(tts.get("engine") or "auto")
+        wake = data.get("wake", {}) if isinstance(data.get("wake"), dict) else {}
+        if wake.get("listening"):
+            self._wake_text = "Listening for wake word"
+        elif wake.get("name"):
+            self._wake_text = "Name wake active"
+        elif wake.get("clap"):
+            self._wake_text = "Clap wake ready"
+        else:
+            self._wake_text = "Wake manual"
+        self.voiceChanged.emit()
+
+    @Slot(bool)
+    def setVoiceEnabled(self, enabled: bool) -> None:
+        self._voice_enabled = bool(enabled)
+        if not self._voice_enabled and self._voice_listening:
+            self.cancelVoice()
+        self.voiceChanged.emit()
+
+    @Slot(str)
+    def setVoiceLanguage(self, lang: str) -> None:
+        if lang not in VOICE_LANGUAGES:
+            return
+        self._voice_lang = lang
+        self.voiceChanged.emit()
+
+    @Slot(int)
+    def setVoiceVolume(self, value: int) -> None:
+        volume = max(0, min(100, int(value)))
+        if volume == self._voice_volume:
+            return
+        self._voice_volume = volume
+        self.voiceChanged.emit()
+        try:
+            self._repository.update({"voice.tts.volume": volume})
+            self._settings_data["voice.tts.volume"] = volume
+            self.settingsChanged.emit()
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not save volume: {exc}", "warn")
+
+    @Slot(bool)
+    def setWakeMode(self, enabled: bool) -> None:
+        if self._security_locked():
+            self.toast.emit("Maya is locked — unlock to change wake mode.", "warn")
+            return
+        self._wake_enabled = bool(enabled)
+        try:
+            self._repository.update({"wake.enabled": self._wake_enabled})
+            self._settings_data["wake.enabled"] = self._wake_enabled
+            self.settingsChanged.emit()
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not save wake mode: {exc}", "error")
+        if self._wake_enabled:
+            try:
+                start = getattr(self._wake, "start_name_wake", None)
+                if callable(start):
+                    start()
+            except Exception as exc:  # noqa: BLE001
+                self.toast.emit(f"Wake listener error: {exc}", "warn")
+        else:
+            self._stop_wake_listener()
+        self.voiceChanged.emit()
+
+    def _stop_wake_listener(self) -> None:
+        for name in ("stop_name_wake", "stop"):
+            stop = getattr(self._wake, name, None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception:  # noqa: BLE001
+                    pass
+                return
+
+    @Slot()
+    def listenVoice(self) -> None:
+        if self._voice_listening:
+            return
+        if not self._voice_enabled:
+            self.toast.emit("Voice is off — turn Voice on first.", "warn")
+            return
+        if self._security_locked():
+            self.toast.emit("Maya is locked — unlock with your PIN first.", "warn")
+            return
+        self._voice_cancel.clear()
+        self._voice_listening = True
+        self.voiceChanged.emit()
+        threading.Thread(target=self._voice_listen_worker, name="maya-qml-voice", daemon=True).start()
+
+    def _voice_listen_worker(self) -> None:
+        lang = self._voice_lang or "en"
+        try:
+            seconds = int(getattr(self._voice, "listen_seconds", 6) or 6)
+        except Exception:  # noqa: BLE001
+            seconds = 6
+        try:
+            text = self._voice.listen_once(seconds=seconds, lang=lang)
+        except Exception as exc:  # noqa: BLE001
+            if not self._voice_cancel.is_set():
+                self._voiceSystem.emit(f"STT error: {exc}")
+            self._voiceListenDone.emit()
+            return
+        text = str(text or "").strip()
+        if self._voice_cancel.is_set() or not text:
+            if not self._voice_cancel.is_set():
+                self._voiceSystem.emit("No speech heard — try again.")
+            self._voiceListenDone.emit()
+            return
+        self._voiceHeard.emit(text)
+        self._voice_chat_active = True
+        try:
+            if not self._chat.engine_enabled:
+                if self._chat.cloud_available:
+                    chunks = self._chat.stream_cloud(text)
+                else:
+                    raise RuntimeError(
+                        "Lemonade is off and Gemini is unavailable. Check Settings → AI Engine."
+                    )
+            else:
+                chunks = self._chat.stream(text)
+            parts: list[str] = []
+            for chunk in chunks:
+                if self._voice_cancel.is_set():
+                    try:
+                        self._chat.cancel()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    break
+                piece = str(chunk)
+                if piece:
+                    parts.append(piece)
+            reply = "".join(parts).strip()
+            if self._voice_cancel.is_set():
+                self._voiceListenDone.emit()
+                return
+            if not reply:
+                raise RuntimeError("Maya returned an empty reply.")
+        except Exception as exc:  # noqa: BLE001
+            if not self._voice_cancel.is_set():
+                self._voiceSystem.emit(f"Chat error: {exc}")
+            self._voiceListenDone.emit()
+            return
+        finally:
+            self._voice_chat_active = False
+        self._voiceReply.emit(reply)
+        tts_lang = "tamil" if lang.lower().startswith("ta") else "english"
+        if not bool(getattr(self._voice, "is_speaking", False)):
+            self._voiceSpeakState.emit(True)
+            try:
+                self._voice.speak(reply, lang=tts_lang, engine="auto")
+            except Exception as exc:  # noqa: BLE001
+                self._voiceSystem.emit(f"TTS error: {exc}")
+            self._voiceSpeakState.emit(False)
+        else:
+            self._voiceSystem.emit("Maya is still speaking — skipped speak-back.")
+        self._voiceListenDone.emit()
+
+    def _append_voice_log(self, role: str, text: str) -> None:
+        self._voice_log.append({"role": role, "text": text})
+        if len(self._voice_log) > 200:
+            self._voice_log = self._voice_log[-200:]
+
+    def _on_voice_heard(self, text: str) -> None:
+        self._append_voice_log("user", text)
+        self._chat_messages.append({"role": "user", "text": text, "stopped": False})
+        self.voiceChanged.emit()
+        self.chatChanged.emit()
+
+    def _on_voice_reply(self, reply: str) -> None:
+        self._append_voice_log("assistant", reply)
+        self._chat_messages.append(
+            {"role": "assistant", "text": reply, "source": "local", "stopped": False}
+        )
+        self.voiceChanged.emit()
+        self.chatChanged.emit()
+
+    def _on_voice_system(self, text: str) -> None:
+        self._append_voice_log("system", text)
+        self.voiceChanged.emit()
+
+    def _on_voice_listen_done(self) -> None:
+        self._voice_listening = False
+        self.voiceChanged.emit()
+
+    def _on_voice_speak_state(self, speaking: bool) -> None:
+        self._voice_speaking = bool(speaking)
+        self.voiceChanged.emit()
+
+    @Slot()
+    def cancelVoice(self) -> None:
+        self._voice_cancel.set()
+        if self._voice_chat_active:
+            try:
+                self._chat.cancel()
+            except Exception:  # noqa: BLE001
+                pass
+        if self._voice_speaking:
+            self.stopSpeaking()
+
+    @Slot()
+    def stopSpeaking(self) -> None:
+        try:
+            stop = getattr(self._voice, "stop_speaking", None)
+            if callable(stop):
+                stop()
+        except Exception:  # noqa: BLE001
+            pass
+        self._voice_speaking = False
+        self.voiceChanged.emit()
+
+    @Slot()
+    def clearVoiceLog(self) -> None:
+        if not self._voice_log:
+            return
+        self._voice_log = []
+        self.voiceChanged.emit()
+
+    @Slot()
+    def testVoice(self) -> None:
+        self.speakSample()
+
+    # -- monitor ------------------------------------------------------
+
+    monitorSnapshot = Property(
+        "QVariantMap", lambda self: dict(self._monitor_snapshot), notify=monitorChanged
+    )
+    monitorUpdatedAt = Property(
+        float, lambda self: float(self._monitor_updated_at), notify=monitorChanged
+    )
+    monitorBusy = Property(bool, lambda self: self._monitor_busy, notify=monitorChanged)
+    monitorError = Property(str, lambda self: self._monitor_error, notify=monitorChanged)
+
+    @Slot()
+    def refreshMonitor(self) -> None:
+        if self._monitor_busy:
+            return
+        self._monitor_busy = True
+        self.monitorChanged.emit()
+        monitor = self._monitor
+
+        def work() -> None:
+            try:
+                snapshot = monitor.snapshot()
+            except Exception as exc:  # noqa: BLE001
+                self._monitorFailed.emit(str(exc))
+                return
+            self._monitorDone.emit(snapshot if isinstance(snapshot, dict) else {})
+
+        threading.Thread(target=work, name="maya-qml-monitor", daemon=True).start()
+
+    def _on_monitor_done(self, snapshot: object) -> None:
+        self._monitor_busy = False
+        self._monitor_error = ""
+        self._monitor_snapshot = snapshot if isinstance(snapshot, dict) else {}
+        self._monitor_updated_at = int(time.time() * 1000)
+        self.monitorChanged.emit()
+
+    def _on_monitor_failed(self, message: str) -> None:
+        self._monitor_busy = False
+        self._monitor_error = message or "Monitor snapshot failed"
+        self.monitorChanged.emit()
+
+    # -- phone server / pairing / devices -----------------------------
+
+    @staticmethod
+    def _peek_server() -> Any | None:
+        try:
+            from app.services import server_service
+
+            peek = getattr(server_service, "peek_shared_server", None)
+            if callable(peek):
+                return peek()
+            return getattr(server_service, "_SHARED_SERVICE", None)
+        except Exception:  # noqa: BLE001
+            return None
+
+    @staticmethod
+    def _server_service() -> Any:
+        from app.services.server_service import shared_server_service
+
+        return shared_server_service()
+
+    def _token_store(self) -> Any:
+        if self._token_store_override is not None:
+            return self._token_store_override
+        svc = self._peek_server()
+        if svc is not None:
+            try:
+                return svc.app.state.tokens
+            except Exception:  # noqa: BLE001
+                pass
+        from custom.server.auth import TokenStore
+
+        return TokenStore()
+
+    serverRunning = Property(bool, lambda self: self._server_running, notify=serverChanged)
+    serverBusy = Property(bool, lambda self: self._server_busy, notify=serverChanged)
+    serverStatusText = Property(str, lambda self: self._server_status_text, notify=serverChanged)
+    serverAddress = Property(str, lambda self: self._server_address, notify=serverChanged)
+    serverPort = Property(int, lambda self: self._server_port, notify=serverChanged)
+
+    pairingPin = Property(str, lambda self: self._pairing_pin, notify=pairingChanged)
+    pairingPinSeconds = Property(
+        int, lambda self: self._pairing_pin_seconds, notify=pairingChanged
+    )
+    pairingQrActive = Property(bool, lambda self: self._pairing_qr_active, notify=pairingChanged)
+    pairingQrSeconds = Property(int, lambda self: self._pairing_qr_seconds, notify=pairingChanged)
+    pairingQrSource = Property(str, lambda self: self._pairing_qr_source, notify=pairingChanged)
+    devices = Property(
+        "QVariantList", lambda self: [dict(item) for item in self._devices], notify=devicesChanged
+    )
+    devicesBusy = Property(bool, lambda self: self._devices_busy, notify=devicesChanged)
+    phoneHost = Property(str, lambda self: self._phone_host, notify=settingsChanged)
+
+    @Slot()
+    def refreshServerState(self) -> None:
+        svc = self._peek_server()
+        running = False
+        port = self._server_port
+        if svc is not None:
+            try:
+                running = bool(svc.running)
+                port = int(
+                    getattr(svc, "bound_port", None) or getattr(svc, "port", port) or port
+                )
+            except Exception:  # noqa: BLE001
+                running = False
+        self._server_running = running
+        self._server_port = port
+        if running:
+            try:
+                from app.services.server_service import lan_ip
+
+                address = f"http://{lan_ip()}:{port}"
+            except Exception:  # noqa: BLE001
+                address = f"http://127.0.0.1:{port}"
+            self._server_address = address
+            if not self._server_busy:
+                self._server_status_text = f"Running · {address}"
+        elif not self._server_busy:
+            self._server_address = ""
+            self._server_status_text = "Stopped"
+        self.serverChanged.emit()
+
+    @Slot()
+    def startServer(self) -> None:
+        if self._server_busy or self._server_running:
+            return
+        self._server_busy = True
+        self._server_status_text = "Starting phone server…"
+        self.serverChanged.emit()
+
+        def work() -> None:
+            try:
+                self._server_service().start()
+            except Exception as exc:  # noqa: BLE001
+                self._serverStarted.emit(False, str(exc))
+                return
+            self._serverStarted.emit(True, "")
+
+        threading.Thread(target=work, name="maya-qml-server-start", daemon=True).start()
+
+    def _on_server_started(self, ok: bool, error: str) -> None:
+        self._server_busy = False
+        if ok:
+            svc = self._peek_server()
+            if svc is not None:
+                try:
+                    self._server_port = int(
+                        getattr(svc, "bound_port", None)
+                        or getattr(svc, "port", self._server_port)
+                        or self._server_port
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+            self.refreshServerState()
+            self._set_status("Phone server running", "ok")
+            self.toast.emit("Phone server running", "ok")
+        else:
+            self._server_running = False
+            self._server_address = ""
+            self._server_status_text = f"Failed: {error}"
+            self.serverChanged.emit()
+            self._set_status("Phone server failed", "error")
+            self.toast.emit(f"Phone server failed: {error}", "error")
+
+    @Slot()
+    def stopServer(self) -> None:
+        if self._server_busy:
+            return
+        self._server_busy = True
+        self._server_status_text = "Stopping phone server…"
+        self.serverChanged.emit()
+
+        def work() -> None:
+            svc = self._peek_server()
+            if svc is not None:
+                try:
+                    svc.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._serverStopped.emit()
+
+        threading.Thread(target=work, name="maya-qml-server-stop", daemon=True).start()
+
+    def _on_server_stopped(self) -> None:
+        self._server_busy = False
+        self._server_running = False
+        self._server_address = ""
+        self._server_status_text = "Stopped"
+        self._pairing_pin = ""
+        self._pairing_pin_seconds = 0
+        self._pairing_qr_active = False
+        self._pairing_qr_seconds = 0
+        self._pairing_qr_source = ""
+        self._pairing_timer.stop()
+        self._qr_provider.clear()
+        self.serverChanged.emit()
+        self.pairingChanged.emit()
+        self._set_status("Phone server stopped", "neutral")
+
+    def _pairing_manager(self) -> Any | None:
+        svc = self._peek_server()
+        if svc is None or not getattr(svc, "running", False):
+            return None
+        try:
+            return svc.pairing
+        except Exception:  # noqa: BLE001
+            return None
+
+    @Slot()
+    def generatePairingPin(self) -> None:
+        pairing = self._pairing_manager()
+        if pairing is None:
+            self.toast.emit("Start the phone server first.", "warn")
+            return
+        try:
+            pin, expires = pairing.generate_pin()
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not generate PIN: {exc}", "error")
+            return
+        self._pairing_pin = str(pin)
+        self._pairing_pin_expiry = float(expires)
+        self._pairing_pin_seconds = max(0, int(ceil(self._pairing_pin_expiry - time.time())))
+        self._pairing_timer.start()
+        self.pairingChanged.emit()
+
+    @Slot()
+    def generatePairingQr(self) -> None:
+        pairing = self._pairing_manager()
+        if pairing is None:
+            self.toast.emit("Start the phone server first.", "warn")
+            return
+        try:
+            from app.services.server_service import lan_ip
+
+            host = lan_ip()
+            port = int(self._server_port)
+            payload = pairing.generate_qr(host, port, socket.gethostname() or "Maya")
+            expires_at = pairing.qr_expires_at()
+            import qrcode
+
+            image = qrcode.make(json.dumps(payload))
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            qimage = QImage.fromData(buffer.getvalue(), "PNG")
+            if qimage.isNull():
+                raise RuntimeError("QR image could not be decoded")
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not create QR code: {exc}", "error")
+            return
+        self._qr_provider.set_image(qimage)
+        self._qr_serial += 1
+        self._pairing_qr_source = f"image://mayaqr/{self._qr_serial}"
+        self._pairing_qr_active = True
+        now = time.time()
+        ttl = self._read_int("server.qr_ttl_seconds", 120, 30, 600)
+        self._pairing_qr_expiry = float(expires_at) if expires_at else now + ttl
+        self._pairing_qr_seconds = max(0, int(ceil(self._pairing_qr_expiry - now)))
+        self._pairing_timer.start()
+        self.pairingChanged.emit()
+
+    def _tick_pairing(self) -> None:
+        now = time.time()
+        changed = False
+        active = False
+        if self._pairing_pin:
+            remaining = max(0, int(ceil(self._pairing_pin_expiry - now)))
+            if remaining != self._pairing_pin_seconds:
+                self._pairing_pin_seconds = remaining
+                changed = True
+            if remaining <= 0:
+                self._pairing_pin = ""
+                self._pairing_pin_seconds = 0
+                changed = True
+            else:
+                active = True
+        if self._pairing_qr_active:
+            remaining = max(0, int(ceil(self._pairing_qr_expiry - now)))
+            if remaining != self._pairing_qr_seconds:
+                self._pairing_qr_seconds = remaining
+                changed = True
+            if remaining <= 0:
+                self._pairing_qr_active = False
+                self._pairing_qr_seconds = 0
+                self._pairing_qr_source = ""
+                self._qr_provider.clear()
+                changed = True
+            else:
+                active = True
+        if not active:
+            self._pairing_timer.stop()
+        if changed:
+            self.pairingChanged.emit()
+
+    def _fetch_devices(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        try:
+            tokens = self._token_store()
+            records = tokens.list_active() if hasattr(tokens, "list_active") else []
+            for record in records or []:
+                if isinstance(record, dict):
+                    items.append(dict(record))
+                    continue
+                items.append(
+                    {
+                        "device_id": str(getattr(record, "device_id", "") or ""),
+                        "name": str(getattr(record, "name", "") or ""),
+                        "app_version": str(getattr(record, "app_version", "") or ""),
+                        "last_seen": getattr(record, "last_seen", None),
+                        "last_ip": str(getattr(record, "last_ip", "") or ""),
+                        "expires_at": getattr(record, "expires_at", None),
+                    }
+                )
+        except Exception:  # noqa: BLE001
+            return []
+        items.sort(key=lambda item: float(item.get("last_seen") or 0), reverse=True)
+        return items
+
+    @Slot()
+    def refreshDevices(self) -> None:
+        if self._devices_busy:
+            return
+        self._devices_busy = True
+        self.devicesChanged.emit()
+
+        def work() -> None:
+            self._devicesDone.emit(self._fetch_devices())
+
+        threading.Thread(target=work, name="maya-qml-devices", daemon=True).start()
+
+    def _on_devices_done(self, items: object) -> None:
+        self._devices_busy = False
+        data = [dict(item) for item in items] if isinstance(items, list) else []
+        self._devices = data
+        self.devicesChanged.emit()
+
+    @Slot(str)
+    def revokeDevice(self, device_id: str) -> None:
+        target = (device_id or "").strip()
+        if not target:
+            return
+
+        def work() -> None:
+            ok = False
+            try:
+                tokens = self._token_store()
+                revoke = getattr(tokens, "revoke", None)
+                result = revoke(target) if callable(revoke) else False
+                ok = bool(result) if result is not None else True
+            except Exception:  # noqa: BLE001
+                ok = False
+            self._devicesDone.emit(self._fetch_devices())
+            self._deviceRevoked.emit(ok, target)
+
+        threading.Thread(target=work, name="maya-qml-device-revoke", daemon=True).start()
+
+    def _on_device_revoked(self, ok: bool, _device_id: str) -> None:
+        if ok:
+            self.toast.emit("Device access revoked", "ok")
+        else:
+            self.toast.emit("Could not revoke device", "error")
+
+    # -- phone remote session -----------------------------------------
+
+    remoteStatusText = Property(str, lambda self: self._remote_status_text, notify=remoteChanged)
+    remoteSessionActive = Property(
+        bool, lambda self: self._remote_session_active, notify=remoteChanged
+    )
+    remoteApprovalPending = Property(
+        bool, lambda self: self._remote_approval_pending, notify=remoteChanged
+    )
+    remoteApprovalSeconds = Property(
+        int, lambda self: self._remote_approval_seconds, notify=remoteChanged
+    )
+    remoteStartBusy = Property(bool, lambda self: self._remote_start_busy, notify=remoteChanged)
+    remoteHasFrame = Property(bool, lambda self: self._remote_has_frame, notify=remoteChanged)
+    remoteFrameSource = Property(str, lambda self: self._remote_frame_source, notify=remoteChanged)
+
+    @Slot(str)
+    def startRemoteSession(self, host: str) -> None:
+        if self._remote_start_busy or self._remote_session_active or self._remote_approval_pending:
+            return
+        target = (host or "").strip()
+        if not target:
+            self.toast.emit("Enter the phone's IP address first.", "warn")
+            return
+        if target != self._phone_host:
+            self._phone_host = target
+            try:
+                self._repository.update({"phone_remote.host": target})
+                self._settings_data["phone_remote.host"] = target
+                self.settingsChanged.emit()
+            except Exception:  # noqa: BLE001
+                pass
+        self._remote_host = target
+        self._remote_start_busy = True
+        self._remote_status_text = "Starting session…"
+        self.remoteChanged.emit()
+
+        def work() -> None:
+            try:
+                from app.services.phone_remote_client import get_phone_remote_client
+
+                client = self._remote_client or get_phone_remote_client(
+                    on_frame=self._remote_on_frame_raw,
+                    on_error=self._remote_on_error_raw,
+                    on_session_end=self._remote_on_session_end_raw,
+                )
+                self._remote_client = client
+                result = client.start_session(target)
+            except Exception as exc:  # noqa: BLE001
+                try:
+                    from app.services.phone_remote_client import _describe_remote_error
+
+                    message = _describe_remote_error(exc, target)
+                except Exception:  # noqa: BLE001
+                    message = str(exc) or "Could not start session"
+                self._remoteError.emit(message)
+                return
+            self._remoteStart.emit(result if isinstance(result, dict) else {})
+
+        threading.Thread(target=work, name="maya-qml-remote-start", daemon=True).start()
+
+    def _on_remote_start(self, result: object) -> None:
+        data = result if isinstance(result, dict) else {}
+        self._remote_start_busy = False
+        status = str(data.get("status") or "")
+        if status == "started":
+            self._remote_session_active = True
+            self._remote_approval_pending = False
+            self._remote_approval_timer.stop()
+            self._remote_status_text = "Session active — phone screen streaming"
+            self._set_status("Phone session active", "ok")
+        elif status == "pending":
+            self._remote_approval_pending = True
+            self._remote_confirm_token = str(data.get("request_id") or "")
+            try:
+                seconds = max(1, int(data.get("expires_in", 60)))
+            except Exception:  # noqa: BLE001
+                seconds = 60
+            self._remote_approval_seconds = seconds
+            self._remote_status_text = "Waiting for phone approval…"
+            self._remote_approval_timer.start()
+        elif status == "needs_screen_share":
+            self._remote_status_text = str(
+                data.get("description")
+                or "Phone is connected, but screen sharing is off on the phone."
+            )
+            self._remote_session_active = False
+            self._remote_approval_pending = False
+            self._set_status("Phone screen share needed", "warn")
+        else:
+            self._remote_status_text = str(
+                data.get("description") or data.get("detail") or "Could not start session"
+            )
+            self._remote_session_active = False
+            self._remote_approval_pending = False
+            self._set_status(self._remote_status_text, "error")
+        self.remoteChanged.emit()
+
+    def _tick_remote_approval(self) -> None:
+        if not self._remote_approval_pending:
+            self._remote_approval_timer.stop()
+            return
+        self._remote_approval_seconds = max(0, self._remote_approval_seconds - 1)
+        if self._remote_approval_seconds <= 0:
+            self._remote_approval_timer.stop()
+            self._remote_approval_pending = False
+            self._remote_confirm_token = ""
+            self._remote_status_text = "Session request expired — try again."
+            self.remoteChanged.emit()
+            return
+        self.remoteChanged.emit()
+        client = self._remote_client
+        token = self._remote_confirm_token
+        host = self._remote_host
+        if self._remote_poll_busy or client is None or not token or not host:
+            return
+        self._remote_poll_busy = True
+
+        def work() -> None:
+            payload: dict[str, Any] = {}
+            try:
+                result = client.get_request_status(host, token)
+                if isinstance(result, dict):
+                    payload = result
+            except Exception:  # noqa: BLE001
+                payload = {}
+            self._remote_poll_busy = False
+            self._remotePoll.emit(payload)
+
+        threading.Thread(target=work, name="maya-qml-remote-poll", daemon=True).start()
+
+    def _on_remote_poll(self, payload: object) -> None:
+        if not self._remote_approval_pending:
+            return
+        data = payload if isinstance(payload, dict) else {}
+        status = str(data.get("status") or "")
+        if status == "started":
+            self._remote_approval_timer.stop()
+            self._remote_approval_pending = False
+            self._remote_confirm_token = ""
+            self._remote_session_active = True
+            self._remote_status_text = "Session active — phone screen streaming"
+            self._set_status("Phone session active", "ok")
+            self.remoteChanged.emit()
+        elif status in {"denied", "expired", "not_found", "consumed"}:
+            self._remote_approval_timer.stop()
+            self._remote_approval_pending = False
+            self._remote_confirm_token = ""
+            self._remote_status_text = f"Session {status} — try again."
+            self.remoteChanged.emit()
+
+    @Slot()
+    def stopRemoteSession(self) -> None:
+        self._remote_approval_timer.stop()
+        self._remote_approval_pending = False
+        self._remote_confirm_token = ""
+        client = self._remote_client
+
+        def work() -> None:
+            if client is not None:
+                try:
+                    client.stop_session()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._remoteStopped.emit()
+
+        threading.Thread(target=work, name="maya-qml-remote-stop", daemon=True).start()
+
+    def _on_remote_stopped(self) -> None:
+        self._remote_start_busy = False
+        self._remote_session_active = False
+        self._remote_approval_pending = False
+        self._remote_has_frame = False
+        self._remote_frame_source = ""
+        self._remote_provider.clear()
+        self._remote_status_text = "Session stopped"
+        self.remoteChanged.emit()
+        self._set_status("Phone session stopped", "neutral")
+
+    def _on_remote_error(self, message: str) -> None:
+        text = str(message or "")
+        lower = text.lower()
+        if "retries exceeded" in lower or "newconnectionerror" in lower or "refused" in lower:
+            text = (
+                "No answer from the phone — open the Maya app on the phone and "
+                "enable Accessibility + Phone Remote."
+            )
+        elif "screen share" in lower:
+            text = "Phone screen share stopped — start it again in the Maya app."
+        self._remote_start_busy = False
+        self._remote_status_text = text
+        self.remoteChanged.emit()
+        self.toast.emit(text, "error")
+
+    def _on_remote_session_ended(self, _message: str) -> None:
+        self._remote_approval_timer.stop()
+        self._remote_session_active = False
+        self._remote_approval_pending = False
+        self._remote_has_frame = False
+        self._remote_frame_source = ""
+        self._remote_provider.clear()
+        self._remote_status_text = (
+            "Phone ended the session — start screen share on the phone, then try again."
+        )
+        self.remoteChanged.emit()
+        self._set_status("Phone ended the session", "warn")
+
+    def _remote_on_frame_raw(self, data: bytes) -> None:
+        try:
+            image = QImage.fromData(bytes(data))
+        except Exception:  # noqa: BLE001
+            return
+        if image.isNull():
+            return
+        self._remote_provider.set_image(image)
+        self._remote_frame_serial += 1
+        self._remoteFrameArrived.emit()
+
+    def _on_remote_frame_arrived(self) -> None:
+        self._remote_frame_source = f"image://mayaremote/{self._remote_frame_serial}"
+        self._remote_has_frame = True
+        self.remoteChanged.emit()
+
+    def _remote_on_error_raw(self, message: str) -> None:
+        self._remoteError.emit(str(message or ""))
+
+    def _remote_on_session_end_raw(self, message: str) -> None:
+        self._remoteSessionEnded.emit(str(message or ""))
+
+    def _remote_active_client(self) -> Any | None:
+        client = self._remote_client
+        if client is None:
+            return None
+        try:
+            if not bool(getattr(client, "is_active", False)):
+                return None
+        except Exception:  # noqa: BLE001
+            return None
+        return client
+
+    @staticmethod
+    def _clamp01(value: float) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        return max(0.0, min(1.0, number))
+
+    @Slot(float, float)
+    def sendRemoteTap(self, x: float, y: float) -> None:
+        client = self._remote_active_client()
+        if client is None:
+            return
+        try:
+            client.send_ws_input(
+                [
+                    {
+                        "type": "click",
+                        "x": self._clamp01(x),
+                        "y": self._clamp01(y),
+                        "button": "left",
+                    }
+                ]
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    @Slot(float, float, float, float)
+    def sendRemoteSwipe(self, x1: float, y1: float, x2: float, y2: float) -> None:
+        client = self._remote_active_client()
+        if client is None:
+            return
+        try:
+            client.send_ws_input(
+                [
+                    {
+                        "type": "swipe",
+                        "x": self._clamp01(x1),
+                        "y": self._clamp01(y1),
+                        "x2": self._clamp01(x2),
+                        "y2": self._clamp01(y2),
+                    }
+                ]
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    @Slot(str)
+    def sendRemoteKey(self, key: str) -> None:
+        client = self._remote_active_client()
+        if client is None or not key:
+            return
+        try:
+            client.send_ws_input([{"type": "key", "key": str(key)}])
+        except Exception:  # noqa: BLE001
+            pass
+
+    @Slot(str)
+    def sendRemoteText(self, text: str) -> None:
+        client = self._remote_active_client()
+        if client is None or not text:
+            return
+        try:
+            client.send_ws_input([{"type": "text", "text": str(text)}])
+        except Exception:  # noqa: BLE001
+            pass
+
+    # -- teacher ------------------------------------------------------
+
+    teacherTopics = Property("QVariantList", lambda self: list(self._teacher_topics), constant=True)
+    teacherLevels = Property("QVariantList", lambda self: list(self._teacher_levels), constant=True)
+    teacherTopic = Property(str, lambda self: self._teacher_topic, notify=teacherChanged)
+    teacherLevel = Property(str, lambda self: self._teacher_level, notify=teacherChanged)
+    teacherLesson = Property(
+        "QVariantMap", lambda self: dict(self._teacher_lesson), notify=teacherChanged
+    )
+    teacherBusy = Property(bool, lambda self: self._teacher_busy, notify=teacherChanged)
+    teacherResult = Property(
+        "QVariantMap", lambda self: dict(self._teacher_result), notify=teacherChanged
+    )
+    teacherProgress = Property(
+        "QVariantMap", lambda self: dict(self._teacher_progress), notify=teacherChanged
+    )
+
+    @Slot()
+    def refreshTeacherProgress(self) -> None:
+        self._load_teacher_progress()
+        self.teacherChanged.emit()
+
+    @Slot(str, str, str)
+    def generateLesson(self, topic: str, level: str, lesson_type: str = "mixed") -> None:
+        if self._teacher_busy:
+            return
+        topic = topic if topic in self._teacher_topics else self._teacher_topic
+        level = level if level in self._teacher_levels else self._teacher_level
+        ltype = (lesson_type or "mixed").strip() or "mixed"
+        self._teacher_topic = topic
+        self._teacher_level = level
+        self._teacher_lesson_type = ltype
+        self._teacher_busy = True
+        self._teacher_lesson = {}
+        self._teacher_result = {}
+        self.teacherChanged.emit()
+        teacher = self._teacher
+
+        def work() -> None:
+            try:
+                lesson = teacher.generate_lesson(topic, level, ltype)
+            except Exception as exc:  # noqa: BLE001
+                self._teacherLessonFailed.emit(str(exc))
+                return
+            self._teacherLessonDone.emit(lesson if isinstance(lesson, dict) else {})
+
+        threading.Thread(target=work, name="maya-qml-teacher", daemon=True).start()
+
+    def _on_teacher_lesson(self, lesson: object) -> None:
+        self._teacher_busy = False
+        self._teacher_lesson = dict(lesson) if isinstance(lesson, dict) else {}
+        self._teacher_result = {}
+        self._load_teacher_progress()
+        self.teacherChanged.emit()
+
+    def _on_teacher_failed(self, message: str) -> None:
+        self._teacher_busy = False
+        self.teacherChanged.emit()
+        self.toast.emit(message or "Could not generate a lesson", "error")
+
+    @Slot(str)
+    def submitTeacherAnswer(self, answer: str) -> None:
+        if not self._teacher_lesson:
+            self.toast.emit("Generate a lesson first.", "warn")
+            return
+        try:
+            result = self._teacher.check_answer(self._teacher_lesson, answer or "")
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not check answer: {exc}", "error")
+            return
+        self._teacher_result = dict(result) if isinstance(result, dict) else {}
+        self._load_teacher_progress()
+        self.teacherChanged.emit()
+
+    @Slot()
+    def resetTeacherProgress(self) -> None:
+        try:
+            self._teacher.reset_progress()
+        except Exception as exc:  # noqa: BLE001
+            self.toast.emit(f"Could not reset progress: {exc}", "error")
+            return
+        self._teacher_result = {}
+        self._load_teacher_progress()
+        self.teacherChanged.emit()
+        self.toast.emit("Teacher progress reset", "info")
+
+    # -- security -----------------------------------------------------
+
+    pinSet = Property(bool, lambda self: self._pin_set, notify=securityChanged)
+    sessionLocked = Property(bool, lambda self: self._session_locked, notify=securityChanged)
+    securityAlerts = Property(
+        "QVariantList",
+        lambda self: [dict(item) for item in self._security_alerts],
+        notify=securityChanged,
+    )
+    securityMessage = Property(str, lambda self: self._security_message, notify=securityChanged)
+    securityMessageOk = Property(
+        bool, lambda self: self._security_message_ok, notify=securityChanged
+    )
+    voiceprintEnrolled = Property(
+        bool, lambda self: self._voiceprint_enrolled, notify=securityChanged
+    )
+    faceAvailable = Property(bool, lambda self: self._face_available, notify=securityChanged)
+    voiceEnrollReady = Property(bool, lambda self: self._voice_enroll_ready, notify=securityChanged)
+    voiceEnrollReason = Property(str, lambda self: self._voice_enroll_reason, notify=securityChanged)
+    voiceEnrollSampleCount = Property(
+        int, lambda self: len(self._voice_enroll_samples), notify=securityChanged
+    )
+    voiceEnrollNeeded = Property(int, lambda self: self._voice_enroll_needed, notify=securityChanged)
+    voiceEnrollBusy = Property(bool, lambda self: self._voice_enroll_busy, notify=securityChanged)
+    voiceEnrollText = Property(str, lambda self: self._voice_enroll_text, notify=securityChanged)
+
+    def _security_locked(self) -> bool:
+        try:
+            return bool(self._security.session_locked())
+        except Exception:  # noqa: BLE001
+            return self._session_locked
+
+    def _sync_security_flags(self, *, emit: bool = True) -> None:
+        try:
+            self._pin_set = bool(self._security.pin_is_set())
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self._session_locked = bool(self._security.session_locked())
+        except Exception:  # noqa: BLE001
+            self._session_locked = False
+        try:
+            raw_alerts = self._security.alerts() or []
+            alerts: list[dict[str, Any]] = []
+            for alert in raw_alerts:
+                if isinstance(alert, dict):
+                    alerts.append(
+                        {
+                            "timestamp": str(alert.get("timestamp", "") or ""),
+                            "detail": str(alert.get("detail", "") or ""),
+                        }
+                    )
+                else:
+                    alerts.append({"timestamp": "", "detail": str(alert)})
+            self._security_alerts = alerts[-20:][::-1]
+        except Exception:  # noqa: BLE001
+            pass
+        if emit:
+            self.securityChanged.emit()
+
+    def _set_security_message(self, text: str, ok: bool) -> None:
+        self._security_message = str(text or "")
+        self._security_message_ok = bool(ok)
+
+    @staticmethod
+    def _pin_success(message: str) -> bool:
+        low = (message or "").lower()
+        return low.startswith("pin set") or low.startswith("pin changed") or "now locked" in low
+
+    @Slot()
+    def refreshSecurity(self) -> None:
+        self._sync_security_flags(emit=False)
+        try:
+            self._voiceprint_enrolled = bool(self._security.voiceprint_enrolled())
+        except Exception:  # noqa: BLE001
+            self._voiceprint_enrolled = False
+        try:
+            self._face_available = bool(self._security.face_available())
+        except Exception:  # noqa: BLE001
+            self._face_available = False
+        try:
+            ready = self._security.voice_enroll_ready()
+            if isinstance(ready, dict):
+                self._voice_enroll_ready = bool(ready.get("ready"))
+                reasons = ready.get("reasons") or []
+                self._voice_enroll_reason = "; ".join(str(reason) for reason in reasons)
+            else:
+                self._voice_enroll_ready = False
+                self._voice_enroll_reason = ""
+        except Exception as exc:  # noqa: BLE001
+            self._voice_enroll_ready = False
+            self._voice_enroll_reason = str(exc)
+        self.securityChanged.emit()
+
+    @Slot(str, str, result=bool)
+    def setPin(self, new_pin: str, old_pin: str = "") -> bool:
+        pin = (new_pin or "").strip()
+        old = (old_pin or "").strip()
+        try:
+            message = str(self._security.set_pin(pin, old or None))
+        except Exception as exc:  # noqa: BLE001
+            message = str(exc) or "Could not set PIN"
+        ok = self._pin_success(message)
+        self._set_security_message(message, ok)
+        self._sync_security_flags(emit=False)
+        self.securityChanged.emit()
+        self.toast.emit(message or ("PIN saved" if ok else "Could not set PIN"), "ok" if ok else "error")
+        return ok
+
+    @Slot(str, str, result=bool)
+    def changePin(self, old_pin: str, new_pin: str) -> bool:
+        return self.setPin(new_pin, old_pin)
+
+    @Slot(str, result=bool)
+    def unlockSession(self, pin: str) -> bool:
+        entered = (pin or "").strip()
+        if not entered:
+            self._set_security_message("Enter your PIN.", False)
+            self.securityChanged.emit()
+            return False
+        try:
+            message = str(self._security.verify_pin(entered))
+        except Exception as exc:  # noqa: BLE001
+            message = str(exc) or "PIN check failed"
+        ok = message.lower().startswith("unlocked")
+        self._set_security_message(message, ok)
+        self._sync_security_flags(emit=False)
+        self.securityChanged.emit()
+        if ok:
+            self.toast.emit("Unlocked", "ok")
+        return ok
+
+    @Slot(result=bool)
+    def unlockWithFace(self) -> bool:
+        try:
+            result = self._security.face_verify()
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "error": str(exc)}
+        data = result if isinstance(result, dict) else {}
+        ok = bool(data.get("ok"))
+        if ok:
+            try:
+                self._security.unlock("face")
+            except Exception:  # noqa: BLE001
+                pass
+            self._set_security_message("Unlocked with Windows Hello.", True)
+            self.toast.emit("Unlocked with Windows Hello", "ok")
+        else:
+            self._set_security_message(str(data.get("error") or "Windows Hello failed."), False)
+        self._sync_security_flags(emit=False)
+        self.securityChanged.emit()
+        return ok
+
+    @Slot(result=bool)
+    def lockNow(self) -> bool:
+        try:
+            message = str(self._security.lock())
+        except Exception as exc:  # noqa: BLE001
+            message = str(exc) or "Could not lock"
+        low = message.lower()
+        ok = "locked" in low and "no pin" not in low
+        self._set_security_message(message, ok)
+        self._sync_security_flags(emit=False)
+        self.securityChanged.emit()
+        self.toast.emit(message, "ok" if ok else "warn")
+        return ok
+
+    @Slot()
+    def openFaceSettings(self) -> None:
+        try:
+            result = self._security.open_face_settings()
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "error": str(exc)}
+        data = result if isinstance(result, dict) else {}
+        if not data.get("ok"):
+            self.toast.emit(str(data.get("error") or "Could not open Windows Hello settings"), "warn")
+
+    @Slot()
+    def resetVoiceprint(self) -> None:
+        try:
+            result = self._security.voice_reset()
+        except Exception as exc:  # noqa: BLE001
+            result = {"ok": False, "error": str(exc)}
+        data = result if isinstance(result, dict) else {}
+        if data.get("ok"):
+            self._voiceprint_enrolled = False
+            self._voice_enroll_samples = []
+            self._voice_enroll_text = "Voiceprint reset."
+            self.toast.emit("Voiceprint reset", "ok")
+        else:
+            self.toast.emit(str(data.get("error") or "Could not reset voiceprint"), "warn")
+        self.securityChanged.emit()
+
+    @Slot()
+    def captureVoiceSample(self) -> None:
+        if self._voice_enroll_busy:
+            return
+        security = self._security
+        try:
+            ready = security.voice_enroll_ready()
+            if isinstance(ready, dict):
+                ready_ok = bool(ready.get("ready"))
+                reasons = "; ".join(str(reason) for reason in (ready.get("reasons") or []))
+            else:
+                ready_ok = False
+                reasons = ""
+        except Exception as exc:  # noqa: BLE001
+            ready_ok = False
+            reasons = str(exc)
+        self._voice_enroll_ready = ready_ok
+        self._voice_enroll_reason = reasons
+        if not ready_ok:
+            self._voice_enroll_text = f"Voiceprint not ready: {reasons or 'missing components'}"
+            self.securityChanged.emit()
+            self.toast.emit("Voiceprint is not ready on this machine", "warn")
+            return
+        step = len(self._voice_enroll_samples) + 1
+        self._voice_enroll_text = f"Recording sample {step} of {self._voice_enroll_needed}…"
+        self._voice_enroll_busy = True
+        self.securityChanged.emit()
+
+        def work() -> None:
+            try:
+                sample = security.voice_capture_sample(5)
+            except Exception as exc:  # noqa: BLE001
+                sample = {"ok": False, "error": str(exc)}
+            self._voiceSampleDone.emit(sample if isinstance(sample, dict) else {"ok": False})
+
+        threading.Thread(target=work, name="maya-qml-voice-sample", daemon=True).start()
+
+    def _on_voice_sample(self, sample: object) -> None:
+        self._voice_enroll_busy = False
+        data = sample if isinstance(sample, dict) else {}
+        if not data.get("ok"):
+            self._voice_enroll_text = f"Capture failed: {data.get('error') or 'unknown error'}"
+            self.securityChanged.emit()
+            self.toast.emit("Could not record voice sample", "error")
+            return
+        transcript = str(data.get("text") or "").strip()
+        self._voice_enroll_samples.append({"text": transcript, "vector": data.get("vector")})
+        count = len(self._voice_enroll_samples)
+        if count < self._voice_enroll_needed:
+            self._voice_enroll_text = f"Sample {count} of {self._voice_enroll_needed} recorded. Click again."
+            self.securityChanged.emit()
+            return
+        self._voice_enroll_text = "Enrolling voiceprint…"
+        self.securityChanged.emit()
+        transcripts = [str(item.get("text") or "") for item in self._voice_enroll_samples]
+        vectors = [item.get("vector") for item in self._voice_enroll_samples]
+        security = self._security
+        self._voice_enroll_busy = True
+
+        def work() -> None:
+            try:
+                result = security.voice_enroll(transcripts, vectors)
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            self._voiceEnrolled.emit(result if isinstance(result, dict) else {"ok": False})
+
+        threading.Thread(target=work, name="maya-qml-voice-enroll", daemon=True).start()
+
+    def _on_voice_enrolled(self, result: object) -> None:
+        self._voice_enroll_busy = False
+        data = result if isinstance(result, dict) else {}
+        if data.get("ok"):
+            self._voice_enroll_samples = []
+            self._voice_enroll_text = "Voiceprint enrolled."
+            self._voiceprint_enrolled = True
+            self.toast.emit("Voiceprint enrolled", "ok")
+        else:
+            self._voice_enroll_text = f"Enrollment failed: {data.get('error') or 'unknown error'}"
+            self._voice_enroll_samples = []
+            self.toast.emit("Voiceprint enrollment failed", "error")
+        self.securityChanged.emit()
+
+    # -- settings -----------------------------------------------------
+
+    settingsData = Property(
+        "QVariantMap", lambda self: dict(self._settings_data), notify=settingsChanged
+    )
+    settingsPath = Property(
+        str,
+        lambda self: str(getattr(self._repository, "path", "") or ""),
+        constant=True,
+    )
+    windowStartWidth = Property(
+        int,
+        lambda self: int(self._settings_data.get("ui.window_width") or 1180),
+        notify=settingsChanged,
+    )
+    windowStartHeight = Property(
+        int,
+        lambda self: int(self._settings_data.get("ui.window_height") or 760),
+        notify=settingsChanged,
+    )
+
+    @Slot()
+    def reloadSettings(self) -> None:
+        self._settings_data = self._load_settings_map()
+        self._theme.set_mode(str(self._settings_data.get("ui.theme", DEFAULT_MODE)))
+        self.settingsChanged.emit()
+
+    @Slot("QVariantMap", result=bool)
+    def saveSettings(self, changes: object) -> bool:
+        if not isinstance(changes, dict):
+            return False
+        cleaned: dict[str, Any] = {}
+        for key, raw in changes.items():
+            value = _plain_value(raw)
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            cleaned[str(key)] = value
+        if not cleaned:
+            return True
+        try:
+            self._repository.update(cleaned)
+        except Exception as exc:  # noqa: BLE001 - show validation / IO errors
+            self.toast.emit(str(exc) or "Could not save settings", "error")
+            return False
+        theme_changed = "ui.theme" in cleaned
+        for key in cleaned:
+            try:
+                self._settings_data[key] = _plain_value(self._repository.get(key, cleaned[key]))
+            except Exception:  # noqa: BLE001
+                self._settings_data[key] = cleaned[key]
+        if theme_changed:
+            self._theme.set_mode(str(self._settings_data.get("ui.theme", DEFAULT_MODE)))
+        self.settingsChanged.emit()
+        cloud_or_engine_changed = any(
+            key.startswith("cloud.") or key.startswith("engine.") for key in cleaned
+        )
+        if cloud_or_engine_changed:
+            if self._chat_cloud and not (self.cloudAvailable and self.cloudEnabled):
+                self._chat_cloud = False
+            self.chatChanged.emit()
+        engine_connection_changed = any(
+            key
+            in {
+                "engine.enabled",
+                "engine.host",
+                "engine.model",
+                "engine.hardware",
+                "engine.npu_model",
+            }
+            for key in cleaned
+        )
+        if engine_connection_changed:
+            self.refreshEngineHealth()
+        self.toast.emit("Settings saved", "ok")
+        return True
+
+    @Slot(str, result=bool)
+    def saveCloudKey(self, key: str) -> bool:
+        cleaned = (key or "").strip()
+        if not cleaned:
+            self.toast.emit("Enter a Gemini API key first", "warn")
+            return False
+        cloud = self._cloud
+        if cloud is None or not hasattr(cloud, "save_api_key"):
+            self.toast.emit("Cloud AI is not available", "error")
+            return False
+        try:
+            result = cloud.save_api_key(cleaned)
+        except Exception as exc:  # noqa: BLE001 - shown as a toast, never crash
+            self.toast.emit(str(exc) or "Could not save the API key", "error")
+            return False
+        if not isinstance(result, dict) or not result.get("ok"):
+            error = result.get("error") if isinstance(result, dict) else ""
+            self.toast.emit(str(error) or "Could not save the API key", "error")
+            return False
+        if self._chat_cloud and not (self.cloudAvailable and self.cloudEnabled):
+            self._chat_cloud = False
+        self.chatChanged.emit()
+        self.toast.emit("Gemini key saved to .env (value never shown)", "ok")
+        return True
+
+    @Slot()
+    def dismissBanner(self) -> None:
+        if not self._chat_banner and not self._chat_banner_kind:
+            return
+        self._chat_banner = ""
+        self._chat_banner_kind = ""
+        self.chatChanged.emit()
+
+    @Slot(int, int)
+    def saveWindowSize(self, width: int, height: int) -> None:
+        try:
+            w = max(800, min(3840, int(width)))
+            h = max(600, min(2160, int(height)))
+        except (TypeError, ValueError):
+            return
+        if (
+            w == self._settings_data.get("ui.window_width")
+            and h == self._settings_data.get("ui.window_height")
+        ):
+            return
+        try:
+            self._repository.update({"ui.window_width": w, "ui.window_height": h})
+        except Exception:  # noqa: BLE001 - never block closing
+            return
+        self._settings_data["ui.window_width"] = w
+        self._settings_data["ui.window_height"] = h
+        self.settingsChanged.emit()
+
+
+def _plain_value(value: Any) -> Any:
+    """Convert YAML/Qt container values into plain Python types for QML."""
+    if isinstance(value, Mapping):
+        return {str(key): _plain_value(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain_value(item) for item in value]
+    if isinstance(value, str | int | float | bool) or value is None:
+        return value
+    return str(value)
+

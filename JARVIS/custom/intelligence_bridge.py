@@ -79,7 +79,11 @@ OPERATING_RULES = """## Operating Rules (strict)
 def _inferred_reply_language(prompt: str) -> str | None:
     """Tanglish-only personas (Maya's girlfriend prompt) pin the reply language."""
     lowered = (prompt or "").lower()
-    if "tanglish only" in lowered or "tanglish-la mattum" in lowered:
+    if (
+        "tanglish only" in lowered
+        or "tanglish-la mattum" in lowered
+        or "roman-script tanglish" in lowered
+    ):
         return "tanglish"
     return None
 

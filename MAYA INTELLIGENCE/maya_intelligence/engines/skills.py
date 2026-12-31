@@ -60,6 +60,19 @@ _GREETING_RE = re.compile(
     re.IGNORECASE,
 )
 _CALL_NAME_RE = re.compile(r"^\s*(?:maya|da)\s*[!?.,]*\s*$", re.IGNORECASE)
+_GOODNIGHT_RE = re.compile(
+    r"^\s*(?:good\s*night|goodnight|iravu\s+vanakkam)(?:\s+(?:maya|da|di))*\s*[!?.,]*\s*$",
+    re.IGNORECASE,
+)
+_GOODMORNING_RE = re.compile(
+    r"^\s*(?:good\s*morning|goodmorning|kaalai\s+vanakkam)(?:\s+(?:maya|da|di))*\s*[!?.,]*\s*$",
+    re.IGNORECASE,
+)
+_GOODEVENING_RE = re.compile(
+    r"^\s*(?:good\s*evening|goodevening|saayangaalam\s+vanakkam)"
+    r"(?:\s+(?:maya|da|di))*\s*[!?.,]*\s*$",
+    re.IGNORECASE,
+)
 
 
 def try_greeting(text: str, language: str = "english") -> str | None:
@@ -71,6 +84,24 @@ def try_greeting(text: str, language: str = "english") -> str | None:
         if language == "tanglish":
             return "Sollu da, naan inga dhaan irukken."
         return "Yes? What do you need?"
+    if _GOODNIGHT_RE.match(stripped):
+        if language == "tamil":
+            return "இனிய இரவு! நன்றாகத் தூங்குங்கள்."
+        if language == "tanglish":
+            return "Good night da! Nalla thoongu."
+        return "Good night! Sleep well."
+    if _GOODMORNING_RE.match(stripped):
+        if language == "tamil":
+            return "காலை வணக்கம்! எப்படி இருக்கிறீர்கள்?"
+        if language == "tanglish":
+            return "Good morning da! Epdi irukka?"
+        return "Good morning! How are you?"
+    if _GOODEVENING_RE.match(stripped):
+        if language == "tamil":
+            return "மாலை வணக்கம்! எப்படி இருக்கிறீர்கள்?"
+        if language == "tanglish":
+            return "Good evening da! Epdi irukka?"
+        return "Good evening! How are you?"
     if not _GREETING_RE.match(stripped):
         return None
     if language == "tamil":

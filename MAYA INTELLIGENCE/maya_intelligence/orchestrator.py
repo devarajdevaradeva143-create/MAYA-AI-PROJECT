@@ -11,24 +11,30 @@ so a small local model cannot get them wrong.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .adapters import (
-    EngineAdapter,
-    PCAdapter,
     AssistantAdapter,
+    EngineAdapter,
     KnowledgeAdapter,
     LanguageAdapter,
+    PCAdapter,
     VoiceAdapter,
 )
-from .engines import IQEngine, EQEngine, AQEngine
+from .config import get_db_path, load_persona
+from .engines import AQEngine, EQEngine, IQEngine
 from .engines.skills import resolve_skill
-from .language import detect_language, language_directive, has_tamil_script
+from .language import (
+    detect_language,
+    has_tamil_script,
+    infer_reply_language,
+    language_directive,
+)
 from .memory import MemoryStore
-from .config import load_persona, get_db_path
 
 
 #: Intents that must always go through the action/planning path.
@@ -180,11 +186,11 @@ class Orchestrator:
         self._language = LanguageAdapter()
         self._voice = VoiceAdapter()
         try:
-            from maya_intelligence.adapters.screen import ScreenAdapter
-            from maya_intelligence.adapters.system import SystemAdapter
             from maya_intelligence.adapters.browser import BrowserAdapter
             from maya_intelligence.adapters.files import FilesAdapter
             from maya_intelligence.adapters.office import OfficeAdapter
+            from maya_intelligence.adapters.screen import ScreenAdapter
+            from maya_intelligence.adapters.system import SystemAdapter
             self._screen = ScreenAdapter()
             self._system = SystemAdapter()
             self._browser = BrowserAdapter()
@@ -205,7 +211,12 @@ class Orchestrator:
 
         # Engines
         self._persona = persona or load_persona()
-        self._reply_language = self._normalize_reply_language(reply_language)
+        # A Tanglish-default persona pins the reply language even when the
+        # caller does not pass one (keeps greetings/phrases consistent).
+        self._reply_language = (
+            self._normalize_reply_language(reply_language)
+            or infer_reply_language(self._persona)
+        )
         self._iq = IQEngine(self._engine, self._knowledge, self._persona)
         self._eq = EQEngine()
         # AQ uses original confirm_fn (single message), pc_control uses gate_confirm (action, item)

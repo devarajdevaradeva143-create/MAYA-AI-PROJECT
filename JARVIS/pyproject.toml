@@ -21,6 +21,8 @@ dependencies = [
     "uvicorn>=0.30",
     "pydantic>=2",
     "python-multipart>=0.0.9",
+    # Offline Tanglish / Indic language detection (9.5 MB, NumPy-only).
+    "lipi-lid>=2.0.2",
 ]
 
 [project.optional-dependencies]

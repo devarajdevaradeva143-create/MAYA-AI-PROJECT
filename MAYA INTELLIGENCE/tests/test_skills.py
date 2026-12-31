@@ -65,6 +65,18 @@ def test_datetime_tanglish():
     assert answer.startswith("Ippo ")
 
 
+def test_time_specific_greetings():
+    from maya_intelligence.engines.skills import try_greeting
+
+    assert try_greeting("good night da", "tanglish") == "Good night da! Nalla thoongu."
+    assert try_greeting("good morning da", "tanglish") == "Good morning da! Epdi irukka?"
+    assert try_greeting("good evening da", "tanglish") == "Good evening da! Epdi irukka?"
+    assert try_greeting("hii", "tanglish") == "Vanakkam da! Epdi irukka? Enna panra?"
+    assert try_greeting("maya", "tanglish") == "Sollu da, naan inga dhaan irukken."
+    assert try_greeting("good night", "english") == "Good night! Sleep well."
+    assert "இரவு" in try_greeting("good night", "tamil")
+
+
 def test_identity_matches_language():
     from maya_intelligence.engines.skills import try_identity
 

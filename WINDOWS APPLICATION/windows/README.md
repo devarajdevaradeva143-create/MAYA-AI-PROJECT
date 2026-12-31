@@ -1,10 +1,12 @@
 # Laptop — Windows
 
-Maya AI desktop app for Windows (PySide6, Python 3.13) — a 3-language hybrid
-with a Rust security sidecar (`maya_core.exe`) and a C++ audio DLL
-(`maya_native.dll`), both with automatic Python fallback.
+Maya AI desktop app for Windows (PySide6 + QML/Qt Quick, Python 3.13) — a
+3-language hybrid with a Rust security sidecar (`maya_core.exe`) and a C++
+audio DLL (`maya_native.dll`), both with automatic Python fallback.
 
-- UI: PySide6 (Python 3.13)
+- UI: QML (Qt Quick) desktop shell over the Python backend, with the original
+  PySide6 Qt Widgets shell kept as a classic fallback (`--classic-ui` or
+  `MAYA_UI=classic`; also used automatically if QML cannot load).
 - Engine: `JARVIS\custom` reuse
 - Native cores: Rust PBKDF2/SHA-256/HMAC/random + C++ mic DSP (`native\`)
 - Phone server: FastAPI `:8420`
@@ -25,11 +27,17 @@ docs\API-CONTRACT.md
 ## Status
 
 Build complete — all 7 pages wired (chat, voice, monitor, phone remote, teacher, security, settings). PC Control page removed from the UI; phone-server PC actions remain.
-416 tests pass (1 skipped), ruff clean. One-folder build at `dist\mayaai\mayaai.exe`
+444 tests pass (1 skipped), ruff clean. One-folder build at `dist\mayaai\mayaai.exe`
 (folder build = no per-launch `%TEMP%` extraction, opens in ~2 s instead of ~18 s)
 with the native cores bundled in `_internal\native\`.
 
 ### Implemented
+- QML desktop UI (default): `app/qml/` (`main.qml` + `components/` + `pages/`)
+  driven by `app/ui/qml_bridge.py` and `app/ui/qml_app.py` — glass cards,
+  sidebar navigation, all 7 pages (Chat, Voice, Monitor, Phone Remote,
+  Teacher, Security, Settings), live theme tokens from `app/ui/theme.py`,
+  glyph icons via `MayaGlyphProvider`, close/minimize-to-tray; no QML in the
+  Python hot path, blocking work stays on worker threads and emits Qt signals.
 - Chat: streaming, Stop, Retry, persona switch, history persistence
 - Voice: STT, TTS, clap wake, name wake, Voice page
 - PC control: 15 actions + confirm dialog for risky ones
@@ -59,11 +67,15 @@ variable. See `docs\WINDOWS-APP.md` for the resolution order.
 
 ```powershell
 cd "WINDOWS APPLICATION\windows"
-.\.venv\Scripts\python.exe -m app                # GUI
+.\.venv\Scripts\python.exe -m app                # GUI (QML shell)
+.\.venv\Scripts\python.exe -m app --classic-ui   # classic Qt Widgets shell
 .\.venv\Scripts\python.exe -m app --tray         # start in tray
 .\.venv\Scripts\python.exe -m app --headless     # phone server only
 .\.venv\Scripts\python.exe -m app --native-status # print Rust/C++ backend status
 ```
+
+Set `MAYA_UI=classic` (environment variable) to force the classic widgets
+shell, or `MAYA_QML_DIR=<folder>` to load `main.qml` from another folder.
 
 ### Native cores (Rust + C++)
 

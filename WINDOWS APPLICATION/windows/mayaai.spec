@@ -63,6 +63,11 @@ a = Analysis(
             os.path.join(SPECPATH, "app", "ui", "assets"),
             os.path.join("app", "ui", "assets"),
         ),
+        # QML desktop shell (Qt Quick UI).
+        (
+            os.path.join(SPECPATH, "app", "qml"),
+            os.path.join("app", "qml"),
+        ),
     ] + vosk_datas + cmudict_datas + uraikal_datas + onnx_datas \
       + faster_whisper_datas + piper_datas + soundfile_datas + scipy_datas \
       + aiortc_datas + av_datas + srtp_datas,
@@ -89,6 +94,10 @@ a = Analysis(
         'Engine.backends.gpu', 'Engine.backends.gpu.backend',
         'Engine.backends.npu', 'Engine.backends.npu.backend',
         'faster_whisper', 'piper', 'soundfile',
+        # QML desktop shell: hooks collect QtQuick/QtQuickControls2 plugins and
+        # the PySide6 qml import tree (Basic style, Layouts, Window).
+        'app.ui.qml_app', 'app.ui.qml_bridge',
+        'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickControls2',
     ] + vosk_hidden + cmudict_hidden + uraikal_hidden + onnx_hidden \
       + faster_whisper_hidden + piper_hidden + soundfile_hidden + scipy_hidden \
       + aiortc_hidden + av_hidden + srtp_hidden,
