@@ -22,6 +22,7 @@ PAGE_FILES = {
     "chat": "pages/ChatPage.qml",
     "voice": "pages/VoicePage.qml",
     "monitor": "pages/MonitorPage.qml",
+    "world_explorer": "pages/WorldExplorerPage.qml",
     "phone_remote": "pages/PhoneRemotePage.qml",
     "teacher": "pages/TeacherPage.qml",
     "security": "pages/SecurityPage.qml",
@@ -217,6 +218,18 @@ class FakeWake:
         self.stopped += 1
 
 
+class FakeWorldExplorer:
+    def __init__(self) -> None:
+        self.running = False
+        self.url = ""
+        self.last_error = "test offline"
+        self.start_calls = 0
+
+    def start(self) -> None:
+        self.start_calls += 1
+        raise RuntimeError(self.last_error)
+
+
 class FakeMonitor:
     def __init__(self) -> None:
         self.snapshot_data: dict[str, Any] = {
@@ -361,6 +374,7 @@ def _make_shell(qapp: QApplication) -> SimpleNamespace:
     teacher = FakeTeacher()
     security = FakeSecurity()
     tokens = FakeTokenStore()
+    world_explorer = FakeWorldExplorer()
     bridge = QmlBridge(
         repository=repo,
         theme=QmlTheme("dark"),
@@ -373,6 +387,7 @@ def _make_shell(qapp: QApplication) -> SimpleNamespace:
         teacher=teacher,
         security=security,
         token_store=tokens,
+        world_explorer=world_explorer,
     )
     qml_engine = QQmlApplicationEngine()
     errors: list[str] = []
@@ -394,6 +409,7 @@ def _make_shell(qapp: QApplication) -> SimpleNamespace:
         teacher=teacher,
         security=security,
         tokens=tokens,
+        world_explorer=world_explorer,
         controller=controller,
         window=window,
         qml_engine=qml_engine,
@@ -475,6 +491,16 @@ def test_qml_teacher_lesson_and_answer(shell, qapp) -> None:
     drain(qapp, 0.05)
     assert shell.bridge.teacherResult.get("correct") is True
     assert shell.teacher.checked == ["children"]
+    assert shell.errors == []
+
+
+def test_qml_world_explorer_starts_server_and_shows_error(shell, qapp) -> None:
+    shell.bridge.navigate("world_explorer")
+    assert wait_until(qapp, lambda: shell.world_explorer.start_calls == 1)
+    assert wait_until(qapp, lambda: not shell.bridge.worldExplorerBusy)
+    drain(qapp, 0.08)
+    assert shell.bridge.worldExplorerUrl == ""
+    assert "test offline" in shell.bridge.worldExplorerError
     assert shell.errors == []
 
 

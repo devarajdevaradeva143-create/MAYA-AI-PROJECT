@@ -43,6 +43,12 @@ PAGE_META: tuple[tuple[str, str, str, str], ...] = (
     ("chat", "Chat", "chat", "Talk with Maya — local AI assistant"),
     ("voice", "Voice", "waveform", "Speech recognition and natural text-to-speech"),
     ("monitor", "Monitoring", "chip", "Live CPU, memory, GPU, disk and network telemetry"),
+    (
+        "world_explorer",
+        "World Explorer",
+        "globe",
+        "Interactive 3D Earth — offline globe with optional Google live maps",
+    ),
     ("phone_remote", "Phone Remote", "phone", "Pair your phone and control it locally"),
     ("teacher", "English Teacher", "book", "Daily word, grammar, pronunciation and idioms"),
     ("security", "Security", "shield", "PIN lock, session state and unauthorized alerts"),
@@ -192,6 +198,7 @@ class QmlBridge(QObject):
     teacherChanged = Signal()
     securityChanged = Signal()
     settingsChanged = Signal()
+    worldExplorerChanged = Signal()
     toast = Signal(str, str)  # message, kind: info | ok | warn | error
 
     # -- private worker -> GUI signals --------------------------------
@@ -222,6 +229,7 @@ class QmlBridge(QObject):
     _teacherLessonFailed = Signal(str)
     _voiceSampleDone = Signal(object)
     _voiceEnrolled = Signal(object)
+    _worldExplorerDone = Signal(bool, str)
 
     def __init__(
         self,
@@ -237,12 +245,14 @@ class QmlBridge(QObject):
         teacher: TeacherService | None = None,
         security: SecurityService | None = None,
         token_store: Any | None = None,
+        world_explorer: Any | None = None,
         tray_available: bool = False,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._repository = repository or SettingsRepository()
         self._tray_available = bool(tray_available)
+        self._world_explorer = world_explorer
 
         mode = str(self._repository.get("ui.theme", DEFAULT_MODE) or DEFAULT_MODE)
         if isinstance(theme, QmlTheme):
@@ -301,6 +311,12 @@ class QmlBridge(QObject):
         self._monitor_updated_at = 0
         self._monitor_busy = False
         self._monitor_error = ""
+
+        # -- world explorer -------------------------------------------
+        self._world_explorer_url = ""
+        self._world_explorer_error = ""
+        self._world_explorer_busy = False
+        self._world_explorer_starting = False
 
         # -- phone server / pairing / devices -------------------------
         self._token_store_override = token_store
@@ -407,6 +423,7 @@ class QmlBridge(QObject):
         self._teacherLessonFailed.connect(self._on_teacher_failed, queued)
         self._voiceSampleDone.connect(self._on_voice_sample, queued)
         self._voiceEnrolled.connect(self._on_voice_enrolled, queued)
+        self._worldExplorerDone.connect(self._on_world_explorer_done, queued)
 
         # OS colour-scheme changes for `system` theme.
         try:
@@ -548,6 +565,15 @@ class QmlBridge(QObject):
         lambda self: bool(self._settings_data.get("ui.minimize_to_tray", False)),
         notify=settingsChanged,
     )
+    worldExplorerUrl = Property(
+        str, lambda self: self._world_explorer_url, notify=worldExplorerChanged
+    )
+    worldExplorerBusy = Property(
+        bool, lambda self: self._world_explorer_busy, notify=worldExplorerChanged
+    )
+    worldExplorerError = Property(
+        str, lambda self: self._world_explorer_error, notify=worldExplorerChanged
+    )
 
     @Slot(str)
     def navigate(self, key: str) -> None:
@@ -561,6 +587,8 @@ class QmlBridge(QObject):
             self.refreshVoiceStatus()
         elif key == "monitor":
             self.refreshMonitor()
+        elif key == "world_explorer":
+            self.ensureWorldExplorer()
         elif key == "phone_remote":
             self.refreshServerState()
             self.refreshDevices()
@@ -575,6 +603,63 @@ class QmlBridge(QObject):
             {"key": key, "label": label, "icon": icon, "subtitle": subtitle}
             for key, label, icon, subtitle in PAGE_META
         ]
+
+    # -- world explorer -----------------------------------------------
+
+    @Slot()
+    def ensureWorldExplorer(self) -> None:
+        """Start the loopback World Explorer server once (background)."""
+        if self._world_explorer_url or self._world_explorer_starting:
+            return
+        self._world_explorer_starting = True
+        self._world_explorer_busy = True
+        self._world_explorer_error = ""
+        self.worldExplorerChanged.emit()
+        service_override = self._world_explorer
+
+        def work() -> None:
+            try:
+                service = service_override
+                if service is None:
+                    from app.services.world_explorer_service import (
+                        shared_world_explorer,
+                    )
+
+                    service = shared_world_explorer()
+                if not getattr(service, "running", False):
+                    service.start()
+                url = str(getattr(service, "url", "") or "")
+                if not url:
+                    error = str(getattr(service, "last_error", "") or "")
+                    raise RuntimeError(
+                        error or "World Explorer server did not report a URL"
+                    )
+                self._worldExplorerDone.emit(True, url)
+            except Exception as exc:  # noqa: BLE001 - surface error in the page
+                self._worldExplorerDone.emit(False, str(exc))
+
+        threading.Thread(
+            target=work, name="maya-world-explorer-start", daemon=True
+        ).start()
+
+    @Slot()
+    def retryWorldExplorer(self) -> None:
+        if self._world_explorer_starting:
+            return
+        self._world_explorer_url = ""
+        self._world_explorer_error = ""
+        self.ensureWorldExplorer()
+
+    def _on_world_explorer_done(self, ok: bool, payload: str) -> None:
+        self._world_explorer_starting = False
+        self._world_explorer_busy = False
+        if ok:
+            self._world_explorer_url = payload
+            self._world_explorer_error = ""
+        else:
+            self._world_explorer_url = ""
+            self._world_explorer_error = payload or "World Explorer could not start"
+        self.worldExplorerChanged.emit()
 
     # -- theme --------------------------------------------------------
 

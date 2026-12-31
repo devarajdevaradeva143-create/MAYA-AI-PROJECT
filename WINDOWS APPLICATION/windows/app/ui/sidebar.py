@@ -1,4 +1,4 @@
-"""Left navigation sidebar (logo, 7 sections, version footer)."""
+"""Left navigation sidebar (logo, 8 sections, version footer)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("chat", "chat", "Chat"),
     ("voice", "waveform", "Voice"),
     ("monitor", "chip", "Monitoring"),
+    ("world_explorer", "globe", "World Explorer"),
     ("phone_remote", "phone", "Phone Remote"),
     ("teacher", "book", "English Teacher"),
     ("security", "shield", "Security"),

@@ -41,6 +41,40 @@ aiortc_datas, aiortc_binaries, aiortc_hidden = collect_all("aiortc")
 av_datas, av_binaries, av_hidden = collect_all("av")
 srtp_datas, srtp_binaries, srtp_hidden = collect_all("pylibsrtp")
 
+# Embedded World Explorer (React + Cesium build); served on loopback by
+# app/services/world_explorer_service.py.
+WORLD_EXPLORER_DIST = os.path.join(
+    PROJECT_ROOT, "WORLD EXPLORER", "frontend", "dist"
+)
+APP_DATAS = [
+    (INTEL_ROOT, "MAYA INTELLIGENCE"),
+    (ENGINE_ROOT, os.path.join("MAYA AI", "Engine")),
+    # Persona fallback when the frozen build runs without the project tree.
+    (
+        os.path.join(MAYA_AI_ROOT, "persona"),
+        os.path.join("MAYA AI", "persona"),
+    ),
+    # UI assets (Voice/Chat background photo + icons).
+    (
+        os.path.join(SPECPATH, "app", "ui", "assets"),
+        os.path.join("app", "ui", "assets"),
+    ),
+    # QML desktop shell (Qt Quick UI).
+    (
+        os.path.join(SPECPATH, "app", "qml"),
+        os.path.join("app", "qml"),
+    ),
+]
+if os.path.isfile(os.path.join(WORLD_EXPLORER_DIST, "index.html")):
+    APP_DATAS.append(
+        (WORLD_EXPLORER_DIST, os.path.join("app", "world_explorer"))
+    )
+else:
+    print(
+        "[mayaai.spec] WARNING: World Explorer build missing; run "
+        "`npm run build` in WORLD EXPLORER/frontend"
+    )
+
 a = Analysis(
     ['app\\main.py'],
     pathex=[JARVIS_ROOT, INTEL_ROOT],
@@ -50,25 +84,7 @@ a = Analysis(
         + scipy_binaries + aiortc_binaries + av_binaries + srtp_binaries
         + NATIVE_BINARIES
     ),
-    datas=[
-        (INTEL_ROOT, "MAYA INTELLIGENCE"),
-        (ENGINE_ROOT, os.path.join("MAYA AI", "Engine")),
-        # Persona fallback when the frozen build runs without the project tree.
-        (
-            os.path.join(MAYA_AI_ROOT, "persona"),
-            os.path.join("MAYA AI", "persona"),
-        ),
-        # UI assets (Voice/Chat background photo + icons).
-        (
-            os.path.join(SPECPATH, "app", "ui", "assets"),
-            os.path.join("app", "ui", "assets"),
-        ),
-        # QML desktop shell (Qt Quick UI).
-        (
-            os.path.join(SPECPATH, "app", "qml"),
-            os.path.join("app", "qml"),
-        ),
-    ] + vosk_datas + cmudict_datas + uraikal_datas + onnx_datas \
+    datas=APP_DATAS + vosk_datas + cmudict_datas + uraikal_datas + onnx_datas \
       + faster_whisper_datas + piper_datas + soundfile_datas + scipy_datas \
       + aiortc_datas + av_datas + srtp_datas,
     hiddenimports=[
@@ -97,7 +113,12 @@ a = Analysis(
         # QML desktop shell: hooks collect QtQuick/QtQuickControls2 plugins and
         # the PySide6 qml import tree (Basic style, Layouts, Window).
         'app.ui.qml_app', 'app.ui.qml_bridge',
+        'app.services.world_explorer_service',
+        'app.ui.pages.world_explorer_page',
         'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickControls2',
+        # Embedded World Explorer browser (classic QWebEngineView + QML page).
+        'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets',
+        'PySide6.QtWebEngineQuick', 'PySide6.QtWebChannel',
     ] + vosk_hidden + cmudict_hidden + uraikal_hidden + onnx_hidden \
       + faster_whisper_hidden + piper_hidden + soundfile_hidden + scipy_hidden \
       + aiortc_hidden + av_hidden + srtp_hidden,

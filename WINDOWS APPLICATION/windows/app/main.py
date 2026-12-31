@@ -181,13 +181,31 @@ def run_gui(
     logger.info("Starting Maya AI desktop %s", __version__)
     _log_native_status(logger)
 
-    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtCore import QCoreApplication, QObject, Qt, Signal
     from PySide6.QtWidgets import QApplication
 
     from app.settings_repository import SettingsRepository
     from app.single_instance import SingleInstance
     from app.ui.main_window import MayaMainWindow
     from app.ui.theme import ThemeManager
+
+    use_classic = (
+        classic_ui or os.environ.get("MAYA_UI", "").strip().lower() == "classic"
+    )
+    if QApplication.instance() is None:
+        try:
+            QCoreApplication.setAttribute(
+                Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True
+            )
+        except Exception:  # noqa: BLE001 - required only for embedded WebEngine
+            pass
+        if not use_classic and not tray_only:
+            try:
+                from PySide6.QtWebEngineQuick import QtWebEngineQuick
+
+                QtWebEngineQuick.initialize()
+            except Exception as exc:  # noqa: BLE001 - page shows a clear fallback
+                logger.warning("Qt WebEngine Quick unavailable: %s", exc)
 
     app = QApplication.instance() or QApplication(list(argv) if argv else sys.argv)
     app.setApplicationName(APP_TITLE)
@@ -243,7 +261,6 @@ def run_gui(
     # falls back to the classic Qt Widgets window.
     qml_controller = None
     _main_window = None
-    use_classic = classic_ui or os.environ.get("MAYA_UI", "").strip().lower() == "classic"
     if not tray_only:
         if not use_classic:
             try:
@@ -362,6 +379,14 @@ def run_gui(
         from app.services.server_service import stop_shared_server
 
         stop_shared_server()
+        try:
+            from app.services.world_explorer_service import (
+                stop_shared_world_explorer,
+            )
+
+            stop_shared_world_explorer()
+        except Exception:  # noqa: BLE001 - never block shutdown
+            logger.debug("World Explorer shutdown failed", exc_info=True)
 
 
 def run_headless() -> int:

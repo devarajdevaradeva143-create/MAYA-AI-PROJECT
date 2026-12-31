@@ -35,6 +35,7 @@ from app.ui.pages.security_page import SecurityPage
 from app.ui.pages.settings_page import SettingsPage
 from app.ui.pages.teacher_page import TeacherPage
 from app.ui.pages.voice_page import VoicePage
+from app.ui.pages.world_explorer_page import WorldExplorerPage
 from app.ui.sidebar import NAV_ITEMS, Sidebar
 from app.ui.theme import DEFAULT_MODE, HEADER_HEIGHT, ThemeManager
 from app.ui.widgets.command_palette import CommandPalette, PaletteAction
@@ -52,6 +53,7 @@ NAV_SUBTITLES: dict[str, str] = {
     "chat": "Talk with Maya — local AI assistant",
     "voice": "Speech recognition and natural text-to-speech",
     "monitor": "Live CPU, memory, GPU, disk and network telemetry",
+    "world_explorer": "Interactive 3D Earth — offline globe with optional Google live maps",
     "phone_remote": "Pair your phone over the local network",
     "teacher": "Daily word, grammar, pronunciation and idioms",
     "security": "PIN lock, session state and unauthorized alerts",
@@ -62,6 +64,7 @@ PAGE_HINTS: dict[str, tuple[str, str]] = {
     "chat": ("•", "Streaming chat with Maya and the English Teacher arrives in Phase 3."),
     "voice": ("•", "Push-to-talk, TTS and wake words arrive in Phase 4."),
     "monitor": ("•", "CPU / RAM / GPU / battery cards arrive in Phase 6."),
+    "world_explorer": ("•", "Interactive 3D Earth with an offline Cesium globe."),
     "phone_remote": ("•", "Control paired phone: screen view, input, files arrive in Phase 12."),
     "teacher": ("•", "Grammar, vocabulary and pronunciation coaching arrive in Phase 7."),
     "security": ("•", "PIN lock, Windows Hello and the watchdog arrive in Phase 8."),
@@ -136,7 +139,7 @@ def _make_intelligence_bridge():
 
 
 class MayaMainWindow(QMainWindow):
-    """Seven-section shell; pages replace their placeholders phase by phase."""
+    """Eight-section shell; pages replace their placeholders phase by phase."""
 
     page_changed = Signal(str)
 
@@ -147,10 +150,12 @@ class MayaMainWindow(QMainWindow):
         chat: ChatService | None = None,
         security: SecurityService | None = None,
         tray_available: bool = False,
+        world_explorer: Any | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._repository = repository or SettingsRepository()
+        self._world_explorer = world_explorer
         self._chat = chat or ChatService(
             EngineAdapter(),
             intelligence=_make_intelligence_bridge(),
@@ -528,6 +533,8 @@ class MayaMainWindow(QMainWindow):
             page.settings_requested.connect(lambda: self.navigate("settings"))
         elif key == "monitor":
             page = MonitorPage()
+        elif key == "world_explorer":
+            page = WorldExplorerPage(service=self._world_explorer)
         elif key == "phone_remote":
             page = PhoneRemotePage(repository=self._repository)
             page.status_changed.connect(self.set_status)

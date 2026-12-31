@@ -378,6 +378,8 @@ ApplicationWindow {
                         return "pages/VoicePage.qml"
                     case "monitor":
                         return "pages/MonitorPage.qml"
+                    case "world_explorer":
+                        return "pages/WorldExplorerPage.qml"
                     case "phone_remote":
                         return "pages/PhoneRemotePage.qml"
                     case "teacher":

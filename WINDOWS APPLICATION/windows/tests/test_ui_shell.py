@@ -19,6 +19,16 @@ from app.ui.sidebar import NAV_ITEMS
 from app.ui.theme import DARK, LIGHT, ThemeManager
 from tests.fakes import FakeEngine
 
+
+class _FakeWorldExplorer:
+    running = False
+    url = ""
+    last_error = "test offline"
+
+    def start(self) -> None:
+        raise RuntimeError(self.last_error)
+
+
 SAMPLE = """# test settings (keep me)
 mode: offline
 
@@ -43,17 +53,23 @@ def repo(tmp_path: Path) -> SettingsRepository:
 def window(qtbot, repo: SettingsRepository, tmp_path: Path) -> MayaMainWindow:
     chat = ChatService(FakeEngine(), tmp_path / "chat_history.json", settings=repo)
     theme = ThemeManager(QApplication.instance(), "dark")
-    win = MayaMainWindow(repository=repo, theme=theme, chat=chat)
+    win = MayaMainWindow(
+        repository=repo,
+        theme=theme,
+        chat=chat,
+        world_explorer=_FakeWorldExplorer(),
+    )
     qtbot.addWidget(win)
     win.show()
     return win
 
 
-def test_sidebar_has_all_seven_sections(window: MayaMainWindow) -> None:
+def test_sidebar_has_all_eight_sections(window: MayaMainWindow) -> None:
     keys = tuple(key for key, _icon, _label in NAV_ITEMS)
 
     assert window.sidebar.keys() == keys
-    assert len(keys) == 7
+    assert len(keys) == 8
+    assert "world_explorer" in keys
 
 
 def test_navigation_switches_every_page(window: MayaMainWindow) -> None:
