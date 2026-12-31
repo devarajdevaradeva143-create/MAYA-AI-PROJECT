@@ -56,6 +56,7 @@ GLYPH_NAMES: frozenset[str] = frozenset(
         "volume",
         "translate",
         "chevron",
+        "arrow-left",
     }
 )
 
@@ -363,6 +364,10 @@ def paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> N
     elif glyph == "chevron":
         painter.drawLine(QPointF(9.2, 5.4), QPointF(15.8, 12.0))
         painter.drawLine(QPointF(15.8, 12.0), QPointF(9.2, 18.6))
+    elif glyph == "arrow-left":
+        painter.drawLine(QPointF(19.2, 12.0), QPointF(5.2, 12.0))
+        painter.drawLine(QPointF(11.2, 5.8), QPointF(4.9, 12.0))
+        painter.drawLine(QPointF(11.2, 18.2), QPointF(4.9, 12.0))
     elif glyph == "gear":
         painter.drawEllipse(QPointF(12.0, 12.0), 5.4, 5.4)
         painter.drawEllipse(QPointF(12.0, 12.0), 1.9, 1.9)

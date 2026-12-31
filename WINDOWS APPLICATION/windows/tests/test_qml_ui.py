@@ -518,6 +518,123 @@ def test_qml_shell_loads_and_each_page_renders(shell, qapp) -> None:
     assert shell.errors == []
 
 
+def test_qml_settings_classic_format_sources() -> None:
+    from app.ui.widgets.glyphs import GLYPH_NAMES
+
+    text = (qml_dir() / "pages" / "SettingsPage.qml").read_text(encoding="utf-8")
+    card = qml_dir() / "components" / "SettingsCard.qml"
+    assert card.is_file()
+    assert "arrow-left" in GLYPH_NAMES
+    assert 'name: "arrow-left"' in text
+    assert 'text: "Settings"' in text
+    assert "Search settings" not in text
+    assert "‹ Settings" not in text and 'text: "Back"' not in text
+    for category in (
+        "Appearance",
+        "Startup & tray",
+        "AI engine",
+        "Voice & wake",
+        "Cloud AI",
+        "Permissions & auto-lock",
+        "Phone server & connections",
+        "About",
+    ):
+        assert category in text, category
+    for key in (
+        "ui.theme",
+        "ui.close_to_tray",
+        "ui.minimize_to_tray",
+        "ui.start_minimized",
+        "engine.enabled",
+        "engine.host",
+        "engine.model",
+        "engine.hardware",
+        "engine.npu_model",
+        "engine.temperature",
+        "engine.max_tokens",
+        "wake.enabled",
+        "wake.name",
+        "wake.reply",
+        "voice.tts.engine",
+        "voice.tts.volume",
+        "cloud.enabled",
+        "permissions.read",
+        "permissions.edit",
+        "permissions.delete",
+        "permissions.shell",
+        "security.watchdog.idle_lock_minutes",
+        "security.watchdog.max_session_minutes",
+        "server.enabled",
+        "server.auto_start",
+        "server.host",
+        "server.port",
+        "server.pin_ttl_seconds",
+        "server.qr_ttl_seconds",
+        "phone_remote.enabled",
+        "bluetooth_remote.enabled",
+        "p2p.enabled",
+    ):
+        assert f'settingKey: "{key}"' in text, key
+    assert "cloud.system_prompt" in text
+    assert "saveCloudKey(" in text
+
+
+def test_qml_settings_home_detail_and_arrow_back(shell, qapp) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    content = shell.window.contentItem()
+    page = find_item(content, "settingsPage")
+    assert page is not None
+    assert page.property("detailKey") == ""
+    home = find_item(page, "settingsHome")
+    detail = find_item(page, "settingsDetail")
+    assert home is not None and detail is not None
+    assert home.property("visible") is True
+    assert detail.property("visible") is False
+
+    row = find_item(home, "settingsRow_appearance_0")
+    assert row is not None
+    center = row.mapToScene(QPointF(row.width() / 2, row.height() / 2))
+    QTest.mouseClick(
+        shell.window,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        center.toPoint(),
+    )
+    drain(qapp, 0.12)
+    assert page.property("detailKey") == "appearance"
+    assert home.property("visible") is False
+    assert detail.property("visible") is True
+
+    back = find_item(detail, "settingsBack")
+    assert back is not None
+    center = back.mapToScene(QPointF(back.width() / 2, back.height() / 2))
+    QTest.mouseClick(
+        shell.window,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        center.toPoint(),
+    )
+    drain(qapp, 0.12)
+    assert page.property("detailKey") == ""
+    assert home.property("visible") is True
+    assert detail.property("visible") is False
+    assert shell.errors == []
+
+
 def test_qml_chat_page_streams_reply(shell, qapp) -> None:
     shell.bridge.navigate("chat")
     drain(qapp, 0.05)
@@ -574,6 +691,85 @@ def test_qml_monitor_snapshot_renders(shell, qapp) -> None:
     assert shell.errors == []
 
 
+def test_qml_monitor_page_dashboard_with_npu(shell, qapp) -> None:
+    from PySide6.QtQuick import QQuickItem
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    shell.bridge.navigate("monitor")
+    assert wait_until(qapp, lambda: shell.bridge.monitorUpdatedAt > 0)
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "monitorPage")
+    assert page is not None
+    assert shell.bridge.hostName
+    assert shell.bridge.cpuName
+
+    def qml_value(value: Any) -> Any:
+        return value.toVariant() if hasattr(value, "toVariant") else value
+
+    cards = {card["key"]: card for card in qml_value(page.property("cards"))}
+    assert list(cards) == ["cpu", "ram", "storage", "gpu", "npu", "net"]
+    assert "NPU" in cards["npu"]["title"]
+    assert "AMD XDNA" in cards["npu"]["title"]
+    # Missing NPU / GPU counters show an em dash, never an invented %.
+    assert cards["npu"]["value"] == "—"
+    assert "50 TOPS" in cards["npu"]["detail"]
+    assert "usage N/A" in cards["npu"]["detail"]
+    assert cards["gpu"]["value"] == "—"
+    assert cards["cpu"]["value"] == "13%"
+    assert "8 cores" in cards["cpu"]["detail"]
+    assert "3.2 GHz" in cards["cpu"]["detail"]
+    assert "48°C" in cards["cpu"]["detail"]
+    assert "C:" in cards["storage"]["title"]
+    assert "476.0 GB" in cards["storage"]["title"]
+    assert "NETWORK" in cards["net"]["title"]
+
+    band = page.property("bandText")
+    assert "RAM" in band and "NPU" in band and "50 TOPS" in band
+    status = page.property("statusLine")
+    assert "System Status: Stable" in status
+    assert "Battery (82%) / AC Connected" in status
+    assert "Poll Rate: 2.0s" in status
+
+    assert list(qml_value(page.property("cpuHistory"))) == [12.5]
+    assert list(qml_value(page.property("npuHistory"))) == [None]
+    assert [item["value"] for item in qml_value(page.property("legendItems"))] == [
+        "13%",
+        "46%",
+        "44%",
+        "—",
+        "—",
+        "1.25 Mbps",
+    ]
+
+    # When the driver starts exposing a real NPU %, the card and NPU chart
+    # series pick it up (no fake placeholder values).
+    snap = shell.monitor.snapshot_data
+    snap["ts"] += 2
+    snap["npu"]["percent"] = 37.5
+    shell.bridge.refreshMonitor()
+    assert wait_until(
+        qapp,
+        lambda: any(
+            card["value"] == "38%" for card in qml_value(page.property("cards"))
+        ),
+    )
+    drain(qapp, 0.08)
+    cards = {card["key"]: card for card in qml_value(page.property("cards"))}
+    assert cards["npu"]["value"] == "38%"
+    assert "50 TOPS" in cards["npu"]["detail"]
+    assert "usage N/A" not in cards["npu"]["detail"]
+    assert list(qml_value(page.property("npuHistory"))) == [None, 37.5]
+    assert shell.errors == []
+
+
 def test_qml_voice_log_and_controls(shell, qapp) -> None:
     shell.bridge.navigate("voice")
     drain(qapp, 0.08)
@@ -618,6 +814,21 @@ def test_bridge_prefill_chat_opens_chat_with_draft(shell, qapp) -> None:
     shell.bridge.prefillChat("   ")
     assert shell.bridge.page == "voice"
     assert shell.bridge.chatDraft == ""
+
+
+def test_qml_sidebar_avatar_asset_bundled(qapp) -> None:
+    path = asset_path("maya_avatar.png")
+    assert path.is_file()
+    image = QImage(str(path))
+    assert not image.isNull()
+    assert image.width() == image.height() and image.width() >= 128
+    assert image.hasAlphaChannel()
+    # Rounded avatar art is pre-masked with transparent corners.
+    assert image.pixelColor(0, 0).alpha() == 0
+    assert image.pixelColor(image.width() // 2, image.height() // 2).alpha() > 200
+    main_text = (qml_dir() / "main.qml").read_text(encoding="utf-8")
+    assert "ui/assets/maya_avatar.png" in main_text
+    assert "Always with you" in main_text
 
 
 def test_qml_light_theme_pages_render(shell, qapp) -> None:

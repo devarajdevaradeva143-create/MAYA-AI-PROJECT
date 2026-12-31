@@ -229,58 +229,151 @@ ApplicationWindow {
                 border.width: 1
                 border.color: Theme.glassBorder
 
+                // Soft violet wash behind the Maya profile block.
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    anchors.topMargin: 1
-                    height: 1
-                    radius: 1
-                    color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.28)
-                    visible: false
+                    anchors.margins: 1
+                    height: 170
+                    radius: parent.radius - 1
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0.0
+                            color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b,
+                                           Theme.dark ? 0.20 : 0.12)
+                        }
+                        GradientStop {
+                            position: 1.0
+                            color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.0)
+                        }
+                    }
                 }
 
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 11
                     anchors.rightMargin: 11
-                    anchors.topMargin: 14
+                    anchors.topMargin: 12
                     anchors.bottomMargin: 11
                     spacing: 6
 
-                    RowLayout {
+                    // -- Maya profile block (avatar + live status) -------
+                    Item {
                         Layout.fillWidth: true
-                        Layout.leftMargin: 6
-                        Layout.bottomMargin: 4
-                        spacing: 8
+                        Layout.preferredHeight: 104
 
                         Rectangle {
-                            width: 8
-                            height: 8
-                            radius: 4
-                            color: Theme.cyan
+                            anchors.horizontalCenter: avatarRing.horizontalCenter
+                            anchors.top: parent.top
+                            anchors.topMargin: -4
+                            width: 76
+                            height: 76
+                            radius: 38
+                            color: Theme.violet
+                            opacity: Theme.dark ? 0.22 : 0.14
                         }
-                        Text {
-                            text: "LOCAL · PRIVATE"
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 9
-                            font.weight: Font.DemiBold
-                            font.letterSpacing: 1.5
-                        }
-                        Item { Layout.fillWidth: true }
-                    }
 
-                    Text {
-                        Layout.leftMargin: 6
-                        Layout.bottomMargin: 2
-                        text: "WORKSPACE"
-                        color: Theme.textMuted
-                        opacity: 0.72
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 9
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 1.6
+                        Item {
+                            id: avatarRing
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 3
+                            width: 56
+                            height: 56
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 60
+                                height: 60
+                                radius: 30
+                                color: Theme.backgroundDeep
+                                border.width: 2
+                                border.color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.90)
+                            }
+
+                            Image {
+                                id: avatarImage
+                                anchors.centerIn: parent
+                                width: 54
+                                height: 54
+                                source: "../ui/assets/maya_avatar.png"
+                                sourceSize: Qt.size(108, 108)
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                cache: true
+                                visible: status === Image.Ready
+                            }
+
+                            // Fallback badge if the avatar asset is missing.
+                            Rectangle {
+                                anchors.centerIn: parent
+                                visible: avatarImage.status !== Image.Ready
+                                width: 54
+                                height: 54
+                                radius: 27
+                                color: Theme.surfaceHigh
+                                border.width: 1
+                                border.color: Theme.violet
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "M"
+                                    color: Theme.white
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 22
+                                    font.weight: Font.Bold
+                                }
+                            }
+
+                            // Real connection dot (same status source as header).
+                            Rectangle {
+                                width: 16
+                                height: 16
+                                radius: 8
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                color: Theme.sidebar
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 11
+                                    height: 11
+                                    radius: 6
+                                    color: appWindow.statusTone(bridge.statusState)
+                                }
+                            }
+                        }
+
+                        Text {
+                            id: profileName
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: avatarRing.bottom
+                            anchors.topMargin: 6
+                            text: "Maya"
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                        }
+
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: profileName.bottom
+                            anchors.topMargin: 0
+                            spacing: 4
+
+                            Text {
+                                text: "Always with you"
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 10
+                                font.weight: Font.Medium
+                            }
+                            Text {
+                                text: "♥"
+                                color: Theme.violet
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                            }
+                        }
                     }
 
                     // navigation
@@ -293,34 +386,44 @@ ApplicationWindow {
                             readonly property bool hovered: navArea.containsMouse
 
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 42
+                            Layout.preferredHeight: 40
                             radius: 12
                             color: {
                                 if (active) {
-                                    return Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
+                                    return "transparent"
                                 }
                                 if (hovered) {
-                                    return Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.09)
+                                    return Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.14)
                                 }
                                 return "transparent"
                             }
+                            gradient: navItem.active ? navActiveGradient : null
                             border.width: 1
                             border.color: active
-                                          ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.58)
+                                          ? Qt.rgba(Theme.white.r, Theme.white.g, Theme.white.b,
+                                                    Theme.dark ? 0.34 : 0.30)
                                           : (hovered
-                                             ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.24)
+                                             ? Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.34)
                                              : "transparent")
-                            Behavior on color { ColorAnimation { duration: 110 } }
+                            Behavior on border.color { ColorAnimation { duration: 110 } }
 
+                            Gradient {
+                                id: navActiveGradient
+                                GradientStop { position: 0.0; color: Theme.violet }
+                                GradientStop { position: 1.0; color: Theme.blue }
+                            }
+
+                            // Soft outer glow for the active pill.
                             Rectangle {
                                 visible: navItem.active
-                                anchors.left: parent.left
-                                anchors.leftMargin: 1
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 3
-                                height: 20
-                                radius: 2
-                                color: Theme.cyan
+                                anchors.fill: parent
+                                anchors.margins: -3
+                                radius: parent.radius + 3
+                                color: "transparent"
+                                border.width: 3
+                                border.color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b,
+                                                      Theme.dark ? 0.20 : 0.12)
+                                z: -1
                             }
 
                             RowLayout {
@@ -332,24 +435,17 @@ ApplicationWindow {
                                 Icon {
                                     name: navItem.modelData.icon
                                     glyphSize: 17
-                                    token: navItem.active ? "cyan" : "textMuted"
-                                    opacity: navItem.active ? 1.0 : 0.86
+                                    token: navItem.active ? "white" : "textMuted"
+                                    opacity: navItem.active ? 1.0 : 0.88
                                 }
                                 Text {
                                     Layout.fillWidth: true
                                     text: navItem.modelData.label
-                                    color: navItem.active ? Theme.text : Theme.textMuted
+                                    color: navItem.active ? Theme.white : Theme.textMuted
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 13
                                     font.weight: navItem.active ? Font.DemiBold : Font.Medium
                                     elide: Text.ElideRight
-                                }
-                                Rectangle {
-                                    width: 5
-                                    height: 5
-                                    radius: 3
-                                    color: Theme.cyan
-                                    visible: navItem.active
                                 }
                             }
 
@@ -365,16 +461,42 @@ ApplicationWindow {
 
                     Item { Layout.fillHeight: true }
 
-                    // status footer
-                    GlassCard {
+                    // status footer (live engine status + version)
+                    Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 64
-                        pad: 11
                         radius: 16
-                        strong: true
+                        color: Theme.glassStrong
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b,
+                                              Theme.dark ? 0.55 : 0.38)
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 1
+                            height: parent.height * 0.55
+                            radius: parent.radius - 1
+                            gradient: Gradient {
+                                GradientStop {
+                                    position: 0.0
+                                    color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b,
+                                                   Theme.dark ? 0.14 : 0.08)
+                                }
+                                GradientStop {
+                                    position: 1.0
+                                    color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.0)
+                                }
+                            }
+                        }
 
                         ColumnLayout {
                             anchors.fill: parent
+                            anchors.leftMargin: 11
+                            anchors.rightMargin: 10
+                            anchors.topMargin: 10
+                            anchors.bottomMargin: 8
                             spacing: 5
 
                             RowLayout {
@@ -388,9 +510,9 @@ ApplicationWindow {
                                     color: "transparent"
                                     Rectangle {
                                         anchors.centerIn: parent
-                                        width: 8
-                                        height: 8
-                                        radius: 4
+                                        width: 9
+                                        height: 9
+                                        radius: 5
                                         color: appWindow.statusTone(bridge.statusState)
                                     }
                                 }
@@ -409,7 +531,7 @@ ApplicationWindow {
                                 Layout.leftMargin: 26
                                 text: "Offline-first · v" + bridge.version
                                 color: Theme.textMuted
-                                opacity: 0.82
+                                opacity: 0.84
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 elide: Text.ElideRight

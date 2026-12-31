@@ -274,9 +274,9 @@ p2p:
   auto_start: true
 ui:
   auto_start: true
-  theme: dark            # dark | light | system
-  window_width: 1180
-  window_height: 760
+  theme: system          # dark | light | system
+  window_width: 1536
+  window_height: 937
   minimize_to_tray: false
   close_to_tray: true
   start_minimized: false

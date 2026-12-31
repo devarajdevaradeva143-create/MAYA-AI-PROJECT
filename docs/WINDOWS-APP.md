@@ -13,8 +13,10 @@ unchanged:
 - `app/qml/components/` — `GlassCard`, `Icon` (glyph provider), `MButton`,
   `MTextField`, `MToggle`, `Pill`, `SectionTitle`, `ToggleRow`, `SettingField`,
   `SettingToggle`, `SettingChoice`, `LockOverlay`.
-- `app/qml/pages/` — Chat, Voice, Monitor, Phone Remote, Teacher, Security,
-  Settings — all wired to the same services as the widgets pages.
+- `app/qml/pages/` — Chat, Voice, Monitor (System Monitor v2.5 dashboard with
+  CPU / RAM / Storage / GPU / NPU / Network cards + 60 s line chart), Phone
+  Remote, Teacher, Security, Settings — all wired to the same services as the
+  widgets pages.
 - `app/ui/qml_bridge.py` — `QmlBridge` exposes services as Qt properties/slots;
   blocking calls run on daemon threads and report through Qt signals. Theme
   colors come from `palette_for(mode)` (`app/ui/theme.py`), glyphs render via
@@ -48,17 +50,21 @@ neon-glass family:
   chat row, blue-gradient user bubbles with initial avatar, timestamp and
   sent checks, glass assistant bubbles with Maya avatar and timestamps, pill
   composer with circular mic/image buttons and a circular send→stop button.
-- **Monitoring page**: "SYSTEM MONITOR // <host>" header, hardware summary
-  band, five live stat cards (CPU / RAM / Storage / GPU / Network) with
-  per-metric neon accents (`MONITOR_*` tokens), a unified 60-second
-  performance chart with filled series, inline legend chips and a live
-  "Now" marker, and a status footer (health, power, uptime, poll rate, 2 s).
-  Real telemetry only: GPU % comes from the Windows GPU counter, network
-  Mbps is diffed between polls (first poll shows `—`), missing readings show
-  an em dash. Paired phones appear in a panel only when phone stats exist;
-  each phone gets compact Battery / Storage / RAM / Uptime cards plus its own
-  neon 60-second graph (battery / RAM / storage, from `phone_devices[].history`)
-  and shows "Waiting for phone telemetry…" when no fresh samples exist.
+- **Monitoring page (QML default + classic --classic-ui)**: follows the System
+  Monitor v2.5 layout in the blue-neon glass family — "SYSTEM MONITOR v2.5 //
+  <host>" title strip, hardware summary band (host / CPU / RAM / GPU / NPU with
+  TOPS / active adapter), six live stat cards (CPU / RAM / Storage / GPU / NPU /
+  Network) with per-metric accents, a unified 60-second performance chart with
+  inline legend values, a disks panel and a status footer (health, power,
+  uptime, poll rate 2 s). Real telemetry only: CPU/RAM/Storage/Network come from
+  psutil + `custom.tools.monitor`; GPU % comes from the Windows GPU counter; NPU
+  % comes from the driver counter when exposed and otherwise renders `—` with
+  the detected NPU name + TOPS and "usage N/A" (never an invented number);
+  network Mbps is diffed between polls (first poll shows `—`). Paired phones
+  appear in a panel only when phone stats exist; each phone gets compact
+  Battery / Storage / RAM / Uptime cards plus its own neon 60-second graph
+  (battery / RAM / storage, from `phone_devices[].history`) and shows "Waiting
+  for phone telemetry…" when no fresh samples exist.
 - **Settings page**: follows the mobile app's Settings format — grouped
   rounded cards of action rows (accent icon tile + title + subtitle + chevron),
   section cards with icon headers, mobile-style choice cards for the theme,
@@ -138,7 +144,7 @@ cd "WINDOWS APPLICATION\windows"
 ## Test
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q      # 417 tests (1 skipped without native build)
+.\.venv\Scripts\python.exe -m pytest -q      # 460 tests (459 pass, 1 skipped without native build)
 .\.venv\Scripts\ruff.exe check app tests      # clean
 ```
 

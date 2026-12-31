@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import io
 import json
+import platform
 import socket
+import sys
 import threading
 import time
 from collections.abc import Mapping
+from functools import lru_cache
 from math import ceil
 from typing import Any
 
@@ -42,7 +45,7 @@ from app.ui.theme import DEFAULT_MODE, MODES, Palette, palette_for
 PAGE_META: tuple[tuple[str, str, str, str], ...] = (
     ("chat", "Chat", "chat", "Talk with Maya — local AI assistant"),
     ("voice", "Voice", "waveform", "Speech recognition and natural text-to-speech"),
-    ("monitor", "Monitoring", "chip", "Live CPU, memory, GPU, disk and network telemetry"),
+    ("monitor", "Monitoring", "chip", "Live CPU, memory, GPU, NPU, disk and network telemetry"),
     (
         "world_explorer",
         "World Explorer",
@@ -59,6 +62,30 @@ PAGE_KEYS = tuple(key for key, _label, _icon, _subtitle in PAGE_META)
 
 VOICE_LANGUAGES = ("en", "ta")
 TTS_ENGINES = ("auto", "kuyil", "piper", "sapi")
+
+
+@lru_cache(maxsize=1)
+def _host_name() -> str:
+    return socket.gethostname() or platform.node() or "PC"
+
+
+@lru_cache(maxsize=1)
+def _cpu_name() -> str:
+    """Marketing CPU name from the Windows registry, else a generic fallback."""
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            ) as key:
+                name = str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip()
+                if name:
+                    return name
+        except OSError:
+            pass
+    return platform.processor() or "CPU"
 
 
 # QML-only neon glass palette (mockup 58075.png). The classic Qt Widgets
@@ -648,6 +675,8 @@ class QmlBridge(QObject):
 
     appName = Property(str, lambda self: "Maya AI", constant=True)
     version = Property(str, lambda self: __version__, constant=True)
+    hostName = Property(str, lambda self: _host_name(), constant=True)
+    cpuName = Property(str, lambda self: _cpu_name(), constant=True)
     navItems = Property(
         "QVariantList",
         lambda self: [
