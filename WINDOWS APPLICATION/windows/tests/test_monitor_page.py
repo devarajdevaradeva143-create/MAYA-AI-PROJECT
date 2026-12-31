@@ -59,6 +59,12 @@ def test_cards_populated(page: MonitorPage) -> None:
     assert gpu._value.text() == "7.0%"
     assert "Test GPU" in gpu._title.full_text()
 
+    npu = page._cards["NPU"]
+    assert npu._value.text() == "—"
+    assert "Test NPU" in npu._title.full_text()
+    assert "10 TOPS" in npu._detail.full_text()
+    assert "usage N/A" in npu._detail.full_text()
+
     network = page._cards["NETWORK"]
     assert network._value.text() == "2.0 Mbps"
     assert "Wi-Fi" in network._title.full_text()
@@ -85,6 +91,7 @@ def test_chart_history_and_legends(page: MonitorPage) -> None:
     assert page._chart.series_values("CPU") == [42.0, 42.0]
     assert list(page._history["CPU"]) == [42.0, 42.0]
     assert page._chart.series_values("GPU") == [7.0, 7.0]
+    assert page._chart.series_values("NPU") == []
     assert page._chart.series_values("STORAGE") == [20.0, 20.0]
     # NET is plotted as % of the 100 Mbps adapter link: 2.0 Mbps -> 2.0%.
     assert page._chart.series_values("NET") == [pytest.approx(2.0), pytest.approx(2.0)]
@@ -92,7 +99,21 @@ def test_chart_history_and_legends(page: MonitorPage) -> None:
     assert "RAM:" in page._chart.legend_text("RAM")
     assert "SSD:" in page._chart.legend_text("STORAGE")
     assert "GPU:" in page._chart.legend_text("GPU")
+    assert "NPU: Test NPU" in page._chart.legend_text("NPU")
     assert "Wi-Fi" in page._chart.legend_text("NET")
+
+
+def test_npu_card_and_chart_use_real_percent_when_available(page: MonitorPage) -> None:
+    snap = _FakeAdapter().snapshot()
+    snap["npu"] = {"name": "Test NPU", "tops": 10.0, "percent": 12.5}
+    page._apply_snapshot(snap)
+
+    npu = page._cards["NPU"]
+    assert npu._value.text() == "12.5%"
+    assert "10 TOPS" in npu._detail.full_text()
+    assert "usage N/A" not in npu._detail.full_text()
+    assert page._chart.series_values("NPU") == [pytest.approx(12.5)]
+    assert page._chart.legend_text("NPU") == "NPU: Test NPU (12.5%)"
 
 
 def test_network_without_rate_shows_em_dash(page: MonitorPage) -> None:

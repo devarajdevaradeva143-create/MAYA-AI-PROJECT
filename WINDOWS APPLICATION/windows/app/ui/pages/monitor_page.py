@@ -2,7 +2,7 @@
 
 Rebuilt from the System Monitor v2.5 screenshot in the app's neon-glass
 family: full-bleed BackgroundWidget, header strip with the host name,
-hardware summary band, five live stat cards (CPU / RAM / Storage / GPU /
+hardware summary band, six live stat cards (CPU / RAM / Storage / GPU / NPU /
 Network), a unified real-time 60-second chart with inline series labels and
 a status footer (system state, power, uptime, poll rate). A "Paired Phones"
 panel only appears when phone stats exist.
@@ -625,11 +625,13 @@ class MonitorPage(QWidget):
         ("RAM", "ram", "RAM"),
         ("STORAGE", "storage", "STORAGE"),
         ("GPU", "gpu", "GPU"),
+        ("NPU", "gpu", "NPU"),
         ("NETWORK", "net", "NETWORK"),
     )
 
     CHART_SERIES: tuple[tuple[str, str, str], ...] = (
         ("GPU", MONITOR_GPU, "GPU"),
+        ("NPU", NEON_TEXT_SOFT, "NPU"),
         ("RAM", MONITOR_RAM, "RAM"),
         ("STORAGE", MONITOR_STORAGE, "SSD"),
         ("CPU", MONITOR_CPU, "CPU"),
@@ -662,6 +664,7 @@ class MonitorPage(QWidget):
             "RAM": deque(maxlen=UnifiedChartWidget.MAX_SAMPLES),
             "STORAGE": deque(maxlen=UnifiedChartWidget.MAX_SAMPLES),
             "GPU": deque(maxlen=UnifiedChartWidget.MAX_SAMPLES),
+            "NPU": deque(maxlen=UnifiedChartWidget.MAX_SAMPLES),
             "NET": deque(maxlen=UnifiedChartWidget.MAX_SAMPLES),
         }
         self._phone_cards: dict[str, dict[str, Any]] = {}
@@ -946,11 +949,34 @@ class MonitorPage(QWidget):
         gpu_short = _short_gpu_name(gpu_name)
         gpu_pct = gpu.get("percent")
         gpu_str = _fmt_percent(gpu_pct)
-        self._cards["GPU"].set_title(f"GPU — {gpu_short}")
+        self._cards["GPU"].set_title(f"GPU - {gpu_short}")
         self._cards["GPU"].set_value(gpu_str)
-        self._cards["GPU"].set_detail("—")
+        self._cards["GPU"].set_detail("-")
         self._chart.set_legend("GPU", f"GPU: {gpu_short} ({gpu_str})")
         self._record("GPU", gpu_pct)
+
+        # --- NPU ---
+        npu_name = str(npu.get("name") or "Unknown NPU").strip() or "Unknown NPU"
+        npu_pct = npu.get("percent")
+        npu_str = _fmt_percent(npu_pct)
+        npu_tops = npu.get("tops")
+        if npu_name == "Unknown NPU":
+            self._cards["NPU"].set_title("NPU")
+            self._cards["NPU"].set_detail("No NPU detected")
+        else:
+            self._cards["NPU"].set_title(f"NPU - {npu_name}")
+            npu_details: list[str] = []
+            if npu_tops is not None:
+                try:
+                    npu_details.append(f"{float(npu_tops):.0f} TOPS")
+                except (TypeError, ValueError):
+                    pass
+            if npu_pct is None:
+                npu_details.append("usage N/A")
+            self._cards["NPU"].set_detail(" · ".join(npu_details) or "-")
+        self._cards["NPU"].set_value(npu_str)
+        self._chart.set_legend("NPU", f"NPU: {npu_name} ({npu_str})")
+        self._record("NPU", npu_pct)
 
         # --- NETWORK ---
         down = network.get("down_mbps")
