@@ -129,7 +129,7 @@ class TeacherPage(QWidget):
             card = QFrame()
             card.setFrameStyle(QFrame.Shape.StyledPanel)
             card.setStyleSheet(
-                "QFrame { border-radius: 8px; background-color: #14141c; margin: 4px; }"
+                "QFrame { border-radius: 8px; background-color: #141414; margin: 4px; }"
             )
             cl = QVBoxLayout(card)
             cl.setContentsMargins(12, 10, 12, 10)
@@ -267,9 +267,9 @@ class TeacherPage(QWidget):
             result = self._teacher_service.check_answer(self._ai_lesson, text)
             correct = result.get("correct")
             if correct is True:
-                self._feedback.setText(f"✅ Correct! {result.get('feedback', '')}")
+                self._feedback.setText(f"Correct! {result.get('feedback', '')}")
             elif correct is False:
-                self._feedback.setText(f"❌ {result.get('feedback', '')}")
+                self._feedback.setText(str(result.get("feedback", "")))
             else:
                 self._feedback.setText(str(result.get("feedback", "")))
             self._input.clear()
@@ -286,15 +286,15 @@ class TeacherPage(QWidget):
 
         answer = data.get("answer")
         if answer is None:
-            self._feedback.setText(f"ℹ {data['explain']}")
+            self._feedback.setText(data["explain"])
             self._input.clear()
             return
 
         normalized = " ".join(text.lower().split()).strip(" .,!?")
         if normalized == answer:
-            self._feedback.setText(f"✅ Correct! {data['explain']}")
+            self._feedback.setText(f"Correct! {data['explain']}")
         else:
-            self._feedback.setText(f"❌ Not quite. Answer: {answer}. {data['explain']}")
+            self._feedback.setText(f"Not quite. Answer: {answer}. {data['explain']}")
         self._input.clear()
 
     def _hear_word(self) -> None:

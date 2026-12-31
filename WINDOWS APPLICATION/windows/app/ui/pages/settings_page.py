@@ -16,7 +16,6 @@ from __future__ import annotations
 import io
 import json
 import logging
-import math
 import socket
 import threading
 import time
@@ -24,18 +23,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
-    QIcon,
     QImage,
     QLinearGradient,
     QPainter,
-    QPainterPath,
+    QPalette,
     QPen,
     QPixmap,
-    QPolygonF,
 )
 from PySide6.QtWidgets import (
     QComboBox,
@@ -65,6 +62,8 @@ from app.services.server_service import lan_ip, shared_server_service
 from app.services.wan_remote_client import reset_wan_client
 from app.settings_repository import SettingsError, SettingsRepository
 from app.ui.theme import MODES, SETTINGS_TILE_COLORS, ThemeManager
+from app.ui.widgets.glyphs import glyph_icon as _glyph_icon
+from app.ui.widgets.glyphs import paint_glyph as _paint_glyph
 from app.ui.workers import HelloCheckWorker, ServerStartWorker
 
 logger = logging.getLogger("maya.ui.settings")
@@ -365,224 +364,26 @@ def _contrast_on(hex_color: str) -> QColor:
     """Dark ink on bright tiles, white ink on deep tiles."""
     color = QColor(hex_color)
     luminance = 0.299 * color.red() + 0.587 * color.green() + 0.114 * color.blue()
-    return QColor("#061426") if luminance > 165 else QColor("#FFFFFF")
-
-
-def _glyph_icon(glyph: str, color: str, size: int = 18) -> QIcon:
-    """Crisp painted line icon for QLineEdit actions (drop-down, search)."""
-    scale = 2
-    pixmap = QPixmap(size * scale, size * scale)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    _paint_glyph(
-        painter,
-        glyph,
-        QRectF(0.0, 0.0, float(size * scale), float(size * scale)),
-        QColor(color),
-    )
-    painter.end()
-    pixmap.setDevicePixelRatio(float(scale))
-    return QIcon(pixmap)
+    return QColor("#000000") if luminance > 165 else QColor("#FFFFFF")
 
 
 def _qr_pixmap_from_png(png_bytes: bytes) -> QPixmap:
-    """Decode a PNG QR and scale it to the compact fixed QR box."""
+    """Decode a QR and scale it to the compact square as strict black & white.
+
+    Nearest-neighbour scaling keeps every pixel pure black or pure white so no
+    anti-aliased gray edges appear and the code stays crisp for phone scanning.
+    """
     image = QImage()
     image.loadFromData(png_bytes, "PNG")
-    return QPixmap.fromImage(image).scaled(
-        QR_IMAGE_SIZE,
-        QR_IMAGE_SIZE,
-        Qt.AspectRatioMode.KeepAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
-    )
-
-
-def _paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> None:
-    """Draw a minimal line icon inside `rect` (normalised to a 24-unit box)."""
-    painter.save()
-    scale = min(rect.width(), rect.height()) / 24.0
-    painter.translate(rect.center().x() - 12.0 * scale, rect.center().y() - 12.0 * scale)
-    painter.scale(scale, scale)
-    pen = QPen(color, 1.9)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    painter.setPen(pen)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-
-    if glyph == "sliders":
-        for y, knob_x in ((6.5, 9.0), (12.0, 15.0), (17.5, 7.0)):
-            painter.drawLine(QPointF(3.5, y), QPointF(20.5, y))
-            painter.setBrush(color)
-            painter.drawEllipse(QPointF(knob_x, y), 2.2, 2.2)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-    elif glyph == "shield":
-        path = QPainterPath()
-        path.moveTo(12.0, 3.2)
-        path.lineTo(19.5, 6.0)
-        path.lineTo(19.5, 12.2)
-        path.cubicTo(19.5, 16.8, 16.3, 19.8, 12.0, 21.2)
-        path.cubicTo(7.7, 19.8, 4.5, 16.8, 4.5, 12.2)
-        path.lineTo(4.5, 6.0)
-        path.closeSubpath()
-        painter.drawPath(path)
-        painter.drawLine(QPointF(8.6, 12.2), QPointF(11.0, 14.7))
-        painter.drawLine(QPointF(11.0, 14.7), QPointF(15.6, 9.6))
-    elif glyph == "chip":
-        painter.drawRoundedRect(QRectF(6.5, 6.5, 11.0, 11.0), 2.2, 2.2)
-        painter.drawRoundedRect(QRectF(10.0, 10.0, 4.0, 4.0), 1.0, 1.0)
-        for x in (9.5, 12.0, 14.5):
-            painter.drawLine(QPointF(x, 3.5), QPointF(x, 6.5))
-            painter.drawLine(QPointF(x, 17.5), QPointF(x, 20.5))
-        for y in (9.5, 12.0, 14.5):
-            painter.drawLine(QPointF(3.5, y), QPointF(6.5, y))
-            painter.drawLine(QPointF(17.5, y), QPointF(20.5, y))
-    elif glyph == "link":
-        painter.drawRoundedRect(QRectF(3.5, 8.5, 9.0, 7.0), 3.5, 3.5)
-        painter.drawRoundedRect(QRectF(11.5, 8.5, 9.0, 7.0), 3.5, 3.5)
-        painter.drawLine(QPointF(9.0, 12.0), QPointF(15.0, 12.0))
-    elif glyph == "server":
-        painter.drawRoundedRect(QRectF(4.0, 4.5, 16.0, 6.2), 2.0, 2.0)
-        painter.drawRoundedRect(QRectF(4.0, 13.3, 16.0, 6.2), 2.0, 2.0)
-        painter.setBrush(color)
-        painter.drawEllipse(QPointF(7.5, 7.6), 1.1, 1.1)
-        painter.drawEllipse(QPointF(7.5, 16.4), 1.1, 1.1)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawLine(QPointF(11.0, 7.6), QPointF(17.0, 7.6))
-        painter.drawLine(QPointF(11.0, 16.4), QPointF(17.0, 16.4))
-    elif glyph == "globe":
-        painter.drawEllipse(QPointF(12.0, 12.0), 8.5, 8.5)
-        painter.drawLine(QPointF(3.5, 12.0), QPointF(20.5, 12.0))
-        painter.drawEllipse(QPointF(12.0, 12.0), 3.8, 8.5)
-    elif glyph == "palette":
-        painter.drawEllipse(QRectF(3.2, 4.2, 17.6, 15.6))
-        painter.setBrush(color)
-        for x, y in ((8.2, 8.8), (12.0, 7.4), (15.4, 9.2), (7.0, 12.6)):
-            painter.drawEllipse(QPointF(x, y), 1.15, 1.15)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QPointF(16.2, 15.0), 1.7, 1.7)
-    elif glyph == "lock":
-        painter.drawRoundedRect(QRectF(5.5, 10.5, 13.0, 9.5), 2.2, 2.2)
-        shackle = QPainterPath()
-        shackle.moveTo(8.5, 10.5)
-        shackle.lineTo(8.5, 8.0)
-        shackle.cubicTo(8.5, 4.0, 15.5, 4.0, 15.5, 8.0)
-        shackle.lineTo(15.5, 10.5)
-        painter.drawPath(shackle)
-        painter.drawLine(QPointF(12.0, 14.2), QPointF(12.0, 16.6))
-    elif glyph == "face":
-        painter.drawRoundedRect(QRectF(4.0, 4.0, 16.0, 16.0), 5.0, 5.0)
-        painter.setBrush(color)
-        painter.drawEllipse(QPointF(9.2, 10.2), 1.1, 1.1)
-        painter.drawEllipse(QPointF(14.8, 10.2), 1.1, 1.1)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        smile = QPainterPath()
-        smile.moveTo(8.6, 14.4)
-        smile.quadTo(12.0, 17.4, 15.4, 14.4)
-        painter.drawPath(smile)
-    elif glyph == "waveform":
-        for x, top, bottom in (
-            (5.5, 9.5, 14.5),
-            (8.6, 6.5, 17.5),
-            (11.7, 4.2, 19.8),
-            (14.8, 7.5, 16.5),
-            (17.9, 10.0, 14.0),
-        ):
-            painter.drawLine(QPointF(x, top), QPointF(x, bottom))
-    elif glyph in {"timer", "history"}:
-        painter.drawEllipse(QPointF(12.0, 12.6), 8.0, 8.0)
-        painter.drawLine(QPointF(12.0, 8.2), QPointF(12.0, 12.6))
-        painter.drawLine(QPointF(12.0, 12.6), QPointF(15.2, 14.4))
-        painter.drawLine(QPointF(9.5, 3.2), QPointF(14.5, 3.2))
-        painter.drawLine(QPointF(12.0, 3.2), QPointF(12.0, 4.6))
-    elif glyph == "cloud":
-        path = QPainterPath()
-        path.moveTo(7.2, 18.0)
-        path.cubicTo(3.6, 18.0, 2.8, 13.2, 6.4, 12.4)
-        path.cubicTo(6.6, 8.2, 11.8, 6.6, 14.0, 9.8)
-        path.cubicTo(17.8, 8.6, 21.0, 11.4, 19.4, 15.0)
-        path.cubicTo(18.6, 17.2, 16.6, 18.0, 14.4, 18.0)
-        path.closeSubpath()
-        painter.drawPath(path)
-    elif glyph == "phone":
-        painter.drawRoundedRect(QRectF(7.0, 3.5, 10.0, 17.0), 2.4, 2.4)
-        painter.drawLine(QPointF(10.5, 17.6), QPointF(13.5, 17.6))
-    elif glyph == "bluetooth":
-        painter.drawLine(QPointF(12.0, 3.2), QPointF(12.0, 20.8))
-        painter.drawLine(QPointF(12.0, 3.2), QPointF(17.0, 7.6))
-        painter.drawLine(QPointF(17.0, 7.6), QPointF(7.5, 15.6))
-        painter.drawLine(QPointF(12.0, 20.8), QPointF(17.0, 16.4))
-        painter.drawLine(QPointF(17.0, 16.4), QPointF(7.5, 8.4))
-    elif glyph == "tunnel":
-        painter.drawEllipse(QPointF(12.0, 12.0), 8.0, 8.0)
-        painter.drawEllipse(QPointF(12.0, 12.0), 4.2, 4.2)
-        painter.drawLine(QPointF(12.0, 12.0), QPointF(19.2, 4.8))
-    elif glyph == "power":
-        painter.drawArc(QRectF(4.2, 5.2, 15.6, 15.6), 55 * 16, 250 * 16)
-        painter.drawLine(QPointF(12.0, 3.6), QPointF(12.0, 11.0))
-    elif glyph == "auto":
-        painter.drawEllipse(QPointF(12.0, 12.0), 8.0, 8.0)
-        half = QPainterPath()
-        half.moveTo(12.0, 4.0)
-        half.arcTo(QRectF(4.0, 4.0, 16.0, 16.0), 90, -180)
-        half.closeSubpath()
-        painter.setBrush(color)
-        painter.drawPath(half)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-    elif glyph == "sun":
-        painter.drawEllipse(QPointF(12.0, 12.0), 4.2, 4.2)
-        for angle in range(0, 360, 45):
-            rad = math.radians(angle)
-            painter.drawLine(
-                QPointF(12.0 + 7.2 * math.cos(rad), 12.0 + 7.2 * math.sin(rad)),
-                QPointF(12.0 + 9.8 * math.cos(rad), 12.0 + 9.8 * math.sin(rad)),
-            )
-    elif glyph == "moon":
-        path = QPainterPath()
-        path.moveTo(15.8, 4.0)
-        path.cubicTo(10.0, 5.2, 6.2, 10.6, 8.2, 15.6)
-        path.cubicTo(9.8, 19.4, 14.8, 20.6, 18.6, 18.2)
-        path.cubicTo(14.0, 18.0, 11.0, 13.2, 12.6, 8.8)
-        path.cubicTo(13.2, 6.8, 14.4, 5.0, 15.8, 4.0)
-        path.closeSubpath()
-        painter.drawPath(path)
-    elif glyph == "search":
-        painter.drawEllipse(QPointF(10.6, 10.6), 6.0, 6.0)
-        painter.drawLine(QPointF(15.2, 15.2), QPointF(20.2, 20.2))
-    elif glyph == "window":
-        painter.drawRoundedRect(QRectF(3.6, 4.8, 16.8, 14.4), 2.6, 2.6)
-        painter.drawLine(QPointF(3.8, 9.2), QPointF(20.2, 9.2))
-        painter.setBrush(color)
-        painter.drawEllipse(QPointF(6.8, 7.0), 0.85, 0.85)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-    elif glyph == "info":
-        painter.drawEllipse(QPointF(12.0, 12.0), 8.2, 8.2)
-        painter.setBrush(color)
-        painter.drawEllipse(QPointF(12.0, 8.2), 1.1, 1.1)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawLine(QPointF(12.0, 11.2), QPointF(12.0, 16.2))
-    elif glyph == "key":
-        painter.drawEllipse(QPointF(8.2, 12.0), 3.6, 3.6)
-        painter.drawLine(QPointF(11.8, 12.0), QPointF(20.0, 12.0))
-        painter.drawLine(QPointF(17.0, 12.0), QPointF(17.0, 14.8))
-        painter.drawLine(QPointF(19.6, 12.0), QPointF(19.6, 14.2))
-    elif glyph == "bolt":
-        polygon = QPolygonF(
-            [
-                QPointF(13.2, 3.2),
-                QPointF(6.4, 13.0),
-                QPointF(11.2, 13.0),
-                QPointF(10.2, 20.8),
-                QPointF(17.6, 10.6),
-                QPointF(12.8, 10.6),
-            ]
+    mono = image.convertToFormat(QImage.Format.Format_Mono)
+    return QPixmap.fromImage(
+        mono.scaled(
+            QR_IMAGE_SIZE,
+            QR_IMAGE_SIZE,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.FastTransformation,
         )
-        painter.drawPolygon(polygon)
-    else:
-        painter.drawEllipse(QPointF(12.0, 12.0), 7.5, 7.5)
-        painter.setBrush(color)
-        painter.drawEllipse(QPointF(12.0, 12.0), 2.0, 2.0)
-    painter.restore()
+    )
 
 
 class GlyphTile(QWidget):
@@ -617,14 +418,23 @@ class GlyphTile(QWidget):
         rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
         radius = self.width() * 0.30
         if self._soft:
-            fill = QColor(self._accent)
-            fill.setAlpha(38)
-            edge = QColor(self._accent)
-            edge.setAlpha(92)
+            light_theme = self.palette().color(QPalette.ColorRole.Window).lightness() > 127
+            if light_theme:
+                ink = QColor(self._accent).darker(320)
+                fill = QColor(ink)
+                fill.setAlpha(26)
+                edge = QColor(ink)
+                edge.setAlpha(74)
+                glyph_color = ink
+            else:
+                fill = QColor(self._accent)
+                fill.setAlpha(38)
+                edge = QColor(self._accent)
+                edge.setAlpha(92)
+                glyph_color = QColor(self._accent)
             painter.setPen(QPen(edge, 1.1))
             painter.setBrush(fill)
             painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
-            glyph_color = QColor(self._accent)
             inset = self.width() * 0.25
         else:
             painter.setPen(Qt.PenStyle.NoPen)
@@ -666,7 +476,7 @@ class RadioDot(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         accent = QColor(self._accent)
-        ring = accent if self._checked else QColor(140, 160, 185, 140)
+        ring = accent if self._checked else QColor(150, 150, 150, 140)
         painter.setPen(QPen(ring, 2.0 if self._checked else 1.4))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(QRectF(2.0, 2.0, 18.0, 18.0))
@@ -1111,7 +921,7 @@ class SettingsPage(QWidget):
         self._search_input.setPlaceholderText("Search settings…")
         self._search_input.setClearButtonEnabled(True)
         self._search_input.setAccessibleName("Search settings")
-        search_icon = _glyph_icon("search", "#8296B2", 18)
+        search_icon = _glyph_icon("search", "#8C8C8C", 18)
         self._search_input.addAction(
             search_icon, QLineEdit.ActionPosition.LeadingPosition
         )

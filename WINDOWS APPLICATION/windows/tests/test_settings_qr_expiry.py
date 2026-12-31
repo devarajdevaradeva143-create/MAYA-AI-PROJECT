@@ -64,6 +64,16 @@ def _make_page(qtbot, tmp_path: Path, server: _FakeServer) -> SettingsPage:
     return page
 
 
+def _assert_strict_black_and_white(pixmap) -> None:
+    image = pixmap.toImage()
+    colors = {
+        image.pixel(x, y) & 0xFFFFFF
+        for y in range(image.height())
+        for x in range(image.width())
+    }
+    assert colors <= {0x000000, 0xFFFFFF}, "QR must use pure black and white only"
+
+
 def test_qr_ttl_is_two_minutes() -> None:
     assert QR_VISIBLE_SECONDS == 120
 
@@ -78,6 +88,7 @@ def test_server_qr_hides_silently_after_expiry(qtbot, tmp_path: Path) -> None:
     assert server.pairing.generated == 1
     assert page._server_qr_label.isVisible()
     assert page._server_qr_label.pixmap() is not None
+    _assert_strict_black_and_white(page._server_qr_label.pixmap())
     assert page._server_qr_label.width() == QR_BOX_SIZE
     assert page._server_qr_label.height() == QR_BOX_SIZE
     assert page._server_qr_label.toolTip()
@@ -104,6 +115,8 @@ def test_p2p_qr_hides_after_expiry(qtbot, tmp_path: Path, monkeypatch) -> None:
     page._on_p2p_offer()
 
     assert page._p2p_qr_label.isVisible()
+    assert page._p2p_qr_label.pixmap() is not None
+    _assert_strict_black_and_white(page._p2p_qr_label.pixmap())
     assert page._p2p_qr_label.width() == QR_BOX_SIZE
     assert page._p2p_qr_label.height() == QR_BOX_SIZE
     assert not page._p2p_text.isVisible(), "QR-only compact view hides the payload"

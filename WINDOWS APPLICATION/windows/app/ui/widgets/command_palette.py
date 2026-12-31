@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.ui.widgets.glyphs import GLYPH_NAMES, glyph_icon
 from app.ui.widgets.overlay import OverlayDialog
 
 
@@ -58,7 +59,9 @@ class CommandPalette(OverlayDialog):
         search_layout.setContentsMargins(16, 10, 14, 10)
         search_layout.setSpacing(10)
 
-        self._search_icon = QLabel("🔎")
+        self._search_icon = QLabel()
+        self._search_icon.setPixmap(glyph_icon("search", "#8C8C8C", 18).pixmap(18, 18))
+        self._search_icon.setFixedSize(18, 18)
         self._search_icon.setObjectName("paletteSearchIcon")
         self.query_input = QLineEdit()
         self.query_input.setObjectName("paletteSearch")
@@ -165,7 +168,11 @@ class CommandPalette(OverlayDialog):
         layout.setContentsMargins(10, 6, 10, 6)
         layout.setSpacing(10)
 
-        icon = QLabel(action.icon or "•")
+        if action.icon in GLYPH_NAMES:
+            icon = QLabel()
+            icon.setPixmap(glyph_icon(action.icon, "#8C8C8C", 18).pixmap(18, 18))
+        else:
+            icon = QLabel(action.icon or "•")
         icon.setObjectName("paletteRowIcon")
         icon.setFixedSize(24, 24)
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)

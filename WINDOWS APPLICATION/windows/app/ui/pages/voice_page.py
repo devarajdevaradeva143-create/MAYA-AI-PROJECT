@@ -62,6 +62,7 @@ from app.ui.widgets.glass import (
     speaker_icon,
     wave_icon,
 )
+from app.ui.widgets.glyphs import glyph_icon
 from app.ui.workers import VoiceChallengeWorker
 
 _ENGINE_LABELS = (
@@ -255,7 +256,9 @@ class VoicePage(QWidget):
         self._page_clock.setObjectName("pageClock")
         self._page_clock.setFixedWidth(215)
         self._page_clock.setToolTip("Current date and time")
-        self._settings_button = QPushButton("⚙")
+        self._settings_button = QPushButton()
+        self._settings_button.setIcon(glyph_icon("gear", "#FFFFFF", 18))
+        self._settings_button.setIconSize(QSize(18, 18))
         self._settings_button.setObjectName("gearButton")
         self._settings_button.setFixedSize(32, 32)
         self._settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -496,7 +499,7 @@ class VoicePage(QWidget):
         foot.setContentsMargins(0, 2, 0, 0)
         foot.setSpacing(8)
 
-        self._setup_button = QPushButton("⚙ Voice setup")
+        self._setup_button = QPushButton("Voice setup")
         self._setup_button.setObjectName("ghostNeo")
         self._setup_button.setCheckable(True)
         self._setup_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -508,7 +511,7 @@ class VoicePage(QWidget):
         foot.addWidget(self._setup_button)
 
         # Security controls (hidden unless a SecurityService is wired in).
-        self._security_chip = QLabel("🔓 Unprotected")
+        self._security_chip = QLabel("Unprotected")
         self._security_chip.setObjectName("neoChip")
         self._security_chip.setProperty("state", "warn")
         self._security_chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -516,14 +519,14 @@ class VoicePage(QWidget):
         foot.addSpacing(4)
         foot.addWidget(self._security_chip)
 
-        self._security_button = QPushButton("🔓 Unlock")
+        self._security_button = QPushButton("Unlock")
         self._security_button.setObjectName("ghostNeo")
         self._security_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._security_button.setAccessibleName("Voice security lock or unlock")
         self._security_button.clicked.connect(self._on_security_button_clicked)
         foot.addWidget(self._security_button)
 
-        self._voice_verify_button = QPushButton("🎙 Verify voice")
+        self._voice_verify_button = QPushButton("Verify voice")
         self._voice_verify_button.setObjectName("ghostNeo")
         self._voice_verify_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._voice_verify_button.setAccessibleName("Verify voiceprint")
@@ -621,12 +624,12 @@ class VoicePage(QWidget):
         return label
 
     def _set_voice_button_icon(self, checked: bool) -> None:
-        color = "#FFFFFF" if checked else NEON_CYAN
+        color = "#FFFFFF" if checked else "#A3A3A3"
         self._voice_button.setIcon(wave_icon(color, 30))
 
     def _set_mode_button_icon(self, checked: bool) -> None:
         del checked
-        self._mode_button.setIcon(mic_icon("#EAF6FF", 28))
+        self._mode_button.setIcon(mic_icon("#EDEDED", 28))
 
     @staticmethod
     def _circle_button(text: str, tooltip: str, accessible: str) -> QPushButton:
@@ -650,12 +653,12 @@ class VoicePage(QWidget):
 
     def _toggle_drawer(self, checked: bool) -> None:
         if checked:
-            self._setup_button.setText("⚙ Hide setup")
+            self._setup_button.setText("Hide setup")
             self._drawer.show()
             self._drawer.raise_()
             self._position_drawer()
         else:
-            self._setup_button.setText("⚙ Voice setup")
+            self._setup_button.setText("Voice setup")
             self._drawer.hide()
 
     def _position_drawer(self) -> None:
@@ -748,11 +751,11 @@ class VoicePage(QWidget):
         protected = pin_set or enrolled
 
         if locked:
-            state, chip_text = "error", "🔒 Locked"
+            state, chip_text = "error", "Locked"
         elif protected:
-            state, chip_text = "ok", "🔒 Protected"
+            state, chip_text = "ok", "Protected"
         else:
-            state, chip_text = "warn", "🔓 Unprotected"
+            state, chip_text = "warn", "Unprotected"
         if protected and not locked:
             chip_text += " · voiceprint" if enrolled else " · PIN"
         self._security_chip.setText(chip_text)
@@ -765,12 +768,12 @@ class VoicePage(QWidget):
         if locked:
             self._security_button.setVisible(True)
             if pin_set:
-                self._security_button.setText("🔓 Unlock")
+                self._security_button.setText("Unlock")
                 self._security_button.setToolTip(
                     "Unlock Maya with your PIN or Windows Hello"
                 )
             else:
-                self._security_button.setText("🎙 Verify voice")
+                self._security_button.setText("Verify voice")
                 self._security_button.setToolTip(
                     "Say your enrolled phrase to unlock voice"
                 )
@@ -779,7 +782,7 @@ class VoicePage(QWidget):
             self._voice_verify_button.setEnabled(not self._verifying_voice)
         elif protected:
             self._security_button.setVisible(True)
-            self._security_button.setText("🔒 Lock")
+            self._security_button.setText("Lock")
             self._security_button.setToolTip("Lock Maya's voice controls")
             self._security_button.setEnabled(True)
             self._voice_verify_button.hide()

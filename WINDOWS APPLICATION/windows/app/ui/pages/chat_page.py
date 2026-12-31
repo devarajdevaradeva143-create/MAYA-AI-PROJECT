@@ -14,7 +14,7 @@ import getpass
 import threading
 from typing import Any
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
@@ -42,6 +42,7 @@ from app.ui.theme import (
     neon_rgba,
 )
 from app.ui.widgets.glass import BackgroundWidget, ClockLabel, MayaAvatar, WifiBadge
+from app.ui.widgets.glyphs import glyph_icon
 from app.ui.widgets.message_bubble import MessageBubble
 from app.ui.workers import ChatStreamWorker, HealthWorker
 
@@ -336,7 +337,9 @@ class ChatPage(QWidget):
         row.setContentsMargins(14, 10, 14, 10)
         row.setSpacing(10)
 
-        self._mic_button = QPushButton("🎤")
+        self._mic_button = QPushButton()
+        self._mic_button.setIcon(glyph_icon("mic", "#FFFFFF", 22))
+        self._mic_button.setIconSize(QSize(22, 22))
         self._mic_button.setObjectName("composerMic")
         self._mic_button.setFixedSize(46, 46)
         self._mic_button.setEnabled(False)
@@ -352,7 +355,9 @@ class ChatPage(QWidget):
         self._input.setAccessibleName("Message")
         self._input.installEventFilter(self)
 
-        self._image_button = QPushButton("🖼")
+        self._image_button = QPushButton()
+        self._image_button.setIcon(glyph_icon("image", "#FFFFFF", 20))
+        self._image_button.setIconSize(QSize(20, 20))
         self._image_button.setObjectName("composerIcon")
         self._image_button.setFixedSize(38, 38)
         self._image_button.setEnabled(False)
@@ -360,7 +365,9 @@ class ChatPage(QWidget):
         self._image_button.setAccessibleName("Attach image")
         self._image_button.setToolTip("Local model reads text only")
 
-        self._send_button = QPushButton("✈")
+        self._send_button = QPushButton()
+        self._send_button.setIcon(glyph_icon("send", "#FFFFFF", 20))
+        self._send_button.setIconSize(QSize(20, 20))
         self._send_button.setObjectName("sendButton")
         self._send_button.setFixedSize(46, 46)
         self._send_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -937,8 +944,8 @@ class ChatPage(QWidget):
         self._start_stream(self._last_text, cloud=not self._chat.engine_enabled)
 
     def _set_generating(self, generating: bool) -> None:
-        # Circular send button morphs into a red stop square while streaming.
-        self._send_button.setText("■" if generating else "✈")
+        # Circular send button morphs into a stop square while streaming.
+        self._send_button.setIcon(glyph_icon("stop" if generating else "send", "#FFFFFF", 20))
         state = "stop" if generating else ""
         if self._send_button.property("state") != state:
             self._send_button.setProperty("state", state)

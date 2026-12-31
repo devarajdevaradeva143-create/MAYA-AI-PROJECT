@@ -433,20 +433,22 @@ def test_send_button_morphs_to_stop_while_generating(qtbot, tmp_path) -> None:
     page = _page(qtbot, tmp_path, engine)
 
     assert page.send_button.property("state") != "stop"
-    assert page.send_button.text() == "✈"
+    assert not page.send_button.icon().isNull()
+    assert page.send_button.accessibleName() == "Send"
 
     page.composer.setPlainText("hi")
     page.send()
     qtbot.waitUntil(lambda: page.is_generating, timeout=2000)
 
     assert page.send_button.property("state") == "stop"
-    assert page.send_button.text() == "■"
+    assert page.send_button.accessibleName() == "Stop reply"
 
     engine.gate.set()
     qtbot.waitUntil(lambda: not page.is_generating, timeout=5000)
 
     assert page.send_button.property("state") != "stop"
-    assert page.send_button.text() == "✈"
+    assert not page.send_button.icon().isNull()
+    assert page.send_button.accessibleName() == "Send"
 
 
 def test_status_chip_is_honest_about_health(qtbot, tmp_path) -> None:

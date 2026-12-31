@@ -6,7 +6,7 @@ import logging
 import threading
 from typing import Any
 
-from PySide6.QtCore import QEvent, QMetaObject, QObject, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QMetaObject, QObject, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -40,6 +40,7 @@ from app.ui.theme import DEFAULT_MODE, HEADER_HEIGHT, ThemeManager
 from app.ui.widgets.command_palette import CommandPalette, PaletteAction
 from app.ui.widgets.empty_state import PlaceholderPage
 from app.ui.widgets.glass import ClockLabel
+from app.ui.widgets.glyphs import glyph_icon
 from app.ui.widgets.quick_ask import QuickAskDialog
 
 logger = logging.getLogger("maya.ui.main_window")
@@ -58,12 +59,12 @@ NAV_SUBTITLES: dict[str, str] = {
 }
 
 PAGE_HINTS: dict[str, tuple[str, str]] = {
-    "chat": ("💬", "Streaming chat with Maya and the English Teacher arrives in Phase 3."),
-    "voice": ("🎤", "Push-to-talk, TTS and wake words arrive in Phase 4."),
-    "monitor": ("📊", "CPU / RAM / GPU / battery cards arrive in Phase 6."),
-    "phone_remote": ("📱", "Control paired phone: screen view, input, files arrive in Phase 12."),
-    "teacher": ("📚", "Grammar, vocabulary and pronunciation coaching arrive in Phase 7."),
-    "security": ("🔒", "PIN lock, Windows Hello and the watchdog arrive in Phase 8."),
+    "chat": ("•", "Streaming chat with Maya and the English Teacher arrives in Phase 3."),
+    "voice": ("•", "Push-to-talk, TTS and wake words arrive in Phase 4."),
+    "monitor": ("•", "CPU / RAM / GPU / battery cards arrive in Phase 6."),
+    "phone_remote": ("•", "Control paired phone: screen view, input, files arrive in Phase 12."),
+    "teacher": ("•", "Grammar, vocabulary and pronunciation coaching arrive in Phase 7."),
+    "security": ("•", "PIN lock, Windows Hello and the watchdog arrive in Phase 8."),
 }
 
 
@@ -248,19 +249,22 @@ class MayaMainWindow(QMainWindow):
         self._commands_button.setFixedHeight(32)
         self._commands_button.clicked.connect(self.open_palette)
 
-        self._theme_button = QPushButton("☀")
+        self._theme_button = QPushButton()
         self._theme_button.setObjectName("headerThemeButton")
         self._theme_button.setAccessibleName("Toggle theme")
         self._theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._theme_button.setIconSize(QSize(18, 18))
         self._theme_button.setFixedSize(34, 34)
         self._theme_button.clicked.connect(self._toggle_theme)
 
-        gear = QPushButton("⚙")
-        gear.setObjectName("iconButton")
-        gear.setToolTip("Settings")
-        gear.setCursor(Qt.CursorShape.PointingHandCursor)
-        gear.setFixedSize(34, 34)
-        gear.clicked.connect(lambda: self.navigate("settings"))
+        self._gear_button = QPushButton()
+        self._gear_button.setObjectName("iconButton")
+        self._gear_button.setToolTip("Settings")
+        self._gear_button.setAccessibleName("Open settings")
+        self._gear_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._gear_button.setIconSize(QSize(18, 18))
+        self._gear_button.setFixedSize(34, 34)
+        self._gear_button.clicked.connect(lambda: self.navigate("settings"))
 
         layout.addLayout(titles)
         layout.addStretch(1)
@@ -268,7 +272,7 @@ class MayaMainWindow(QMainWindow):
         layout.addWidget(self._status_label)
         layout.addWidget(self._commands_button)
         layout.addWidget(self._theme_button)
-        layout.addWidget(gear)
+        layout.addWidget(self._gear_button)
         return header
 
     # -- shortcuts + overlays ----------------------------------------
@@ -325,7 +329,7 @@ class MayaMainWindow(QMainWindow):
                     label="New chat",
                     hint="Chat",
                     keywords="clear conversation fresh",
-                    icon="➕",
+                    icon="chat",
                     run=self._palette_new_chat,
                 ),
                 PaletteAction(
@@ -333,7 +337,7 @@ class MayaMainWindow(QMainWindow):
                     label="Open Quick Ask",
                     hint="Ctrl+Shift+Space",
                     keywords="overlay popup ask question",
-                    icon="✨",
+                    icon="bolt",
                     run=self.open_quick_ask,
                 ),
                 PaletteAction(
@@ -341,7 +345,7 @@ class MayaMainWindow(QMainWindow):
                     label=f"Switch to {target_theme} theme",
                     hint="Appearance",
                     keywords="theme dark light appearance",
-                    icon="🌗",
+                    icon="sun" if resolved == "dark" else "moon",
                     run=self._toggle_theme,
                 ),
                 PaletteAction(
@@ -349,7 +353,7 @@ class MayaMainWindow(QMainWindow):
                     label="Lock Maya now",
                     hint="Security",
                     keywords="security pin lock",
-                    icon="🔒",
+                    icon="lock",
                     run=self._palette_lock_now,
                 ),
                 PaletteAction(
@@ -357,7 +361,7 @@ class MayaMainWindow(QMainWindow):
                     label="Run native core self-test",
                     hint="General",
                     keywords="rust cpp hybrid diagnostics test",
-                    icon="🧪",
+                    icon="chip",
                     run=self._palette_self_test,
                 ),
                 PaletteAction(
@@ -365,7 +369,7 @@ class MayaMainWindow(QMainWindow):
                     label="Start or stop the phone server",
                     hint="Phone Server",
                     keywords="phone server lan pair qr start stop",
-                    icon="📱",
+                    icon="phone",
                     run=self._palette_phone_server,
                 ),
                 PaletteAction(
@@ -373,7 +377,7 @@ class MayaMainWindow(QMainWindow):
                     label="Copy diagnostics",
                     hint="Clipboard",
                     keywords="copy diagnostics debug version status clipboard",
-                    icon="📋",
+                    icon="file",
                     run=self._palette_copy_diagnostics,
                 ),
             ]
@@ -464,12 +468,16 @@ class MayaMainWindow(QMainWindow):
         if not hasattr(self, "_theme_button"):
             return
         resolved = self._theme.resolved if self._theme is not None else "dark"
+        ink = "#FFFFFF" if resolved == "dark" else "#000000"
         if resolved == "dark":
-            self._theme_button.setText("☀")
+            self._theme_button.setIcon(glyph_icon("sun", ink, 18))
             self._theme_button.setToolTip("Switch to light theme")
         else:
-            self._theme_button.setText("☾")
+            self._theme_button.setIcon(glyph_icon("moon", ink, 18))
             self._theme_button.setToolTip("Switch to dark theme")
+        gear = getattr(self, "_gear_button", None)
+        if gear is not None:
+            gear.setIcon(glyph_icon("gear", ink, 18))
 
     def _toggle_theme(self, *_args: Any) -> str:
         resolved = self._theme.resolved if self._theme is not None else "dark"

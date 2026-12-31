@@ -69,7 +69,7 @@ def test_header_theme_toggle_switches_persists_and_syncs_settings(
 
     assert theme.mode == "light"
     assert repo.get("ui.theme") == "light"
-    assert win._theme_button.text() == "☾"
+    assert not win._theme_button.icon().isNull()
     assert "dark" in win._theme_button.toolTip().lower()
     assert settings._theme_combo.currentData() == "light"
     assert not settings._dirty_chip.isVisible()

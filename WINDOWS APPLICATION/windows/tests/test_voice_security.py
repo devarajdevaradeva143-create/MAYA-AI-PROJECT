@@ -77,9 +77,9 @@ def test_pin_locked_page_blocks_orb_and_unlock_restores_voice(
     qtbot.addWidget(page)
     page.show()
 
-    assert page._security_chip.text() == "🔒 Locked"
+    assert page._security_chip.text() == "Locked"
     assert page._security_chip.property("state") == "error"
-    assert page._security_button.text() == "🔓 Unlock"
+    assert page._security_button.text() == "Unlock"
     assert page._mic_text.text() == "Locked"
     assert page._mic_pill.property("state") == "locked"
     assert page._voice_verify_button.isHidden()
@@ -100,9 +100,9 @@ def test_pin_locked_page_blocks_orb_and_unlock_restores_voice(
     page._security_button.click()
     assert security.locked is False
     assert security.unlock_calls == ["pin"]
-    assert page._security_chip.text() == "🔒 Protected · PIN"
+    assert page._security_chip.text() == "Protected · PIN"
     assert page._security_chip.property("state") == "ok"
-    assert page._security_button.text() == "🔒 Lock"
+    assert page._security_button.text() == "Lock"
     assert page._mic_text.text() == "Tap to speak"
 
     qtbot.mouseClick(page._orb, Qt.MouseButton.LeftButton)
@@ -118,13 +118,13 @@ def test_lock_button_locks_and_voiceprint_button_unlocks(qtbot) -> None:
     qtbot.addWidget(page)
     page.show()
 
-    assert page._security_chip.text() == "🔒 Protected · voiceprint"
+    assert page._security_chip.text() == "Protected · voiceprint"
     assert page._voice_verify_button.isHidden()
 
     page._security_button.click()
     assert security.lock_calls == 1
-    assert page._security_chip.text() == "🔒 Locked"
-    assert page._security_button.text() == "🔓 Unlock"
+    assert page._security_chip.text() == "Locked"
+    assert page._security_button.text() == "Unlock"
     assert page._voice_verify_button.isVisible()
 
     page._voice_verify_button.click()
@@ -148,8 +148,8 @@ def test_voiceprint_only_gates_until_verified_then_remembers(qtbot) -> None:
     page.show()
 
     assert page._security_locked() is True
-    assert page._security_chip.text() == "🔒 Locked"
-    assert page._security_button.text() == "🎙 Verify voice"
+    assert page._security_chip.text() == "Locked"
+    assert page._security_button.text() == "Verify voice"
     assert page._mic_text.text() == "Locked"
 
     page._on_orb_clicked()
@@ -161,7 +161,7 @@ def test_voiceprint_only_gates_until_verified_then_remembers(qtbot) -> None:
         and page._listening,
         timeout=3000,
     )
-    assert page._security_chip.text() == "🔒 Protected · voiceprint"
+    assert page._security_chip.text() == "Protected · voiceprint"
     assert page._security_chip.property("state") == "ok"
     assert security.unlock_calls == []  # no PIN: voiceprint is verified locally
     voice.release.set()
@@ -179,9 +179,9 @@ def test_voiceprint_only_gates_until_verified_then_remembers(qtbot) -> None:
     page._security_button.click()
     assert security.lock_calls == 0
     assert page._security_locked() is True
-    assert page._security_chip.text() == "🔒 Locked"
+    assert page._security_chip.text() == "Locked"
     assert page._security_chip.property("state") == "error"
-    assert page._security_button.text() == "🎙 Verify voice"
+    assert page._security_button.text() == "Verify voice"
     assert page._mic_text.text() == "Locked"
 
 
@@ -203,7 +203,7 @@ def test_voiceprint_challenge_failure_keeps_page_locked(qtbot) -> None:
     )
     assert page._security_locked() is True
     assert page._listening is False
-    assert page._security_chip.text() == "🔒 Locked"
+    assert page._security_chip.text() == "Locked"
     assert page._security_chip.property("state") == "error"
     assert page._mic_text.text() == "Locked"
     assert "not verified" in page._transcripts[-1][1].lower()
@@ -246,7 +246,7 @@ def test_unprotected_service_shows_warning_chip(qtbot) -> None:
     qtbot.addWidget(page)
     page.show()
 
-    assert page._security_chip.text() == "🔓 Unprotected"
+    assert page._security_chip.text() == "Unprotected"
     assert page._security_chip.property("state") == "warn"
     assert page._security_button.isHidden()
     assert page._voice_verify_button.isHidden()

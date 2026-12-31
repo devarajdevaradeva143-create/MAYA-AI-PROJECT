@@ -7,6 +7,7 @@ application stylesheet built here.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,34 +46,34 @@ class Palette:
 
 DARK = Palette(
     dark=True,
-    background="#0B0B10",
-    surface="#14141C",
-    surface_high="#1D1D28",
-    primary="#B388FF",
-    secondary="#64B5F6",
-    accent="#FF80AB",
-    text="#ECEAF4",
-    text_muted="#A8A4B8",
-    success="#4ADE80",
-    warning="#FBBF24",
-    error="#F87171",
-    border="#2E2E3C",
+    background="#000000",
+    surface="#111111",
+    surface_high="#1F1F1F",
+    primary="#FFFFFF",
+    secondary="#D4D4D4",
+    accent="#FFFFFF",
+    text="#FFFFFF",
+    text_muted="#A3A3A3",
+    success="#FFFFFF",
+    warning="#C8C8C8",
+    error="#E0E0E0",
+    border="#2E2E2E",
 )
 
 LIGHT = Palette(
     dark=False,
-    background="#F7F6FB",
+    background="#FFFFFF",
     surface="#FFFFFF",
-    surface_high="#EFEDF7",
-    primary="#6C4BC4",
-    secondary="#1976D2",
-    accent="#D81B60",
-    text="#17151F",
-    text_muted="#5B5769",
-    success="#15803D",
-    warning="#B45309",
-    error="#B91C1C",
-    border="#DAD6E8",
+    surface_high="#EFEFEF",
+    primary="#000000",
+    secondary="#262626",
+    accent="#000000",
+    text="#000000",
+    text_muted="#595959",
+    success="#1A1A1A",
+    warning="#404040",
+    error="#000000",
+    border="#D9D9D9",
 )
 
 
@@ -83,38 +84,65 @@ LIGHT = Palette(
 # never raw hex values.
 # ---------------------------------------------------------------------------
 
-NEON_CYAN = "#00E5FF"
-NEON_BLUE = "#2979FF"
-NEON_BLUE_DEEP = "#0D47A1"
+NEON_CYAN = "#FFFFFF"
+NEON_BLUE = "#BDBDBD"
+NEON_BLUE_DEEP = "#3D3D3D"
 NEON_USER_GRADIENT = (
-    "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1E88E5, stop:1 #1565C0)"
+    "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4A4A4A, stop:1 #262626)"
 )
 NEON_SIDEBAR_GRADIENT = (
-    "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #071A33, stop:1 #04101F)"
+    "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #161616, stop:1 #050505)"
 )
-NEON_TEXT_SOFT = "#CFE7FF"
-NEON_TEXT_DIM = "#9FC6EA"
-NEON_PANEL_BG = "rgba(7, 22, 44, 0.55)"
-NEON_PANEL_BORDER = "rgba(0, 229, 255, 0.30)"
+NEON_TEXT_SOFT = "#E6E6E6"
+NEON_TEXT_DIM = "#A6A6A6"
+NEON_PANEL_BG = "rgba(255, 255, 255, 0.06)"
+NEON_PANEL_BORDER = "rgba(255, 255, 255, 0.24)"
 
-# System Monitor dashboard — per-metric accents sampled from the mockup.
-MONITOR_CPU = "#33C2E4"
-MONITOR_RAM = "#986AD7"
-MONITOR_STORAGE = "#E7A433"
-MONITOR_GPU = "#39A48A"
-MONITOR_NET = "#D0407B"
-MONITOR_CARD_BG = "rgba(15, 26, 48, 0.82)"
-MONITOR_CARD_BORDER = "rgba(255, 255, 255, 0.08)"
+# System Monitor dashboard — monochrome shades per metric.
+MONITOR_CPU = "#FFFFFF"
+MONITOR_RAM = "#CFCFCF"
+MONITOR_STORAGE = "#B3B3B3"
+MONITOR_GPU = "#E0E0E0"
+MONITOR_NET = "#C4C4C4"
+MONITOR_CARD_BG = "rgba(18, 18, 18, 0.82)"
+MONITOR_CARD_BORDER = "rgba(255, 255, 255, 0.14)"
 
-# Settings — mobile-style action-row icon tiles (vivid in both themes).
+# Settings — mobile-style action-row icon tiles (black & white grayscale).
 SETTINGS_TILE_COLORS: dict[str, str] = {
-    "primary": "#00B8D4",
-    "secondary": "#2979FF",
-    "tertiary": "#8B5CF6",
-    "success": "#22C55E",
-    "warning": "#F59E0B",
-    "danger": "#EF4444",
+    "primary": "#D9D9D9",
+    "secondary": "#8C8C8C",
+    "tertiary": "#BDBDBD",
+    "success": "#A6A6A6",
+    "warning": "#E0E0E0",
+    "danger": "#737373",
 }
+
+_HEX_COLOR_RE = re.compile(r"#([0-9A-Fa-f]{6})\b")
+_RGB_COLOR_RE = re.compile(
+    r"\b(rgba?)\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(,\s*[0-9.]+\s*)?\)"
+)
+
+
+def _gray_value(r: int, g: int, b: int) -> int:
+    return round(0.2126 * r + 0.7152 * g + 0.0722 * b)
+
+
+def _monochrome_css(qss: str) -> str:
+    """Force every colour in the stylesheet into pure grayscale."""
+
+    def _hex(match: re.Match[str]) -> str:
+        value = int(match.group(1), 16)
+        gray = _gray_value((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF)
+        return f"#{gray:02X}{gray:02X}{gray:02X}"
+
+    def _rgb(match: re.Match[str]) -> str:
+        name = match.group(1)
+        gray = _gray_value(int(match.group(2)), int(match.group(3)), int(match.group(4)))
+        alpha = match.group(5) or ""
+        return f"{name}({gray}, {gray}, {gray}{alpha})"
+
+    qss = _HEX_COLOR_RE.sub(_hex, qss)
+    return _RGB_COLOR_RE.sub(_rgb, qss)
 
 
 def neon_rgba(hex_color: str, alpha: float) -> str:
@@ -181,16 +209,16 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     settings_button_border = "rgba(120, 200, 255, 0.26)" if p.dark else p.border
     settings_button_text = "#E8F2FF" if p.dark else p.text
     settings_primary_bg = (
-        "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #00E5FF, stop:1 #2979FF)"
+        "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FFFFFF, stop:1 #D6D6D6)"
         if p.dark
         else p.primary
     )
     settings_primary_hover = (
-        "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #5EF2FF, stop:1 #5B9BFF)"
+        "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FFFFFF, stop:1 #BFBFBF)"
         if p.dark
         else p.secondary
     )
-    settings_primary_text = "#04101F" if p.dark else "#FFFFFF"
+    settings_primary_text = "#000000" if p.dark else "#FFFFFF"
     settings_choice_bg = "rgba(15, 38, 68, 0.55)" if p.dark else p.surface_high
     settings_choice_checked_bg = (
         "rgba(0, 229, 255, 0.14)" if p.dark else p.rgba("primary", 0.10)
@@ -222,7 +250,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         "rgba(0, 229, 255, 0.26)" if p.dark else p.rgba("primary", 0.22)
     )
     overlay_bubble_assistant = "rgba(8, 24, 48, 0.72)" if p.dark else p.surface_high
-    return f"""
+    return _monochrome_css(f"""
     QWidget {{
         font-family: "Segoe UI", "Noto Sans", sans-serif;
         font-size: {base_font_size}px;
@@ -1328,9 +1356,9 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
     }}
     QLabel#settingsQrCode {{
         background-color: #FFFFFF;
-        border: 1px solid {settings_chip_border};
-        border-radius: 10px;
-        padding: 8px;
+        border: none;
+        border-radius: 0px;
+        padding: 0px;
     }}
     QLabel#settingsLink {{
         color: {accent};
@@ -1666,7 +1694,7 @@ def build_qss(palette: Palette, base_font_size: int = 14) -> str:
         border: 1px solid {p.border};
         padding: 6px;
     }}
-    """
+    """)
 
 
 class ThemeManager(QObject):

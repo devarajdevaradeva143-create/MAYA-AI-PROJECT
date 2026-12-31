@@ -343,7 +343,7 @@ class WaveformWidget(QWidget):
             )
             rect = QRectF(x, mid - half, self.BAR_WIDTH, half * 2.0)
             gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-            top = QColor("#9CEBFF")
+            top = QColor("#E8E8E8")
             top.setAlpha(alpha)
             middle = QColor(NEON_CYAN)
             middle.setAlpha(alpha)
@@ -516,11 +516,11 @@ class MicOrbWidget(QWidget):
             QPointF(center.x() - ring_r * 0.30, center.y() - ring_r * 0.36),
             ring_r * 1.55,
         )
-        sphere.setColorAt(0.0, QColor("#E8FAFF"))
-        sphere.setColorAt(0.16, QColor("#7FDBFF"))
-        sphere.setColorAt(0.40, QColor("#2E9BFF"))
-        sphere.setColorAt(0.70, QColor("#0F4FC4"))
-        sphere.setColorAt(1.0, QColor("#071E63"))
+        sphere.setColorAt(0.0, QColor("#F5F5F5"))
+        sphere.setColorAt(0.16, QColor("#C8C8C8"))
+        sphere.setColorAt(0.40, QColor("#8A8A8A"))
+        sphere.setColorAt(0.70, QColor("#4A4A4A"))
+        sphere.setColorAt(1.0, QColor("#151515"))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(sphere)
         painter.drawEllipse(center, ring_r, ring_r)
@@ -586,9 +586,9 @@ class MayaAvatar(QWidget):
             QPointF(center.x() - ring_r * 0.25, center.y() - ring_r * 0.30),
             ring_r * 1.4,
         )
-        disc.setColorAt(0.0, QColor("#2B6FB8"))
-        disc.setColorAt(0.55, QColor("#0E3358"))
-        disc.setColorAt(1.0, QColor("#061A33"))
+        disc.setColorAt(0.0, QColor("#6B6B6B"))
+        disc.setColorAt(0.55, QColor("#333333"))
+        disc.setColorAt(1.0, QColor("#101010"))
         painter.setBrush(disc)
         painter.setPen(QPen(QColor(NEON_CYAN), max(1.6, ring_r * 0.09)))
         painter.drawEllipse(center, ring_r, ring_r)
@@ -600,7 +600,7 @@ class MayaAvatar(QWidget):
         path.lineTo(center.x(), center.y() + ring_r * 0.10)
         path.lineTo(center.x() + ring_r * 0.42, center.y() - ring_r * 0.30)
         path.lineTo(center.x() + ring_r * 0.42, center.y() + ring_r * 0.34)
-        pen = QPen(QColor("#EAF8FF"), max(2.0, ring_r * 0.15))
+        pen = QPen(QColor("#F2F2F2"), max(2.0, ring_r * 0.15))
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(pen)
@@ -683,7 +683,7 @@ class OrbBadge(QWidget):
         painter.drawEllipse(center, r, r)
 
         painter.setPen(QPen(QColor(NEON_CYAN), 1.6))
-        painter.setBrush(QColor("#071A33"))
+        painter.setBrush(QColor("#121212"))
         painter.drawEllipse(center, r * 0.78, r * 0.78)
 
         # Inner diamond ("crystal" facet).
@@ -783,9 +783,9 @@ class BackgroundWidget(QWidget):
     with soft bokeh and a vignette is painted instead — never a blank page.
     """
 
-    FALLBACK_TOP = "#0B3F86"
-    FALLBACK_MID = "#072B5E"
-    FALLBACK_BOTTOM = "#03102A"
+    FALLBACK_TOP = "#2E2E2E"
+    FALLBACK_MID = "#1E1E1E"
+    FALLBACK_BOTTOM = "#0A0A0A"
     OVERLAY_ALPHA = 150
 
     def __init__(
@@ -843,7 +843,7 @@ class BackgroundWidget(QWidget):
         x = (scaled.width() - self.width()) // 2
         y = (scaled.height() - self.height()) // 2
         painter.drawPixmap(-x, -y, scaled)
-        overlay = QColor(3, 10, 24, self.OVERLAY_ALPHA)
+        overlay = QColor(0, 0, 0, self.OVERLAY_ALPHA)
         painter.fillRect(self.rect(), overlay)
 
     def _paint_fallback(self, painter: QPainter) -> None:
@@ -875,19 +875,19 @@ class BackgroundWidget(QWidget):
         for _ in range(16):
             bw = rng.uniform(w * 0.03, w * 0.09)
             bx = rng.uniform(0, w - bw)
-            shade = QColor(2, 10, 28)
+            shade = QColor(8, 8, 8)
             shade.setAlpha(rng.randint(18, 46))
             painter.setBrush(shade)
             painter.drawRoundedRect(QRectF(bx, -20, bw, h + 40), 14, 14)
 
         # Large soft light washes.
         washes = (
-            (0.10, 0.18, 0.30, "#38BDF8", 62),
-            (0.88, 0.22, 0.34, "#2563EB", 70),
-            (0.50, 0.05, 0.40, "#60A5FA", 42),
-            (0.20, 0.82, 0.36, "#1D4ED8", 60),
-            (0.80, 0.78, 0.38, "#38BDF8", 52),
-            (0.50, 0.95, 0.46, "#1E40AF", 55),
+            (0.10, 0.18, 0.30, "#9A9A9A", 62),
+            (0.88, 0.22, 0.34, "#666666", 70),
+            (0.50, 0.05, 0.40, "#B0B0B0", 42),
+            (0.20, 0.82, 0.36, "#4F4F4F", 60),
+            (0.80, 0.78, 0.38, "#9A9A9A", 52),
+            (0.50, 0.95, 0.46, "#444444", 55),
         )
         for fx, fy, fr, color_hex, alpha in washes:
             radius = min(w, h) * fr
@@ -903,7 +903,7 @@ class BackgroundWidget(QWidget):
             painter.drawEllipse(QPointF(w * fx, h * fy), radius, radius)
 
         # City-light bokeh: cool cyan/blue/white discs + a few warm street lights.
-        cool = (QColor("#38BDF8"), QColor("#2563EB"), QColor("#DBEAFE"), QColor(NEON_CYAN))
+        cool = (QColor("#8C8C8C"), QColor("#5A5A5A"), QColor("#DADADA"), QColor(NEON_CYAN))
         for _ in range(54):
             cx = rng.uniform(0, w)
             cy = rng.uniform(0, h)
@@ -924,7 +924,7 @@ class BackgroundWidget(QWidget):
                 painter.setBrush(core)
                 painter.drawEllipse(QPointF(cx, cy), radius * 0.28, radius * 0.28)
 
-        warm = QColor("#FBBF24")
+        warm = QColor("#BDBDBD")
         for _ in range(8):
             cx = rng.uniform(0, w * 0.35)
             cy = rng.uniform(h * 0.15, h * 0.9)
@@ -941,16 +941,16 @@ class BackgroundWidget(QWidget):
 
         # Bottom reflection band (city lights on glass/water).
         band = QLinearGradient(0, h * 0.80, 0, h)
-        band.setColorAt(0.0, QColor(56, 189, 248, 0))
-        band.setColorAt(0.45, QColor(56, 189, 248, 34))
-        band.setColorAt(1.0, QColor(2, 10, 28, 120))
+        band.setColorAt(0.0, QColor(200, 200, 200, 0))
+        band.setColorAt(0.45, QColor(200, 200, 200, 34))
+        band.setColorAt(1.0, QColor(0, 0, 0, 120))
         painter.fillRect(QRectF(0, h * 0.80, w, h * 0.20), band)
 
         # Vignette + slight darkening so foreground text stays readable.
         vignette = QRadialGradient(QPointF(w / 2.0, h / 2.0), max(w, h) * 0.72)
-        vignette.setColorAt(0.45, QColor(2, 8, 22, 0))
-        vignette.setColorAt(1.0, QColor(2, 8, 22, 130))
+        vignette.setColorAt(0.45, QColor(0, 0, 0, 0))
+        vignette.setColorAt(1.0, QColor(0, 0, 0, 130))
         painter.fillRect(pixmap.rect(), vignette)
-        painter.fillRect(pixmap.rect(), QColor(3, 10, 24, 42))
+        painter.fillRect(pixmap.rect(), QColor(0, 0, 0, 42))
         painter.end()
         return pixmap

@@ -214,7 +214,7 @@ class ModelManager(QWidget):
         self._table.insertRow(row)
 
         # Status
-        status_item = QTableWidgetItem("✅" if downloaded else "⬇️")
+        status_item = QTableWidgetItem("✓" if downloaded else "↓")
         status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self._table.setItem(row, 0, status_item)
 

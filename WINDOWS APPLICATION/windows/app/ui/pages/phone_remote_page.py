@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from app.services.phone_remote_client import get_phone_remote_client
 from app.services.server_service import shared_server_service
 from app.settings_repository import SettingsRepository
+from app.ui.widgets.glyphs import glyph_icon
 
 logger = logging.getLogger("maya.ui.phone_remote")
 
@@ -899,7 +900,7 @@ class PhoneRemotePage(QWidget):
         self._file_tree.clear()
         if not entries:
             placeholder = QTreeWidgetItem()
-            placeholder.setText(0, "📂 Empty folder (or not shared by the phone)")
+            placeholder.setText(0, "Empty folder (or not shared by the phone)")
             placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
             self._file_tree.addTopLevelItem(placeholder)
             return
@@ -908,7 +909,8 @@ class PhoneRemotePage(QWidget):
             name = entry.get("name", "?")
             is_dir = entry.get("is_dir", False)
             size = entry.get("size")
-            item.setText(0, f"{'📁 ' if is_dir else '📄 '}{name}")
+            item.setText(0, name)
+            item.setIcon(0, glyph_icon("folder" if is_dir else "file", "#8C8C8C", 16))
             item.setText(1, f"{size} B" if size else "—")
             item.setText(2, "Folder" if is_dir else "File")
             item.setData(0, Qt.ItemDataRole.UserRole, entry.get("path", name))

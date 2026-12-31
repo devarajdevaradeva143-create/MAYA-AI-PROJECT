@@ -42,8 +42,8 @@ class SecurityPage(QWidget):
         # ---- PIN lock ----
         pin_group = QFrame()
         pin_group.setStyleSheet(
-            "QFrame { border: 1px solid #6e5494; border-radius: 8px; "
-            "background-color: #2a2a3e; margin: 4px; }"
+            "QFrame { border: 1px solid #6E6E6E; border-radius: 8px; "
+            "background-color: #262626; margin: 4px; }"
         )
         pl = QVBoxLayout(pin_group)
         pl.setContentsMargins(12, 10, 12, 10)
@@ -80,8 +80,8 @@ class SecurityPage(QWidget):
         # ---- Windows Hello ----
         hello_group = QFrame()
         hello_group.setStyleSheet(
-            "QFrame { border: 1px solid #4a90e2; border-radius: 8px; "
-            "background-color: #2b2b40; margin: 4px; }"
+            "QFrame { border: 1px solid #8A8A8A; border-radius: 8px; "
+            "background-color: #282828; margin: 4px; }"
         )
         hl = QVBoxLayout(hello_group)
         hl.setContentsMargins(12, 10, 12, 10)
@@ -118,8 +118,8 @@ class SecurityPage(QWidget):
         # ---- Voiceprint ----
         voice_group = QFrame()
         voice_group.setStyleSheet(
-            "QFrame { border: 1px solid #7ed321; border-radius: 8px; "
-            "background-color: #2e3e2f; margin: 4px; }"
+            "QFrame { border: 1px solid #A0A0A0; border-radius: 8px; "
+            "background-color: #2E2E2E; margin: 4px; }"
         )
         vl = QVBoxLayout(voice_group)
         vl.setContentsMargins(12, 10, 12, 10)

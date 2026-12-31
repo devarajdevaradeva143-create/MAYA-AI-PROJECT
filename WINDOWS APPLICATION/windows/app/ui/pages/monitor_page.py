@@ -410,7 +410,7 @@ class UnifiedChartWidget(QWidget):
         small_font = QFont("Segoe UI", 8)
         painter.setFont(small_font)
         metrics = QFontMetrics(small_font)
-        axis_text = QColor(126, 151, 184)
+        axis_text = QColor(150, 150, 150)
 
         # Horizontal grid + Y labels (0% .. 100%).
         grid_pen = QPen(QColor(255, 255, 255, 20), 1.0)
@@ -592,7 +592,7 @@ class UnifiedChartWidget(QWidget):
             border = QColor(color)
             border.setAlpha(110)
             painter.setPen(QPen(border, 1.0))
-            painter.setBrush(QColor(8, 17, 34, 205))
+            painter.setBrush(QColor(16, 16, 16, 205))
             painter.drawRoundedRect(rect, 9.0, 9.0)
 
             painter.setPen(Qt.PenStyle.NoPen)

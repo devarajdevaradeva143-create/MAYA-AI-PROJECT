@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -13,16 +13,17 @@ from PySide6.QtWidgets import (
 )
 
 from app import __version__
-from app.ui.theme import NEON_CYAN, SIDEBAR_WIDTH
+from app.ui.theme import NEON_CYAN, NEON_TEXT_SOFT, SIDEBAR_WIDTH
+from app.ui.widgets.glyphs import glyph_icon
 
 NAV_ITEMS: tuple[tuple[str, str, str], ...] = (
-    ("chat", "💬", "Chat"),
-    ("voice", "🎤", "Voice"),
-    ("monitor", "📊", "Monitoring"),
-    ("phone_remote", "📱", "Phone Remote"),
-    ("teacher", "📚", "English Teacher"),
-    ("security", "🔒", "Security"),
-    ("settings", "⚙️", "Settings"),
+    ("chat", "chat", "Chat"),
+    ("voice", "waveform", "Voice"),
+    ("monitor", "chip", "Monitoring"),
+    ("phone_remote", "phone", "Phone Remote"),
+    ("teacher", "book", "English Teacher"),
+    ("security", "shield", "Security"),
+    ("settings", "sliders", "Settings"),
 )
 
 
@@ -60,7 +61,9 @@ class Sidebar(QFrame):
         layout.addSpacing(18)
 
         for key, icon, label in NAV_ITEMS:
-            button = QPushButton(f"{icon}   {label}")
+            button = QPushButton(label)
+            button.setIcon(glyph_icon(icon, NEON_TEXT_SOFT, 18))
+            button.setIconSize(QSize(18, 18))
             button.setObjectName("navButton")
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)

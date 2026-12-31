@@ -106,7 +106,7 @@ class OverlayDialog(QDialog):
 
     def paintEvent(self, event) -> None:  # noqa: N802 - Qt signature
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(2, 8, 20, 150))
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 150))
         painter.end()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt signature

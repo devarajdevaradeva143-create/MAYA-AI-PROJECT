@@ -56,4 +56,4 @@ def test_pronunciation_no_autocheck(page: TeacherPage) -> None:
     page._lesson_selected("Pronunciation")
     page._input.setText("anything")
     page._submit_answer()
-    assert "ℹ" in page._feedback.text() or page._feedback.text() != ""
+    assert page._feedback.text() != ""
