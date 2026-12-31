@@ -48,9 +48,14 @@ GLYPH_NAMES: frozenset[str] = frozenset(
         "folder",
         "file",
         "mic",
+        "mic-fill",
         "gear",
         "send",
         "stop",
+        "bulb",
+        "volume",
+        "translate",
+        "chevron",
     }
 )
 
@@ -299,6 +304,22 @@ def paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> N
         painter.drawPath(arc)
         painter.drawLine(QPointF(12.0, 17.2), QPointF(12.0, 20.4))
         painter.drawLine(QPointF(8.8, 20.4), QPointF(15.2, 20.4))
+    elif glyph == "mic-fill":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(8.7, 3.2, 6.6, 11.2), 3.3, 3.3)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        stroke = QPen(color, 2.1)
+        stroke.setCapStyle(Qt.PenCapStyle.RoundCap)
+        stroke.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(stroke)
+        arc = QPainterPath()
+        arc.moveTo(5.9, 11.0)
+        arc.cubicTo(5.9, 15.6, 8.6, 17.9, 12.0, 17.9)
+        arc.cubicTo(15.4, 17.9, 18.1, 15.6, 18.1, 11.0)
+        painter.drawPath(arc)
+        painter.drawLine(QPointF(12.0, 17.9), QPointF(12.0, 21.0))
+        painter.drawLine(QPointF(8.8, 21.0), QPointF(15.2, 21.0))
     elif glyph == "send":
         painter.drawLine(QPointF(12.0, 19.8), QPointF(12.0, 4.6))
         painter.drawLine(QPointF(5.8, 10.8), QPointF(12.0, 4.6))
@@ -307,6 +328,41 @@ def paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> N
         painter.setBrush(color)
         painter.drawRoundedRect(QRectF(7.0, 7.0, 10.0, 10.0), 1.6, 1.6)
         painter.setBrush(Qt.BrushStyle.NoBrush)
+    elif glyph == "bulb":
+        path = QPainterPath()
+        path.moveTo(8.2, 14.8)
+        path.cubicTo(8.2, 13.2, 6.4, 12.2, 6.4, 9.6)
+        path.cubicTo(6.4, 6.4, 8.9, 4.0, 12.0, 4.0)
+        path.cubicTo(15.1, 4.0, 17.6, 6.4, 17.6, 9.6)
+        path.cubicTo(17.6, 12.2, 15.8, 13.2, 15.8, 14.8)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawLine(QPointF(9.4, 17.7), QPointF(14.6, 17.7))
+        painter.drawLine(QPointF(10.4, 20.5), QPointF(13.6, 20.5))
+        painter.drawLine(QPointF(10.2, 11.0), QPointF(11.5, 12.5))
+        painter.drawLine(QPointF(11.5, 12.5), QPointF(13.8, 10.4))
+    elif glyph == "volume":
+        path = QPainterPath()
+        path.moveTo(4.0, 9.3)
+        path.lineTo(7.4, 9.3)
+        path.lineTo(11.6, 5.4)
+        path.lineTo(11.6, 18.6)
+        path.lineTo(7.4, 14.7)
+        path.lineTo(4.0, 14.7)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawArc(QRectF(11.4, 8.0, 4.2, 8.0), -55 * 16, 110 * 16)
+        painter.drawArc(QRectF(10.8, 5.2, 8.0, 13.6), -52 * 16, 104 * 16)
+    elif glyph == "translate":
+        painter.drawLine(QPointF(4.0, 18.8), QPointF(8.9, 5.8))
+        painter.drawLine(QPointF(8.9, 5.8), QPointF(13.8, 18.8))
+        painter.drawLine(QPointF(6.1, 14.4), QPointF(11.7, 14.4))
+        painter.drawLine(QPointF(14.4, 20.2), QPointF(17.4, 12.2))
+        painter.drawLine(QPointF(17.4, 12.2), QPointF(20.4, 20.2))
+        painter.drawLine(QPointF(15.4, 17.4), QPointF(19.4, 17.4))
+    elif glyph == "chevron":
+        painter.drawLine(QPointF(9.2, 5.4), QPointF(15.8, 12.0))
+        painter.drawLine(QPointF(15.8, 12.0), QPointF(9.2, 18.6))
     elif glyph == "gear":
         painter.drawEllipse(QPointF(12.0, 12.0), 5.4, 5.4)
         painter.drawEllipse(QPointF(12.0, 12.0), 1.9, 1.9)

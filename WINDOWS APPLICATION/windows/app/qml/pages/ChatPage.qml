@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
 
+// Neon-glass conversation page matching the blue voice-assistant shell.
 Item {
     id: page
 
@@ -29,7 +30,34 @@ Item {
         bridge.sendMessage(text)
     }
 
-    Component.onCompleted: Qt.callLater(list.positionViewAtEnd)
+    function applyDraft() {
+        var draft = String(bridge.chatDraft || "")
+        if (draft.length > 0) {
+            input.text = draft
+            bridge.clearChatDraft()
+            input.forceActiveFocus()
+        }
+    }
+
+    function bannerTone(kind) {
+        if (kind === "error") {
+            return Theme.error
+        }
+        if (kind === "warn") {
+            return Theme.warning
+        }
+        return Theme.cyan
+    }
+
+    Component.onCompleted: {
+        Qt.callLater(list.positionViewAtEnd)
+        Qt.callLater(page.applyDraft)
+    }
+
+    Connections {
+        target: bridge
+        function onChatDraftChanged() { page.applyDraft() }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -39,7 +67,8 @@ Item {
         GlassCard {
             Layout.fillWidth: true
             pad: 9
-            implicitHeight: 54
+            implicitHeight: 56
+            strong: true
 
             RowLayout {
                 anchors.fill: parent
@@ -91,13 +120,16 @@ Item {
 
         // -- offline / error banner -----------------------------------
         Rectangle {
+            id: banner
+            readonly property color tone: page.bannerTone(bridge.chatBannerKind)
+
             Layout.fillWidth: true
             visible: bridge.chatBanner.length > 0
             implicitHeight: 44
-            radius: 12
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.07)
+            radius: 14
+            color: Qt.rgba(tone.r, tone.g, tone.b, Theme.dark ? 0.16 : 0.12)
             border.width: 1
-            border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.28)
+            border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.55)
 
             RowLayout {
                 anchors.fill: parent
@@ -105,7 +137,7 @@ Item {
                 anchors.rightMargin: 8
                 spacing: 10
 
-                Icon { name: "info"; glyphSize: 16 }
+                Icon { name: "info"; glyphSize: 16; token: "warning" }
                 Text {
                     Layout.fillWidth: true
                     text: bridge.chatBanner
@@ -178,23 +210,32 @@ Item {
                             spacing: 10
                             layoutDirection: msgRow.mine ? Qt.RightToLeft : Qt.LeftToRight
 
-                            Rectangle {
+                            // Maya avatar (soft glass orb with cyan rim)
+                            Item {
                                 visible: !msgRow.mine
-                                width: 28
-                                height: 28
-                                radius: 14
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
-                                border.width: 1
-                                border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
+                                width: 30
+                                height: 30
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 18
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "M"
-                                    color: Theme.text
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.weight: Font.Bold
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 15
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: "#3AA8FF" }
+                                        GradientStop { position: 0.55; color: "#1556C8" }
+                                        GradientStop { position: 1.0; color: "#0A2A6E" }
+                                    }
+                                    border.width: 1.2
+                                    border.color: Theme.cyan
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "M"
+                                        color: Theme.white
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        font.weight: Font.Bold
+                                    }
                                 }
                             }
 
@@ -206,12 +247,23 @@ Item {
                                     id: bubble
                                     width: Math.min(msgRow.maxBubble, Math.max(84, metrics.advanceWidth + 32))
                                     height: bubbleText.implicitHeight + 24
-                                    radius: 16
+                                    radius: 17
+                                    gradient: msgRow.mine ? userGradient : null
                                     color: msgRow.mine
-                                           ? Theme.primary
-                                           : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.07)
-                                    border.width: msgRow.mine ? 0 : 1
-                                    border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
+                                           ? "transparent"
+                                           : (Theme.dark
+                                              ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
+                                              : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.08))
+                                    border.width: 1
+                                    border.color: msgRow.mine
+                                                  ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.65)
+                                                  : Theme.glassBorder
+
+                                    Gradient {
+                                        id: userGradient
+                                        GradientStop { position: 0.0; color: Theme.blue }
+                                        GradientStop { position: 1.0; color: Theme.primary }
+                                    }
 
                                     Text {
                                         id: bubbleText
@@ -223,7 +275,7 @@ Item {
                                         text: msgRow.modelData.text
                                         textFormat: Text.PlainText
                                         wrapMode: Text.Wrap
-                                        color: msgRow.mine ? Theme.background : Theme.text
+                                        color: msgRow.mine ? Theme.onPrimary : Theme.text
                                         font.family: Theme.fontFamily
                                         font.pixelSize: 13
                                         lineHeight: 1.22
@@ -233,11 +285,11 @@ Item {
                                 Row {
                                     spacing: 6
                                     anchors.right: msgRow.mine ? parent.right : undefined
-                                    opacity: 0.78
+                                    opacity: 0.82
 
                                     Text {
                                         text: msgRow.mine ? "You" : "Maya"
-                                        color: Theme.textMuted
+                                        color: msgRow.mine ? Theme.textMuted : Theme.cyan
                                         font.family: Theme.fontFamily
                                         font.pixelSize: 10
                                         font.weight: Font.DemiBold
@@ -270,18 +322,22 @@ Item {
                             spacing: 10
 
                             Rectangle {
-                                width: 28
-                                height: 28
-                                radius: 14
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
-                                border.width: 1
-                                border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
+                                width: 30
+                                height: 30
+                                radius: 15
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 18
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: "#3AA8FF" }
+                                    GradientStop { position: 0.55; color: "#1556C8" }
+                                    GradientStop { position: 1.0; color: "#0A2A6E" }
+                                }
+                                border.width: 1.2
+                                border.color: Theme.cyan
                                 Text {
                                     anchors.centerIn: parent
                                     text: "M"
-                                    color: Theme.text
+                                    color: Theme.white
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 12
                                     font.weight: Font.Bold
@@ -297,10 +353,12 @@ Item {
                                            ? Math.min(list.width * 0.60, Math.max(84, streamMetrics.advanceWidth + 32))
                                            : 190
                                     height: streamText.implicitHeight + 24
-                                    radius: 16
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.07)
+                                    radius: 17
+                                    color: Theme.dark
+                                           ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
+                                           : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.08)
                                     border.width: 1
-                                    border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+                                    border.color: Theme.glassBorder
 
                                     TextMetrics {
                                         id: streamMetrics
@@ -343,32 +401,20 @@ Item {
                 Column {
                     anchors.centerIn: parent
                     visible: list.count === 0 && !bridge.chatBusy
-                    width: Math.min(parent.width - 80, 520)
+                    width: Math.min(parent.width - 80, 540)
                     spacing: 12
 
-                    Rectangle {
-                        width: 70
-                        height: 70
-                        radius: 35
+                    NeonLogo {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
-                        border.width: 1
-                        border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24)
-                        Text {
-                            anchors.centerIn: parent
-                            text: "M"
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 28
-                            font.weight: Font.Bold
-                        }
+                        size: 72
+                        pulse: true
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "Vanakkam da! Naan Maya."
                         color: Theme.text
                         font.family: Theme.fontFamily
-                        font.pixelSize: 20
+                        font.pixelSize: 22
                         font.weight: Font.DemiBold
                     }
                     Text {
@@ -381,7 +427,7 @@ Item {
                         font.pixelSize: 12
                         wrapMode: Text.WordWrap
                     }
-                    Item { width: 1; height: 4 }
+                    Item { width: 1; height: 2 }
                     Flow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: parent.width
@@ -406,7 +452,8 @@ Item {
         GlassCard {
             Layout.fillWidth: true
             pad: 8
-            implicitHeight: 64
+            implicitHeight: 66
+            strong: true
 
             RowLayout {
                 anchors.fill: parent
@@ -419,7 +466,7 @@ Item {
                     placeholderText: "Message Maya…  (Enter to send, Shift+Enter for a new line)"
                     placeholderTextColor: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.85)
                     color: Theme.text
-                    selectionColor: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.30)
+                    selectionColor: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.34)
                     selectedTextColor: Theme.text
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
@@ -431,11 +478,12 @@ Item {
                     bottomPadding: 9
                     background: Rectangle {
                         radius: 14
-                        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.05 : 0.04)
+                        color: Theme.field
                         border.width: 1
                         border.color: input.activeFocus
-                                      ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.50)
-                                      : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
+                                      ? Theme.cyan
+                                      : Theme.glassBorder
+                        Behavior on border.color { ColorAnimation { duration: 110 } }
                     }
                     Keys.onPressed: function(event) {
                         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)

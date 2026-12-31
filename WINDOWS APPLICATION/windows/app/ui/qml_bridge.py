@@ -37,7 +37,7 @@ from app.services.teacher_service import TeacherService
 from app.services.voice_service import VoiceAdapter
 from app.services.wake_service import WakeAdapter
 from app.settings_repository import SettingsRepository, writable_keys
-from app.ui.theme import DEFAULT_MODE, MODES, palette_for
+from app.ui.theme import DEFAULT_MODE, MODES, Palette, palette_for
 
 PAGE_META: tuple[tuple[str, str, str, str], ...] = (
     ("chat", "Chat", "chat", "Talk with Maya — local AI assistant"),
@@ -61,8 +61,85 @@ VOICE_LANGUAGES = ("en", "ta")
 TTS_ENGINES = ("auto", "kuyil", "piper", "sapi")
 
 
+# QML-only neon glass palette (mockup 58075.png). The classic Qt Widgets
+# stylesheet in `app/ui/theme.py` stays untouched; QmlTheme maps the resolved
+# dark/light mode onto these blue-glass tokens so the Qt Quick shell looks like
+# the futuristic voice-assistant reference while remaining readable in light.
+_QML_DARK = Palette(
+    dark=True,
+    background="#050D22",
+    surface="#081A38",
+    surface_high="#0D2850",
+    primary="#25D6FF",
+    secondary="#2F7BFF",
+    accent="#6EA8FF",
+    text="#F2F8FF",
+    text_muted="#9AB7DD",
+    success="#2BE6A0",
+    warning="#F8C35A",
+    error="#FF7285",
+    border="#1A4A8A",
+)
+
+_QML_LIGHT = Palette(
+    dark=False,
+    background="#EAF2FF",
+    surface="#FFFFFF",
+    surface_high="#E1ECFF",
+    primary="#0B7FD8",
+    secondary="#2563EB",
+    accent="#0EA5E9",
+    text="#0A1D3B",
+    text_muted="#496A97",
+    success="#0B9B70",
+    warning="#B86A00",
+    error="#D43D55",
+    border="#B6D2F4",
+)
+
+_QML_DARK_EXTRA: dict[str, tuple[int, int, int, int]] = {
+    "backgroundDeep": (2, 8, 23, 255),
+    "cyan": (57, 220, 255, 255),
+    "blue": (47, 123, 255, 255),
+    "violet": (138, 125, 255, 255),
+    "online": (43, 230, 160, 255),
+    "onPrimary": (3, 20, 47, 255),
+    "white": (255, 255, 255, 255),
+    "glass": (7, 23, 54, 178),
+    "glassStrong": (8, 27, 64, 214),
+    "glassSoft": (13, 39, 86, 120),
+    "glassBorder": (82, 184, 255, 78),
+    "glassBorderStrong": (74, 208, 255, 150),
+    "field": (5, 16, 40, 190),
+    "sidebar": (4, 14, 35, 205),
+    "glow": (46, 210, 255, 96),
+    "glowSoft": (46, 210, 255, 36),
+    "shadow": (0, 4, 18, 140),
+}
+
+_QML_LIGHT_EXTRA: dict[str, tuple[int, int, int, int]] = {
+    "backgroundDeep": (220, 233, 255, 255),
+    "cyan": (2, 132, 199, 255),
+    "blue": (37, 99, 235, 255),
+    "violet": (109, 91, 208, 255),
+    "online": (11, 155, 112, 255),
+    "onPrimary": (255, 255, 255, 255),
+    "white": (255, 255, 255, 255),
+    "glass": (255, 255, 255, 205),
+    "glassStrong": (255, 255, 255, 235),
+    "glassSoft": (224, 238, 255, 190),
+    "glassBorder": (37, 120, 220, 70),
+    "glassBorderStrong": (11, 127, 216, 140),
+    "field": (240, 247, 255, 235),
+    "sidebar": (238, 246, 255, 225),
+    "glow": (14, 165, 233, 60),
+    "glowSoft": (14, 165, 233, 24),
+    "shadow": (10, 40, 90, 35),
+}
+
+
 class QmlTheme(QObject):
-    """Palette tokens exposed to QML (follows `ui.theme`: dark/light/system)."""
+    """Blue-neon QML palette tokens following `ui.theme`: dark/light/system."""
 
     changed = Signal()
 
@@ -70,10 +147,21 @@ class QmlTheme(QObject):
         super().__init__(parent)
         normalized = (mode or DEFAULT_MODE).strip().lower()
         self._mode = normalized if normalized in MODES else DEFAULT_MODE
-        self._palette = palette_for(self._mode)
+        self._palette = _QML_DARK
+        self._extra: dict[str, QColor] = {}
+        self._resolve()
         self._font = "Segoe UI" if __import__("sys").platform == "win32" else "Noto Sans"
 
+    def _resolve(self) -> None:
+        base = palette_for(self._mode)
+        is_dark = bool(base.dark)
+        self._palette = _QML_DARK if is_dark else _QML_LIGHT
+        extra = _QML_DARK_EXTRA if is_dark else _QML_LIGHT_EXTRA
+        self._extra = {name: QColor(*rgba) for name, rgba in extra.items()}
+
     def _get_color(self, token: str) -> QColor:
+        if token in self._extra:
+            return QColor(self._extra[token])
         return QColor(getattr(self._palette, token))
 
     def _get_mode(self) -> str:
@@ -90,7 +178,7 @@ class QmlTheme(QObject):
 
     def refresh(self) -> None:
         """Re-resolve the palette (used when the OS colour scheme changes)."""
-        self._palette = palette_for(self._mode)
+        self._resolve()
         self.changed.emit()
 
     def set_mode(self, mode: str) -> None:
@@ -98,7 +186,7 @@ class QmlTheme(QObject):
         if normalized not in MODES:
             normalized = DEFAULT_MODE
         self._mode = normalized
-        self._palette = palette_for(normalized)
+        self._resolve()
         self.changed.emit()
 
     mode = Property(str, _get_mode, notify=changed)
@@ -118,6 +206,27 @@ class QmlTheme(QObject):
     warning = Property(QColor, lambda self: self._get_color("warning"), notify=changed)
     error = Property(QColor, lambda self: self._get_color("error"), notify=changed)
     border = Property(QColor, lambda self: self._get_color("border"), notify=changed)
+
+    # Neon glass extras used by the redesigned QML shell/pages.
+    backgroundDeep = Property(QColor, lambda self: self._get_color("backgroundDeep"), notify=changed)
+    cyan = Property(QColor, lambda self: self._get_color("cyan"), notify=changed)
+    blue = Property(QColor, lambda self: self._get_color("blue"), notify=changed)
+    violet = Property(QColor, lambda self: self._get_color("violet"), notify=changed)
+    online = Property(QColor, lambda self: self._get_color("online"), notify=changed)
+    onPrimary = Property(QColor, lambda self: self._get_color("onPrimary"), notify=changed)
+    white = Property(QColor, lambda self: self._get_color("white"), notify=changed)
+    glass = Property(QColor, lambda self: self._get_color("glass"), notify=changed)
+    glassStrong = Property(QColor, lambda self: self._get_color("glassStrong"), notify=changed)
+    glassSoft = Property(QColor, lambda self: self._get_color("glassSoft"), notify=changed)
+    glassBorder = Property(QColor, lambda self: self._get_color("glassBorder"), notify=changed)
+    glassBorderStrong = Property(
+        QColor, lambda self: self._get_color("glassBorderStrong"), notify=changed
+    )
+    field = Property(QColor, lambda self: self._get_color("field"), notify=changed)
+    sidebar = Property(QColor, lambda self: self._get_color("sidebar"), notify=changed)
+    glow = Property(QColor, lambda self: self._get_color("glow"), notify=changed)
+    glowSoft = Property(QColor, lambda self: self._get_color("glowSoft"), notify=changed)
+    shadow = Property(QColor, lambda self: self._get_color("shadow"), notify=changed)
 
 
 class MayaImageProvider(QQuickImageProvider):
@@ -188,6 +297,7 @@ class QmlBridge(QObject):
     statusChanged = Signal()
     themeChanged = Signal()
     chatChanged = Signal()
+    chatDraftChanged = Signal()
     chatStreamChanged = Signal()
     voiceChanged = Signal()
     monitorChanged = Signal()
@@ -279,6 +389,7 @@ class QmlBridge(QObject):
         self._chat_banner = ""
         self._chat_banner_kind = ""
         self._last_user_text = ""
+        self._chat_draft = ""
         self._pending_cloud = False
         self._health_busy = False
         self._engine_online = False
@@ -716,6 +827,8 @@ class QmlBridge(QObject):
     engineDetail = Property(str, lambda self: self._engine_detail, notify=chatChanged)
     chatBanner = Property(str, lambda self: self._chat_banner, notify=chatChanged)
     chatBannerKind = Property(str, lambda self: self._chat_banner_kind, notify=chatChanged)
+    # Draft text handed over from the Voice "Try Saying" list to the Chat composer.
+    chatDraft = Property(str, lambda self: self._chat_draft, notify=chatDraftChanged)
     personalities = Property(
         "QVariantList",
         lambda self: [
@@ -768,6 +881,23 @@ class QmlBridge(QObject):
             self._engine_status_state = "error"
             self._set_status("Local engine offline", "error")
         self.chatChanged.emit()
+
+    @Slot(str)
+    def prefillChat(self, text: str) -> None:
+        """Open Chat with a draft (used by the Voice 'Try Saying' list)."""
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            return
+        self._chat_draft = cleaned
+        self.chatDraftChanged.emit()
+        self.navigate("chat")
+
+    @Slot()
+    def clearChatDraft(self) -> None:
+        if not self._chat_draft:
+            return
+        self._chat_draft = ""
+        self.chatDraftChanged.emit()
 
     @Slot(str)
     def sendMessage(self, text: str) -> None:

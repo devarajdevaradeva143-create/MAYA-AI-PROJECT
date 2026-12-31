@@ -1,6 +1,6 @@
 import QtQuick
 
-// Lightweight custom button (fast, fully theme-driven, no Control style deps).
+// Glowing blue-glass button (fast, theme-driven, no Control style deps).
 Rectangle {
     id: btn
 
@@ -18,6 +18,18 @@ Rectangle {
 
     readonly property bool hovered: area.containsMouse
     readonly property bool down: area.pressed && area.containsMouse
+    readonly property color labelColor: {
+        if (primary) {
+            return Theme.onPrimary
+        }
+        if (danger) {
+            return Theme.error
+        }
+        if (checked) {
+            return Theme.cyan
+        }
+        return Theme.text
+    }
 
     implicitHeight: small ? 32 : 40
     implicitWidth: Math.max(small ? 32 : 40, row.implicitWidth + (small ? 22 : 32))
@@ -28,38 +40,37 @@ Rectangle {
 
     color: {
         if (primary) {
-            return hovered ? Theme.secondary : Theme.primary
+            return hovered ? Theme.cyan : Theme.primary
         }
         if (danger) {
-            var base = Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.10)
-            var hot = Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.20)
-            return hovered ? hot : base
+            return Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, hovered ? 0.24 : 0.12)
         }
         if (checked) {
-            return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+            return Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.24)
         }
         if (subtle) {
-            return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, hovered ? 0.10 : 0.05)
+            return Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, hovered ? 0.16 : 0.06)
         }
-        if (hovered) {
-            return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
-        }
-        return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
+        return Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, hovered ? 0.25 : 0.13)
     }
     border.width: 1
     border.color: {
         if (primary) {
-            return "transparent"
+            return Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.90)
         }
         if (danger) {
-            return Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.45)
+            return Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.55)
         }
         if (checked) {
-            return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.45)
+            return Theme.cyan
         }
-        return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, hovered ? 0.30 : 0.14)
+        if (subtle) {
+            return Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, hovered ? 0.48 : 0.20)
+        }
+        return Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, hovered ? 0.72 : 0.42)
     }
     Behavior on color { ColorAnimation { duration: 110 } }
+    Behavior on border.color { ColorAnimation { duration: 110 } }
 
     Row {
         id: row
@@ -70,14 +81,14 @@ Rectangle {
             visible: btn.iconName.length > 0
             name: btn.iconName
             glyphSize: btn.small ? 15 : 17
-            token: btn.primary ? "background" : "text"
+            token: btn.primary ? "onPrimary" : (btn.danger ? "error" : (btn.checked ? "cyan" : "text"))
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             visible: text.length > 0
             text: btn.busy ? btn.text + "…" : btn.text
-            color: btn.primary ? Theme.background : Theme.text
+            color: btn.labelColor
             font.family: Theme.fontFamily
             font.pixelSize: btn.small ? 12 : 13
             font.weight: btn.primary || btn.checked ? Font.DemiBold : Font.Medium

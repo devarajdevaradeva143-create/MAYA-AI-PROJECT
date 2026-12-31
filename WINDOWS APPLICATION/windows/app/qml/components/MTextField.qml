@@ -14,20 +14,20 @@ TextField {
     bottomPadding: 0
     verticalAlignment: TextInput.AlignVCenter
     color: Theme.text
-    placeholderTextColor: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.85)
-    selectionColor: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.30)
+    placeholderTextColor: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.72)
+    selectionColor: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.34)
     selectedTextColor: Theme.text
     font.family: mono ? "Cascadia Mono" : Theme.fontFamily
     font.pixelSize: 13
     selectByMouse: true
 
     background: Rectangle {
-        radius: 10
-        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.05 : 0.04)
+        radius: 11
+        color: Theme.field
         border.width: 1
         border.color: field.activeFocus
-                      ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.55)
-                      : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+                      ? Theme.cyan
+                      : Theme.glassBorder
         Behavior on border.color { ColorAnimation { duration: 110 } }
     }
 }

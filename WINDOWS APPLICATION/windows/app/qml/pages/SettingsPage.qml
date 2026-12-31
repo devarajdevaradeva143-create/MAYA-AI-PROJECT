@@ -494,7 +494,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: "M"
-                            color: Theme.background
+                            color: Theme.onPrimary
                             font.family: Theme.fontFamily
                             font.pixelSize: 20
                             font.weight: Font.Bold

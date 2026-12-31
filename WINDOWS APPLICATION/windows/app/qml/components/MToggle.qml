@@ -1,6 +1,6 @@
 import QtQuick
 
-// Small pill toggle switch.
+// Small neon pill toggle switch.
 Item {
     id: root
 
@@ -16,11 +16,11 @@ Item {
         radius: height / 2
         color: root.checked
                ? Theme.primary
-               : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
+               : Theme.field
         border.width: 1
         border.color: root.checked
-                      ? "transparent"
-                      : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.20)
+                      ? Theme.cyan
+                      : Theme.glassBorder
         Behavior on color { ColorAnimation { duration: 130 } }
 
         Rectangle {
@@ -29,7 +29,7 @@ Item {
             radius: 9
             y: 3
             x: root.checked ? parent.width - width - 3 : 3
-            color: root.checked ? Theme.background : Theme.textMuted
+            color: root.checked ? Theme.onPrimary : Theme.textMuted
             Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
         }
     }

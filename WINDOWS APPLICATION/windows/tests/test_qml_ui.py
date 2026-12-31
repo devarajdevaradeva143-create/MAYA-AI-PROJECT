@@ -11,12 +11,14 @@ from typing import Any
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication
 
 from app.settings_repository import writable_keys
 from app.ui.qml_app import create_qml_app, qml_dir
 from app.ui.qml_bridge import PAGE_KEYS, QmlBridge, QmlTheme
+from app.ui.widgets.glass import asset_path
 
 PAGE_FILES = {
     "chat": "pages/ChatPage.qml",
@@ -444,6 +446,63 @@ def test_qml_sources_present() -> None:
     assert set(PAGE_FILES) == set(PAGE_KEYS)
 
 
+def test_qml_theme_neon_tokens_dark_and_light(qapp) -> None:
+    theme = QmlTheme("dark")
+    assert theme.dark is True
+    assert theme.resolved == "dark"
+    assert theme.background.name().lower() == "#050d22"
+    assert theme.primary.name().lower() == "#25d6ff"
+    assert theme.onPrimary.lightness() < 80  # dark ink on the bright cyan primary
+    assert theme.glass.alpha() < 255  # translucent glass, not an opaque fill
+    assert theme.white.name().lower() == "#ffffff"
+
+    theme.set_mode("light")
+    assert theme.dark is False
+    assert theme.resolved == "light"
+    assert theme.background.lightness() > 200
+    assert theme.primary.lightness() < 150
+    assert theme.onPrimary.lightness() > 200  # white ink on the deeper blue
+    assert theme.glass.alpha() < 255
+
+    for token in (
+        "backgroundDeep",
+        "cyan",
+        "blue",
+        "violet",
+        "online",
+        "white",
+        "glass",
+        "glassStrong",
+        "glassSoft",
+        "glassBorder",
+        "glassBorderStrong",
+        "field",
+        "sidebar",
+        "glow",
+        "glowSoft",
+        "shadow",
+    ):
+        color = getattr(theme, token)
+        assert isinstance(color, QColor) and color.isValid(), token
+
+    theme.set_mode("system")
+    assert theme.mode == "system"
+    assert theme.resolved in {"dark", "light"}
+    assert theme.refresh() is None
+
+
+def test_qml_background_asset_bundled(qapp) -> None:
+    path = asset_path("bg_maya.png")
+    assert path.is_file()
+    image = QImage(str(path))
+    assert not image.isNull()
+    assert image.width() >= 1280 and image.height() >= 720
+    main_text = (qml_dir() / "main.qml").read_text(encoding="utf-8")
+    assert "ui/assets/bg_maya.png" in main_text
+    spec = (Path(__file__).resolve().parents[1] / "mayaai.spec").read_text(encoding="utf-8")
+    assert '"app", "ui", "assets"' in spec
+
+
 def test_qml_shell_loads_and_each_page_renders(shell, qapp) -> None:
     window = shell.window
     assert window.title() == "Maya AI"
@@ -536,6 +595,44 @@ def test_qml_voice_log_and_controls(shell, qapp) -> None:
     drain(qapp, 0.05)
     assert shell.bridge.voiceLog == []
     assert shell.errors == []
+
+
+def test_bridge_prefill_chat_opens_chat_with_draft(shell, qapp) -> None:
+    shell.bridge.navigate("voice")
+    drain(qapp, 0.05)
+    assert shell.bridge.page == "voice"
+
+    shell.bridge.prefillChat("Explain graph theory")
+    assert shell.bridge.page == "chat"
+    assert shell.bridge.chatDraft == "Explain graph theory"
+    # ChatPage consumes the draft into its composer and clears the hand-over.
+    assert wait_until(qapp, lambda: shell.bridge.chatDraft == "", timeout=1.5)
+    drain(qapp, 0.08)
+    assert shell.bridge.page == "chat"
+    assert shell.bridge.chatDraft == ""
+    assert shell.errors == []
+
+    # Blank drafts are ignored and do not navigate.
+    shell.bridge.navigate("voice")
+    drain(qapp, 0.05)
+    shell.bridge.prefillChat("   ")
+    assert shell.bridge.page == "voice"
+    assert shell.bridge.chatDraft == ""
+
+
+def test_qml_light_theme_pages_render(shell, qapp) -> None:
+    assert shell.bridge.setThemeMode("light") is True
+    drain(qapp, 0.05)
+    assert shell.bridge.theme.dark is False
+    for page in PAGE_KEYS:
+        shell.bridge.navigate(page)
+        drain(qapp, 0.08)
+        assert shell.bridge.page == page
+    drain(qapp, 0.08)
+    assert shell.errors == []
+    assert shell.bridge.setThemeMode("dark") is True
+    drain(qapp, 0.05)
+    assert shell.bridge.theme.dark is True
 
 
 def test_qml_security_and_lock_overlay_states(shell, qapp) -> None:

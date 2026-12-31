@@ -12,6 +12,42 @@ ApplicationWindow {
     property int toastSerial: 0
     property var now: new Date()
 
+    readonly property string statusLabel: {
+        if (bridge.statusState === "ok") {
+            return "Online"
+        }
+        if (bridge.statusState === "error") {
+            return "Offline"
+        }
+        return bridge.statusText
+    }
+
+    function statusTone(state) {
+        if (state === "ok") {
+            return Theme.success
+        }
+        if (state === "warn") {
+            return Theme.warning
+        }
+        if (state === "error") {
+            return Theme.error
+        }
+        return Theme.textMuted
+    }
+
+    function toastTone(kind) {
+        if (kind === "ok") {
+            return Theme.success
+        }
+        if (kind === "warn") {
+            return Theme.warning
+        }
+        if (kind === "error") {
+            return Theme.error
+        }
+        return Theme.cyan
+    }
+
     function showToast(message, kind) {
         var text = String(message || "").trim()
         if (text.length === 0) {
@@ -35,7 +71,7 @@ ApplicationWindow {
     minimumHeight: 660
     visible: true
     title: "Maya AI"
-    color: Theme.background
+    color: Theme.backgroundDeep
 
     onClosing: function(close) {
         bridge.saveWindowSize(Math.round(appWindow.width), Math.round(appWindow.height))
@@ -79,97 +115,150 @@ ApplicationWindow {
         onTriggered: appWindow.now = new Date()
     }
 
-    // -- backdrop ------------------------------------------------------
+    // -- full-window neon bokeh backdrop --------------------------------
     Rectangle {
         anchors.fill: parent
-        gradient: Gradient {
-            GradientStop {
-                position: 0.0
-                color: Theme.dark
-                       ? Qt.rgba(0.075, 0.075, 0.075, 1.0)
-                       : Qt.rgba(0.975, 0.975, 0.975, 1.0)
-            }
-            GradientStop {
-                position: 1.0
-                color: Theme.background
+        color: Theme.backgroundDeep
+
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.dark ? "#071B4C" : "#E8F2FF" }
+                GradientStop { position: 0.55; color: Theme.background }
+                GradientStop { position: 1.0; color: Theme.backgroundDeep }
             }
         }
 
-        Rectangle {
-            width: Math.max(parent.width * 0.46, 420)
-            height: width
-            radius: width / 2
-            x: parent.width - width * 0.62
-            y: -width * 0.38
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.035 : 0.025)
+        Image {
+            id: backdropImage
+            anchors.fill: parent
+            source: "../ui/assets/bg_maya.png"
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: false
+            cache: true
+            opacity: Theme.dark ? 0.98 : 0.20
+            visible: status === Image.Ready
         }
+
+        // Keep foreground text crisp while letting the bokeh breathe through.
         Rectangle {
-            width: Math.max(parent.width * 0.36, 320)
-            height: width
-            radius: width / 2
-            x: -width * 0.42
-            y: parent.height - width * 0.52
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.03 : 0.02)
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop {
+                    position: 0.0
+                    color: Theme.dark
+                           ? Qt.rgba(0.015, 0.045, 0.14, 0.22)
+                           : Qt.rgba(0.92, 0.96, 1.0, 0.35)
+                }
+                GradientStop {
+                    position: 0.48
+                    color: Theme.dark
+                           ? Qt.rgba(0.01, 0.03, 0.10, 0.06)
+                           : Qt.rgba(0.94, 0.97, 1.0, 0.50)
+                }
+                GradientStop {
+                    position: 1.0
+                    color: Theme.dark
+                           ? Qt.rgba(0.005, 0.015, 0.055, 0.58)
+                           : Qt.rgba(0.90, 0.95, 1.0, 0.62)
+                }
+            }
         }
     }
 
-    RowLayout {
+    // Glow halos around the outer glass frame (mockup 58075.png).
+    Rectangle {
+        anchors.fill: shellFrame
+        anchors.margins: -7
+        radius: 32
+        color: "transparent"
+        border.width: 10
+        border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                              Theme.dark ? 0.065 : 0.05)
+    }
+    Rectangle {
+        anchors.fill: shellFrame
+        anchors.margins: -2
+        radius: 28
+        color: "transparent"
+        border.width: 1
+        border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                              Theme.dark ? 0.22 : 0.16)
+    }
+
+    // -- glass shell frame ---------------------------------------------
+    Rectangle {
+        id: shellFrame
         anchors.fill: parent
-        spacing: 0
+        anchors.margins: 14
+        radius: 26
+        color: Theme.dark ? Qt.rgba(0.02, 0.06, 0.17, 0.42)
+                          : Qt.rgba(1.0, 1.0, 1.0, 0.56)
+        border.width: 1.5
+        border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                              Theme.dark ? 0.62 : 0.50)
 
-        // -- sidebar ---------------------------------------------------
+        // Top glass sheen inside the frame.
         Rectangle {
-            Layout.preferredWidth: 236
-            Layout.fillHeight: true
-            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, Theme.dark ? 0.82 : 0.94)
-
-            Rectangle {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: 1
-                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.10 : 0.08)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 1
+            height: 90
+            radius: parent.radius - 1
+            gradient: Gradient {
+                GradientStop {
+                    position: 0.0
+                    color: Qt.rgba(1.0, 1.0, 1.0, Theme.dark ? 0.055 : 0.28)
+                }
+                GradientStop { position: 1.0; color: Qt.rgba(1.0, 1.0, 1.0, 0.0) }
             }
+        }
 
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                anchors.topMargin: 18
-                anchors.bottomMargin: 14
-                spacing: 8
+        RowLayout {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 0
 
-                // brand
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 6
-                    Layout.bottomMargin: 12
-                    spacing: 10
+            // -- glass sidebar ------------------------------------------
+            Rectangle {
+                Layout.preferredWidth: 208
+                Layout.fillHeight: true
+                radius: 20
+                color: Theme.sidebar
+                border.width: 1
+                border.color: Theme.glassBorder
 
-                    Rectangle {
-                        width: 38
-                        height: 38
-                        radius: 12
-                        color: Theme.primary
-                        Text {
-                            anchors.centerIn: parent
-                            text: "M"
-                            color: Theme.background
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 19
-                            font.weight: Font.Bold
-                        }
-                    }
-                    Column {
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.topMargin: 1
+                    height: 1
+                    radius: 1
+                    color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.28)
+                    visible: false
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 11
+                    anchors.rightMargin: 11
+                    anchors.topMargin: 14
+                    anchors.bottomMargin: 11
+                    spacing: 6
+
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 0
-                        Text {
-                            text: "Maya AI"
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 17
-                            font.weight: Font.Bold
-                            font.letterSpacing: 0.4
+                        Layout.leftMargin: 6
+                        Layout.bottomMargin: 4
+                        spacing: 8
+
+                        Rectangle {
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: Theme.cyan
                         }
                         Text {
                             text: "LOCAL · PRIVATE"
@@ -179,217 +268,352 @@ ApplicationWindow {
                             font.weight: Font.DemiBold
                             font.letterSpacing: 1.5
                         }
+                        Item { Layout.fillWidth: true }
                     }
-                }
 
-                // navigation
-                Repeater {
-                    model: bridge.navItems
-                    delegate: Rectangle {
-                        id: navItem
-                        required property var modelData
-                        readonly property bool active: bridge.page === modelData.key
-                        readonly property bool hovered: navArea.containsMouse
-
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 44
-                        radius: 12
-                        color: {
-                            if (active) {
-                                return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.13)
-                            }
-                            if (hovered) {
-                                return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.07)
-                            }
-                            return "transparent"
-                        }
-                        border.width: 1
-                        border.color: active
-                                      ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.22)
-                                      : "transparent"
-                        Behavior on color { ColorAnimation { duration: 100 } }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 10
-                            spacing: 10
-
-                            Icon {
-                                name: navItem.modelData.icon
-                                glyphSize: 17
-                                token: navItem.active ? "text" : "textMuted"
-                                opacity: navItem.active ? 1.0 : 0.85
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: navItem.modelData.label
-                                color: Theme.text
-                                opacity: navItem.active ? 1.0 : 0.78
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.weight: navItem.active ? Font.DemiBold : Font.Medium
-                                elide: Text.ElideRight
-                            }
-                            Rectangle {
-                                width: 5
-                                height: 5
-                                radius: 3
-                                color: Theme.primary
-                                visible: navItem.active
-                            }
-                        }
-
-                        MouseArea {
-                            id: navArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: bridge.navigate(navItem.modelData.key)
-                        }
+                    Text {
+                        Layout.leftMargin: 6
+                        Layout.bottomMargin: 2
+                        text: "WORKSPACE"
+                        color: Theme.textMuted
+                        opacity: 0.72
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 9
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 1.6
                     }
-                }
 
-                Item { Layout.fillHeight: true }
+                    // navigation
+                    Repeater {
+                        model: bridge.navItems
+                        delegate: Rectangle {
+                            id: navItem
+                            required property var modelData
+                            readonly property bool active: bridge.page === modelData.key
+                            readonly property bool hovered: navArea.containsMouse
 
-                // status footer
-                GlassCard {
-                    Layout.fillWidth: true
-                    pad: 12
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        spacing: 6
-
-                        RowLayout {
                             Layout.fillWidth: true
-                            spacing: 8
+                            Layout.preferredHeight: 42
+                            radius: 12
+                            color: {
+                                if (active) {
+                                    return Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
+                                }
+                                if (hovered) {
+                                    return Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.09)
+                                }
+                                return "transparent"
+                            }
+                            border.width: 1
+                            border.color: active
+                                          ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.58)
+                                          : (hovered
+                                             ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.24)
+                                             : "transparent")
+                            Behavior on color { ColorAnimation { duration: 110 } }
 
                             Rectangle {
-                                width: 8
-                                height: 8
-                                radius: 4
-                                color: bridge.statusState === "ok"
-                                       ? Theme.text
-                                       : (bridge.statusState === "error"
-                                          ? "transparent"
-                                          : Theme.textMuted)
-                                opacity: bridge.statusState === "ok" ? 1.0 : 0.75
-                                border.width: bridge.statusState === "error" ? 1 : 0
-                                border.color: Theme.text
+                                visible: navItem.active
+                                anchors.left: parent.left
+                                anchors.leftMargin: 1
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 3
+                                height: 20
+                                radius: 2
+                                color: Theme.cyan
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 13
+                                anchors.rightMargin: 11
+                                spacing: 10
+
+                                Icon {
+                                    name: navItem.modelData.icon
+                                    glyphSize: 17
+                                    token: navItem.active ? "cyan" : "textMuted"
+                                    opacity: navItem.active ? 1.0 : 0.86
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: navItem.modelData.label
+                                    color: navItem.active ? Theme.text : Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.weight: navItem.active ? Font.DemiBold : Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                                Rectangle {
+                                    width: 5
+                                    height: 5
+                                    radius: 3
+                                    color: Theme.cyan
+                                    visible: navItem.active
+                                }
+                            }
+
+                            MouseArea {
+                                id: navArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: bridge.navigate(navItem.modelData.key)
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillHeight: true }
+
+                    // status footer
+                    GlassCard {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 64
+                        pad: 11
+                        radius: 16
+                        strong: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 5
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    width: 18
+                                    height: 18
+                                    radius: 9
+                                    color: "transparent"
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 8
+                                        height: 8
+                                        radius: 4
+                                        color: appWindow.statusTone(bridge.statusState)
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: bridge.statusText
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: bridge.statusText
+                                Layout.leftMargin: 26
+                                text: "Offline-first · v" + bridge.version
+                                color: Theme.textMuted
+                                opacity: 0.82
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -- main column --------------------------------------------
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 12
+                Layout.topMargin: 4
+                Layout.bottomMargin: 4
+                spacing: 8
+
+                // header (mockup: logo + MAYA AI, online/date pill + gear)
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 52
+                    spacing: 10
+
+                    NeonLogo {
+                        size: 42
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    Column {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 2
+                        spacing: 0
+
+                        Row {
+                            spacing: 5
+                            Text {
+                                text: "MAYA"
                                 color: Theme.text
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
+                                font.pixelSize: 23
+                                font.weight: Font.Bold
+                                font.letterSpacing: 0.7
+                            }
+                            Text {
+                                text: "AI"
+                                color: Theme.cyan
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 23
+                                font.weight: Font.Bold
+                                font.letterSpacing: 0.7
                             }
                         }
                         Text {
-                            Layout.fillWidth: true
-                            text: "Offline-first · v" + bridge.version
+                            text: "Your Intelligent Assistant"
                             color: Theme.textMuted
-                            opacity: 0.8
                             font.family: Theme.fontFamily
-                            font.pixelSize: 10
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                        }
+                    }
+
+                    // theme cycle button (kept subtle, outside the status pill)
+                    Rectangle {
+                        Layout.preferredWidth: 38
+                        Layout.preferredHeight: 38
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: 19
+                        color: themeArea.containsMouse || themeArea.pressed
+                               ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
+                               : Theme.glass
+                        border.width: 1
+                        border.color: themeArea.containsMouse ? Theme.cyan : Theme.glassBorder
+                        Behavior on color { ColorAnimation { duration: 110 } }
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: Theme.dark ? "sun" : "moon"
+                            glyphSize: 17
+                            token: themeArea.containsMouse ? "cyan" : "textMuted"
+                        }
+                        MouseArea {
+                            id: themeArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: appWindow.cycleTheme()
+                        }
+                    }
+
+                    // Online · date/time · gear pill
+                    Rectangle {
+                        Layout.preferredHeight: 42
+                        Layout.preferredWidth: statusRow.implicitWidth + 28
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: 21
+                        color: Theme.glassStrong
+                        border.width: 1
+                        border.color: Theme.glassBorder
+
+                        Row {
+                            id: statusRow
+                            anchors.centerIn: parent
+                            spacing: 10
+
+                            Item {
+                                width: 12
+                                height: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 18
+                                    height: 18
+                                    radius: 9
+                                    color: Qt.rgba(appWindow.statusTone(bridge.statusState).r,
+                                                   appWindow.statusTone(bridge.statusState).g,
+                                                   appWindow.statusTone(bridge.statusState).b, 0.16)
+                                }
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 8
+                                    height: 8
+                                    radius: 4
+                                    color: appWindow.statusTone(bridge.statusState)
+                                }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: appWindow.statusLabel
+                                color: appWindow.statusTone(bridge.statusState)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                            }
+                            Rectangle {
+                                width: 1
+                                height: 18
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.glassBorderStrong
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Qt.formatDateTime(appWindow.now, "ddd, dd MMM yyyy · hh:mm AP")
+                                color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                            }
+                            Rectangle {
+                                width: 30
+                                height: 30
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: 15
+                                color: gearArea.containsMouse ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
+                                                              : "transparent"
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "gear"
+                                    glyphSize: 18
+                                    token: gearArea.containsMouse ? "cyan" : "text"
+                                }
+                                MouseArea {
+                                    id: gearArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: bridge.navigate("settings")
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // -- main column -----------------------------------------------
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.leftMargin: 22
-            Layout.rightMargin: 22
-            Layout.topMargin: 16
-            Layout.bottomMargin: 18
-            spacing: 12
-
-            // header
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 50
-                spacing: 12
-
-                Column {
+                // pages
+                Loader {
+                    id: pageLoader
                     Layout.fillWidth: true
-                    spacing: 1
-                    Text {
-                        text: bridge.pageTitle
-                        color: Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 22
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        width: parent.width
-                        text: bridge.pageSubtitle
-                        color: Theme.textMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                    }
-                }
+                    Layout.fillHeight: true
+                    clip: false
+                    asynchronous: false
+                    opacity: status === Loader.Ready ? 1.0 : 0.0
+                    Behavior on opacity { NumberAnimation { duration: 150 } }
 
-                Text {
-                    text: Qt.formatDateTime(appWindow.now, "ddd, dd MMM · hh:mm")
-                    color: Theme.textMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    Layout.rightMargin: 4
-                }
-
-                Pill {
-                    text: bridge.statusText
-                    state: bridge.statusState
-                }
-
-                MButton {
-                    small: true
-                    subtle: true
-                    iconName: Theme.dark ? "sun" : "moon"
-                    text: bridge.themeMode === "system"
-                          ? "System"
-                          : (bridge.themeMode === "dark" ? "Dark" : "Light")
-                    onClicked: appWindow.cycleTheme()
-                }
-            }
-
-            // pages
-            Loader {
-                id: pageLoader
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: false
-                asynchronous: false
-                opacity: status === Loader.Ready ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
-
-                source: {
-                    switch (bridge.page) {
-                    case "voice":
-                        return "pages/VoicePage.qml"
-                    case "monitor":
-                        return "pages/MonitorPage.qml"
-                    case "world_explorer":
-                        return "pages/WorldExplorerPage.qml"
-                    case "phone_remote":
-                        return "pages/PhoneRemotePage.qml"
-                    case "teacher":
-                        return "pages/TeacherPage.qml"
-                    case "security":
-                        return "pages/SecurityPage.qml"
-                    case "settings":
-                        return "pages/SettingsPage.qml"
-                    default:
-                        return "pages/ChatPage.qml"
+                    source: {
+                        switch (bridge.page) {
+                        case "voice":
+                            return "pages/VoicePage.qml"
+                        case "monitor":
+                            return "pages/MonitorPage.qml"
+                        case "world_explorer":
+                            return "pages/WorldExplorerPage.qml"
+                        case "phone_remote":
+                            return "pages/PhoneRemotePage.qml"
+                        case "teacher":
+                            return "pages/TeacherPage.qml"
+                        case "security":
+                            return "pages/SecurityPage.qml"
+                        case "settings":
+                            return "pages/SettingsPage.qml"
+                        default:
+                            return "pages/ChatPage.qml"
+                        }
                     }
                 }
             }
@@ -404,37 +628,38 @@ ApplicationWindow {
         opacity: appWindow.toastMessage.length > 0 ? 1.0 : 0.0
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: 24
-        anchors.bottomMargin: 22
-        width: Math.min(420, toastLabel.implicitWidth + 66)
+        anchors.rightMargin: 32
+        anchors.bottomMargin: 30
+        width: Math.min(440, toastLabel.implicitWidth + 68)
         height: Math.max(46, toastLabel.implicitHeight + 22)
-        radius: 14
-        color: Theme.surfaceHigh
+        radius: 15
+        color: Theme.glassStrong
         border.width: 1
-        border.color: appWindow.toastKind === "error"
-                      ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.62)
-                      : (appWindow.toastKind === "warn"
-                         ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.40)
-                         : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.24))
+        border.color: Qt.rgba(appWindow.toastTone(appWindow.toastKind).r,
+                              appWindow.toastTone(appWindow.toastKind).g,
+                              appWindow.toastTone(appWindow.toastKind).b, 0.58)
         Behavior on opacity { NumberAnimation { duration: 160 } }
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 14
+            anchors.leftMargin: 15
             anchors.rightMargin: 16
             spacing: 10
 
             Rectangle {
-                width: 8
-                height: 8
-                radius: 4
-                color: appWindow.toastKind === "ok"
-                       ? Theme.text
-                       : (appWindow.toastKind === "error"
-                          ? "transparent"
-                          : Theme.textMuted)
-                border.width: appWindow.toastKind === "error" ? 1 : 0
-                border.color: Theme.text
+                width: 18
+                height: 18
+                radius: 9
+                color: Qt.rgba(appWindow.toastTone(appWindow.toastKind).r,
+                               appWindow.toastTone(appWindow.toastKind).g,
+                               appWindow.toastTone(appWindow.toastKind).b, 0.18)
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: appWindow.toastTone(appWindow.toastKind)
+                }
             }
             Text {
                 id: toastLabel
