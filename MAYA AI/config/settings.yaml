@@ -163,7 +163,7 @@ security:
 # voice — ellame offline (Piper / Windows SAPI / Vosk)
 voice:
   tts:
-    engine: auto            # auto | kuyil | piper | sapi
+    engine: sapi            # auto | kuyil | piper | sapi
                             #   auto  -> Tamil: kuyil (fallback piper), English: piper (fallback sapi)
                             #   kuyil -> tiny offline voice, best for Tanglish (Tamil + English words)
                             #   piper -> natural Tamil/English, but mis-reads English words in Tamil text
@@ -274,13 +274,15 @@ p2p:
   auto_start: true
 ui:
   auto_start: true
+  avatar_path: ""                                                                                                   # custom Maya DP image (empty = bundled photo)
   theme: system          # dark | light | system
-  window_width: 1536
-  window_height: 937
+  window_width: 1522
+  window_height: 922
   minimize_to_tray: false
   close_to_tray: true
   start_minimized: false
   confirm_destructive: true
+  wallpaper_chat: 'C:\Users\devar\Projectes\MAYA AI PROJECT\MAYA AI\wallpapers\chat_1798754873722761700.png'
 bluetooth_remote:
   enabled: true
 phone_remote:
