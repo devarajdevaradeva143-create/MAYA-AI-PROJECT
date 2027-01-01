@@ -497,6 +497,7 @@ NIC counters to diff against) and `link_mbps` is the adapter's link speed
     "battery_percent": 70,
     "storage_used_percent": 20,
     "ram_used_percent": 61,
+    "cpu_percent": 18,
     "uptime_hours": 26
   }
 }
@@ -515,10 +516,16 @@ entry is additive:
   "battery_percent": 70,
   "storage_used_percent": 20,
   "ram_used_percent": 61,
+  "cpu_percent": 18,
   "uptime_hours": 26,
   "updated": 1760100000,
   "history": [
-    { "battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61 }
+    {
+      "battery_percent": 70,
+      "storage_used_percent": 20,
+      "ram_used_percent": 61,
+      "cpu_percent": 18
+    }
   ]
 }
 ```
@@ -527,8 +534,12 @@ entry is additive:
   one per 2 s poll; `< 1.5 s` repeats are skipped). In-memory only — never
   written to `api_tokens.json`, cleared on server restart or device revoke.
   The laptop's Monitoring page plots these as the PAIRED PHONES 60 s graph.
-- Phone CPU % is not reported: Android 8+ (SELinux) blocks `/proc/stat` for
-  normal apps, so there is no fake CPU series.
+- `cpu_percent`: real phone CPU reading. The reporter reads aggregate
+  `/proc/stat` when the ROM allows it; on Android 8+ (SELinux blocks
+  `/proc/stat` for apps) it falls back to the Maya process's own CPU time from
+  `Process.getElapsedCpuTime()` as a share of total device CPU capacity. It is
+  `null` until a second sample is available — never an invented number.
+- Older clients/servers simply omit `cpu_percent`; readers treat it as `null`.
 
 ### 9.2 `POST /pc/command`
 

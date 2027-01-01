@@ -143,12 +143,15 @@ def test_phone_panel_appears_only_with_devices(page: MonitorPage) -> None:
             "battery_percent": 55,
             "storage_used_percent": 40,
             "ram_used_percent": 30,
+            "cpu_percent": 37,
             "uptime_hours": 2,
             "updated": int(time.time()),
         }
     ]
     page._apply_snapshot(snap)
     assert not page._phone_panel.isHidden()
+    cards = page._phone_cards["d1"]["cards"]
+    assert cards["CPU"]._value.text() == "37%"
 
     snap.pop("phone_devices")
     page._apply_snapshot(snap)
@@ -164,11 +167,22 @@ def test_phone_graph_plots_history_and_legends(page: MonitorPage) -> None:
             "battery_percent": 55,
             "storage_used_percent": 40,
             "ram_used_percent": 30,
+            "cpu_percent": 37,
             "uptime_hours": 2,
             "updated": int(time.time()),
             "history": [
-                {"battery_percent": 50, "storage_used_percent": 40, "ram_used_percent": 25},
-                {"battery_percent": 55, "storage_used_percent": 40, "ram_used_percent": 30},
+                {
+                    "battery_percent": 50,
+                    "storage_used_percent": 40,
+                    "ram_used_percent": 25,
+                    "cpu_percent": 30,
+                },
+                {
+                    "battery_percent": 55,
+                    "storage_used_percent": 40,
+                    "ram_used_percent": 30,
+                    "cpu_percent": 37,
+                },
             ],
         }
     ]
@@ -176,9 +190,11 @@ def test_phone_graph_plots_history_and_legends(page: MonitorPage) -> None:
 
     chart = page._phone_cards["d1"]["chart"]
     assert chart.series_values("BATTERY") == [50.0, 55.0]
+    assert chart.series_values("CPU") == [30.0, 37.0]
     assert chart.series_values("RAM") == [25.0, 30.0]
     assert chart.series_values("STORAGE") == [40.0, 40.0]
     assert chart.legend_text("BATTERY") == "Battery: 55%"
+    assert chart.legend_text("CPU") == "CPU: 37%"
     assert chart.legend_text("RAM") == "RAM: 30%"
     assert chart.legend_text("STORAGE") == "Storage: 40%"
     assert chart.placeholder_text() == "Waiting for phone telemetry…"
@@ -192,10 +208,16 @@ def test_phone_graph_replaces_history_without_duplicates(page: MonitorPage) -> N
         "battery_percent": 70,
         "storage_used_percent": 20,
         "ram_used_percent": 61,
+        "cpu_percent": 33,
         "uptime_hours": 26,
         "updated": int(time.time()),
         "history": [
-            {"battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61},
+            {
+                "battery_percent": 70,
+                "storage_used_percent": 20,
+                "ram_used_percent": 61,
+                "cpu_percent": 33,
+            },
         ],
     }
     snap = _FakeAdapter().snapshot()
@@ -207,6 +229,7 @@ def test_phone_graph_replaces_history_without_duplicates(page: MonitorPage) -> N
     assert chart.series_values("BATTERY") == [70.0]
     assert chart.series_values("RAM") == [61.0]
     assert chart.series_values("STORAGE") == [20.0]
+    assert chart.series_values("CPU") == [33.0]
 
     # Stale/no history: graph empties, but the last known card values stay.
     stale = dict(device, history=[])
@@ -215,8 +238,10 @@ def test_phone_graph_replaces_history_without_duplicates(page: MonitorPage) -> N
     assert chart.series_values("BATTERY") == []
     assert chart.series_values("RAM") == []
     assert chart.series_values("STORAGE") == []
+    assert chart.series_values("CPU") == []
     assert page._phone_cards["d1"]["cards"]["Battery"]._value.text() == "70%"
     assert page._phone_cards["d1"]["cards"]["RAM"]._value.text() == "61%"
+    assert page._phone_cards["d1"]["cards"]["CPU"]._value.text() == "33%"
     assert not chart.grab().isNull()
 
 

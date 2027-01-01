@@ -87,6 +87,7 @@ class DeviceRecord:
     phone_battery_percent: int | None = None
     phone_storage_used_percent: int | None = None
     phone_ram_used_percent: int | None = None
+    phone_cpu_percent: int | None = None
     phone_uptime_hours: int | None = None
     phone_stats_updated: int = 0
 
@@ -109,6 +110,7 @@ class DeviceRecord:
             phone_battery_percent=data.get("phone_battery_percent"),
             phone_storage_used_percent=data.get("phone_storage_used_percent"),
             phone_ram_used_percent=data.get("phone_ram_used_percent"),
+            phone_cpu_percent=data.get("phone_cpu_percent"),
             phone_uptime_hours=data.get("phone_uptime_hours"),
             phone_stats_updated=int(data.get("phone_stats_updated", 0)),
         )
@@ -304,7 +306,7 @@ class TokenStore:
     def update_phone_stats(
         self, device_id: str, stats: dict, *, now: float | None = None
     ) -> None:
-        """Store phone-reported stats (battery, storage, RAM, uptime).
+        """Store phone-reported stats (battery, storage, RAM, CPU, uptime).
 
         Also appends an in-memory graph sample (last 60 s, max 30 samples)
         used by the Monitoring page's paired-phone charts. History is not
@@ -320,6 +322,7 @@ class TokenStore:
             record.phone_battery_percent = stats.get("battery_percent")
             record.phone_storage_used_percent = stats.get("storage_used_percent")
             record.phone_ram_used_percent = stats.get("ram_used_percent")
+            record.phone_cpu_percent = stats.get("cpu_percent")
             record.phone_uptime_hours = stats.get("uptime_hours")
             record.phone_stats_updated = stamp
             self._record_phone_history(device_id, record, stamp_f)
@@ -332,6 +335,7 @@ class TokenStore:
             "battery_percent": record.phone_battery_percent,
             "storage_used_percent": record.phone_storage_used_percent,
             "ram_used_percent": record.phone_ram_used_percent,
+            "cpu_percent": record.phone_cpu_percent,
         }
         if all(value is None for value in sample.values()):
             return

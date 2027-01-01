@@ -127,6 +127,22 @@ def _as_text(max_length: int = 200) -> Callable[[Any], str]:
     return coerce
 
 
+def _as_optional_text(max_length: int = 500) -> Callable[[Any], str]:
+    """Free-form text that may be blank (e.g. resetting a custom path)."""
+
+    def coerce(value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise SettingsError("expects text")
+        text = value.strip()
+        if len(text) > max_length:
+            raise SettingsError(f"must be at most {max_length} characters")
+        return text
+
+    return coerce
+
+
 def _as_url(value: Any) -> str:
     text = _as_text(300)(value)
     parsed = urlparse(text)
@@ -216,6 +232,14 @@ _SCHEMA: dict[str, Callable[[Any], Any]] = {
     "server.lockout_minutes": _as_int(1, 1440),
     "server.max_devices": _as_int(1, 32),
     "ui.theme": _as_choice(*THEMES),
+    "ui.avatar_path": _as_optional_text(500),
+    "ui.wallpaper_chat": _as_optional_text(500),
+    "ui.wallpaper_voice": _as_optional_text(500),
+    "ui.wallpaper_monitor": _as_optional_text(500),
+    "ui.wallpaper_phone_remote": _as_optional_text(500),
+    "ui.wallpaper_teacher": _as_optional_text(500),
+    "ui.wallpaper_security": _as_optional_text(500),
+    "ui.wallpaper_settings": _as_optional_text(500),
     "ui.window_width": _as_int(800, 3840),
     "ui.window_height": _as_int(600, 2160),
     "ui.minimize_to_tray": _as_bool,

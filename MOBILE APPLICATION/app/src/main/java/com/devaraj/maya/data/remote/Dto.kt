@@ -389,6 +389,7 @@ data class PhoneStatsDto(
     @SerialName("battery_percent") val batteryPercent: Int? = null,
     @SerialName("storage_used_percent") val storageUsedPercent: Int? = null,
     @SerialName("ram_used_percent") val ramUsedPercent: Int? = null,
+    @SerialName("cpu_percent") val cpuPercent: Int? = null,
     @SerialName("uptime_hours") val uptimeHours: Int? = null,
 )
 

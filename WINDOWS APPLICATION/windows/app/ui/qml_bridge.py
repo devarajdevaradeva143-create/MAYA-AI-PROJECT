@@ -15,20 +15,29 @@ from __future__ import annotations
 import io
 import json
 import platform
+import shutil
 import socket
 import sys
 import threading
 import time
 from collections.abc import Mapping
 from functools import lru_cache
-from math import ceil
+from math import ceil, isfinite
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QGuiApplication, QImage
+from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import (
+    QColor,
+    QGuiApplication,
+    QImage,
+    QImageReader,
+    QPainter,
+    QPainterPath,
+)
 from PySide6.QtQuick import QQuickImageProvider
 
-from app import __version__
+from app import __version__, paths
 from app.services.chat_service import PERSONA_LABELS, PERSONAS, ChatService
 from app.services.cloud_service import CloudAdapter
 from app.services.engine_service import EngineAdapter
@@ -86,6 +95,72 @@ def _cpu_name() -> str:
         except OSError:
             pass
     return platform.processor() or "CPU"
+
+
+AVATAR_SIZE = 512
+
+# Per-page background image targets. World Explorer is intentionally excluded.
+WALLPAPER_TARGETS: tuple[tuple[str, str], ...] = (
+    ("chat", "Chat"),
+    ("voice", "Voice"),
+    ("monitor", "Monitoring"),
+    ("phone_remote", "Phone Remote"),
+    ("teacher", "English Teacher"),
+    ("security", "Security"),
+    ("settings", "Settings"),
+)
+WALLPAPER_PAGE_KEYS = tuple(key for key, _label in WALLPAPER_TARGETS)
+WALLPAPER_LABELS = dict(WALLPAPER_TARGETS)
+WALLPAPER_SETTING_KEYS = {key: f"ui.wallpaper_{key}" for key in WALLPAPER_PAGE_KEYS}
+_WALLPAPER_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
+_WALLPAPER_FORMAT_SUFFIXES = {
+    "png": ".png",
+    "jpeg": ".jpg",
+    "jpg": ".jpg",
+    "webp": ".webp",
+    "bmp": ".bmp",
+    "gif": ".gif",
+}
+
+
+def _default_avatar_path() -> Path:
+    """Bundled Maya profile photo in dev and PyInstaller builds."""
+    if getattr(sys, "frozen", False):
+        base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+        candidate = base / "app" / "ui" / "assets" / "maya_avatar.png"
+        if candidate.exists():
+            return candidate
+    return Path(__file__).resolve().parents[1] / "ui" / "assets" / "maya_avatar.png"
+
+
+def _circular_avatar(source: QImage, size: int = AVATAR_SIZE) -> QImage:
+    """Centre-crop a photo, scale it and mask the corners into a circle."""
+    width = source.width()
+    height = source.height()
+    side = min(width, height)
+    if side <= 0:
+        return QImage()
+    left = (width - side) // 2
+    top = (height - side) // 2
+    cropped = source.copy(left, top, side, side).scaled(
+        size,
+        size,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    target = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    target.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(target)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        path = QPainterPath()
+        path.addEllipse(0, 0, size, size)
+        painter.setClipPath(path)
+        painter.drawImage(0, 0, cropped)
+    finally:
+        painter.end()
+    return target
 
 
 # QML-only neon glass palette (mockup 58075.png). The classic Qt Widgets
@@ -335,6 +410,7 @@ class QmlBridge(QObject):
     teacherChanged = Signal()
     securityChanged = Signal()
     settingsChanged = Signal()
+    avatarCropChanged = Signal()
     worldExplorerChanged = Signal()
     toast = Signal(str, str)  # message, kind: info | ok | warn | error
 
@@ -531,6 +607,9 @@ class QmlBridge(QObject):
         self._status_text = "Connecting…"
         self._status_state = "neutral"
         self._settings_data = self._load_settings_map()
+        self._avatar_crop_image = QImage()
+        self._avatar_crop_preview: Path | None = None
+        self._avatar_crop_serial = 0
 
         # -- wire private signals (queued: emitted from worker threads)
         queued = Qt.ConnectionType.QueuedConnection
@@ -2437,6 +2516,430 @@ class QmlBridge(QObject):
         lambda self: int(self._settings_data.get("ui.window_height") or 760),
         notify=settingsChanged,
     )
+
+    # -- Maya profile photo (DP) ---------------------------------------
+
+    def _custom_avatar_path(self) -> Path | None:
+        raw = self._settings_data.get("ui.avatar_path")
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        candidate = Path(raw.strip()).expanduser()
+        try:
+            return candidate if candidate.is_file() else None
+        except OSError:
+            return None
+
+    def _avatar_dir(self) -> Path:
+        return paths.data_root() / "avatar"
+
+    @staticmethod
+    def _remove_file(path: Path) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _remove_avatar_file(self, path: Path) -> None:
+        """Only delete files inside our own avatar folder."""
+        try:
+            base = self._avatar_dir().resolve()
+            candidate = path.resolve()
+        except OSError:
+            return
+        if candidate.parent == base or base in candidate.parents:
+            self._remove_file(candidate)
+
+    def _prune_avatar_dir(self, keep: Path) -> None:
+        try:
+            folder = self._avatar_dir()
+            if not folder.is_dir():
+                return
+            for item in folder.glob("maya_avatar_*.png"):
+                if item.resolve() != keep.resolve():
+                    self._remove_file(item)
+        except OSError:
+            pass
+
+    def _avatar_source(self) -> str:
+        target = self._custom_avatar_path() or _default_avatar_path()
+        try:
+            return QUrl.fromLocalFile(str(target)).toString()
+        except Exception:  # noqa: BLE001 - never break the shell over a photo
+            return ""
+
+    avatarSource = Property(str, lambda self: self._avatar_source(), notify=settingsChanged)
+    avatarCustom = Property(
+        bool, lambda self: self._custom_avatar_path() is not None, notify=settingsChanged
+    )
+
+    def _avatar_crop_source(self) -> str:
+        preview = self._avatar_crop_preview
+        if self._avatar_crop_image.isNull() or preview is None or not preview.is_file():
+            return ""
+        try:
+            return QUrl.fromLocalFile(str(preview)).toString()
+        except Exception:  # noqa: BLE001 - never break the shell over a photo
+            return ""
+
+    avatarCropActive = Property(
+        bool, lambda self: bool(self._avatar_crop_source()), notify=avatarCropChanged
+    )
+    avatarCropSource = Property(
+        str, lambda self: self._avatar_crop_source(), notify=avatarCropChanged
+    )
+
+    @staticmethod
+    def _read_image_auto(path: Path) -> QImage:
+        reader = QImageReader(str(path))
+        reader.setAutoTransform(True)
+        return reader.read()
+
+    def _clear_avatar_crop(self) -> None:
+        preview = self._avatar_crop_preview
+        had_crop = not self._avatar_crop_image.isNull() or preview is not None
+        self._avatar_crop_image = QImage()
+        self._avatar_crop_preview = None
+        if preview is not None:
+            self._remove_file(preview)
+        if had_crop:
+            self.avatarCropChanged.emit()
+
+    def _save_avatar_image(self, face: QImage) -> bool:
+        folder = self._avatar_dir()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / f"maya_avatar_{time.time_ns()}.png"
+            saved = face.save(str(target), "PNG")
+        except OSError as exc:
+            self.toast.emit(f"Could not save that photo: {exc}", "error")
+            return False
+        if not saved:
+            self.toast.emit("Could not save that photo", "error")
+            return False
+        try:
+            self._repository.update({"ui.avatar_path": str(target)})
+        except Exception as exc:  # noqa: BLE001 - show validation / IO errors
+            self._remove_file(target)
+            self.toast.emit(str(exc) or "Could not save settings", "error")
+            return False
+        previous = self._settings_data.get("ui.avatar_path")
+        self._settings_data["ui.avatar_path"] = str(target)
+        if isinstance(previous, str) and previous.strip():
+            self._remove_avatar_file(Path(previous.strip()).expanduser())
+        self._prune_avatar_dir(keep=target)
+        self.settingsChanged.emit()
+        self.toast.emit("Maya photo updated", "ok")
+        return True
+
+    @Slot()
+    def chooseAvatar(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _selected = QFileDialog.getOpenFileName(
+            None,
+            "Choose Maya photo",
+            "",
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)",
+        )
+        if path:
+            self.prepareAvatarCrop(path)
+
+    @Slot(str, result=bool)
+    def prepareAvatarCrop(self, path: str) -> bool:
+        text = (path or "").strip()
+        if not text:
+            self.toast.emit("No image selected", "warn")
+            return False
+        source = self._read_image_auto(Path(text))
+        if source.isNull():
+            self.toast.emit("Could not read that image", "error")
+            return False
+        max_side = 2048
+        if max(source.width(), source.height()) > max_side:
+            source = source.scaled(
+                max_side,
+                max_side,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        folder = self._avatar_dir()
+        self._avatar_crop_serial += 1
+        preview = folder / f"avatar_crop_preview_{self._avatar_crop_serial}.png"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            saved = source.save(str(preview), "PNG")
+        except OSError as exc:
+            self.toast.emit(f"Could not prepare that image: {exc}", "error")
+            return False
+        if not saved:
+            self._remove_file(preview)
+            self.toast.emit("Could not prepare that image", "error")
+            return False
+        old_preview = self._avatar_crop_preview
+        self._avatar_crop_image = source
+        self._avatar_crop_preview = preview
+        if old_preview is not None and old_preview != preview:
+            self._remove_file(old_preview)
+        self.avatarCropChanged.emit()
+        return True
+
+    @Slot(float, float, float, result=bool)
+    def applyAvatarCrop(self, center_x: float, center_y: float, zoom: float) -> bool:
+        source = self._avatar_crop_image
+        if source.isNull():
+            self.toast.emit("Choose a photo first", "warn")
+            return False
+        width = source.width()
+        height = source.height()
+        side_base = float(min(width, height))
+        if side_base < 1:
+            self.toast.emit("Could not prepare that image", "error")
+            return False
+        if not isfinite(center_x):
+            center_x = 0.5
+        if not isfinite(center_y):
+            center_y = 0.5
+        if not isfinite(zoom):
+            zoom = 1.0
+        zoom = max(1.0, min(8.0, float(zoom)))
+        side = max(1, min(int(round(side_base / zoom)), min(width, height)))
+        cx = max(0.0, min(1.0, float(center_x))) * width
+        cy = max(0.0, min(1.0, float(center_y))) * height
+        left = max(0, min(width - side, int(round(cx - side / 2.0))))
+        top = max(0, min(height - side, int(round(cy - side / 2.0))))
+        face = _circular_avatar(source.copy(left, top, side, side))
+        if face.isNull():
+            self.toast.emit("Could not prepare that image", "error")
+            return False
+        if not self._save_avatar_image(face):
+            return False
+        self._clear_avatar_crop()
+        return True
+
+    @Slot()
+    def cancelAvatarCrop(self) -> None:
+        self._clear_avatar_crop()
+
+    @Slot(str, result=bool)
+    def applyAvatarFile(self, path: str) -> bool:
+        """Direct upload (centre crop at zoom 1) used by tests/integrations."""
+        text = (path or "").strip()
+        if not text:
+            self.toast.emit("No image selected", "warn")
+            return False
+        source = self._read_image_auto(Path(text))
+        if source.isNull():
+            self.toast.emit("Could not read that image", "error")
+            return False
+        face = _circular_avatar(source)
+        if face.isNull():
+            self.toast.emit("Could not prepare that image", "error")
+            return False
+        return self._save_avatar_image(face)
+
+    @Slot()
+    def resetAvatar(self) -> None:
+        raw = self._settings_data.get("ui.avatar_path")
+        if not isinstance(raw, str) or not raw.strip():
+            return
+        try:
+            self._repository.update({"ui.avatar_path": ""})
+        except Exception as exc:  # noqa: BLE001 - show validation / IO errors
+            self.toast.emit(str(exc) or "Could not save settings", "error")
+            return
+        self._settings_data["ui.avatar_path"] = ""
+        self._remove_avatar_file(Path(raw.strip()).expanduser())
+        self.settingsChanged.emit()
+        self.toast.emit("Maya photo reset to default", "ok")
+
+    # -- per-page wallpapers -------------------------------------------
+
+    def _wallpaper_dir(self) -> Path:
+        return paths.data_root() / "wallpapers"
+
+    @staticmethod
+    def _wallpaper_target(target: str) -> str:
+        return str(target or "").strip().lower()
+
+    def _wallpaper_custom_path(self, target: str) -> Path | None:
+        setting_key = WALLPAPER_SETTING_KEYS.get(self._wallpaper_target(target))
+        if setting_key is None:
+            return None
+        raw = self._settings_data.get(setting_key)
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        candidate = Path(raw.strip()).expanduser()
+        try:
+            return candidate if candidate.is_file() else None
+        except OSError:
+            return None
+
+    def _wallpaper_source_for(self, target: str) -> str:
+        target_path = self._wallpaper_custom_path(target)
+        if target_path is None:
+            return ""
+        try:
+            return QUrl.fromLocalFile(str(target_path)).toString()
+        except Exception:  # noqa: BLE001 - never break the shell over an image
+            return ""
+
+    def _wallpaper_sources(self) -> dict[str, str]:
+        return {key: self._wallpaper_source_for(key) for key in WALLPAPER_PAGE_KEYS}
+
+    def _wallpaper_flags(self) -> dict[str, bool]:
+        return {
+            key: self._wallpaper_custom_path(key) is not None
+            for key in WALLPAPER_PAGE_KEYS
+        }
+
+    wallpaperSources = Property(
+        "QVariantMap", lambda self: self._wallpaper_sources(), notify=settingsChanged
+    )
+    wallpaperCustom = Property(
+        "QVariantMap", lambda self: self._wallpaper_flags(), notify=settingsChanged
+    )
+
+    @Slot(str, result=str)
+    def wallpaperSourceFor(self, target: str) -> str:
+        return self._wallpaper_source_for(target)
+
+    @Slot(str, result=bool)
+    def wallpaperCustomFor(self, target: str) -> bool:
+        return self._wallpaper_custom_path(target) is not None
+
+    def _remove_wallpaper_file(self, path: Path) -> None:
+        """Only delete files inside our own wallpapers folder."""
+        try:
+            base = self._wallpaper_dir().resolve()
+            candidate = path.resolve()
+        except OSError:
+            return
+        if candidate.parent == base or base in candidate.parents:
+            self._remove_file(candidate)
+
+    def _prune_wallpaper_files(self, target: str, keep: Path | None = None) -> None:
+        try:
+            folder = self._wallpaper_dir()
+            if not folder.is_dir():
+                return
+            keep_path = keep.resolve() if keep is not None else None
+            for item in folder.glob(f"{target}_*"):
+                if keep_path is not None and item.resolve() == keep_path:
+                    continue
+                self._remove_file(item)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _wallpaper_suffix(source: Path, format_name: str) -> tuple[str, bool]:
+        """Return (extension, copy original bytes?)."""
+        suffix = source.suffix.lower()
+        if suffix in _WALLPAPER_SUFFIXES:
+            return suffix, True
+        mapped = _WALLPAPER_FORMAT_SUFFIXES.get(format_name.lower())
+        if mapped is not None:
+            return mapped, True
+        return ".png", False
+
+    @Slot(str, str, result=bool)
+    def applyWallpaperFile(self, target: str, path: str) -> bool:
+        """Validate + store a copy of an image for one page. Original untouched."""
+        key = self._wallpaper_target(target)
+        setting_key = WALLPAPER_SETTING_KEYS.get(key)
+        if setting_key is None:
+            self.toast.emit("Unknown wallpaper page", "warn")
+            return False
+        label = WALLPAPER_LABELS.get(key, key.title())
+        text = (path or "").strip()
+        if not text:
+            self.toast.emit("No image selected", "warn")
+            return False
+        source = Path(text).expanduser()
+        try:
+            is_file = source.is_file()
+        except OSError:
+            is_file = False
+        if not is_file:
+            self.toast.emit("Could not read that image", "error")
+            return False
+        reader = QImageReader(str(source))
+        reader.setAutoTransform(True)
+        if not reader.canRead():
+            self.toast.emit("Could not read that image", "error")
+            return False
+        image = reader.read()
+        if image.isNull():
+            self.toast.emit("Could not read that image", "error")
+            return False
+        format_name = bytes(reader.format()).decode("ascii", "ignore").lower()
+        suffix, copy_original = self._wallpaper_suffix(source, format_name)
+        folder = self._wallpaper_dir()
+        target_path = folder / f"{key}_{time.time_ns()}{suffix}"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            if copy_original:
+                shutil.copyfile(source, target_path)
+            elif not image.save(str(target_path), "PNG"):
+                raise OSError("image save failed")
+        except OSError as exc:
+            self._remove_file(target_path)
+            self.toast.emit(f"Could not save that image: {exc}", "error")
+            return False
+        try:
+            self._repository.update({setting_key: str(target_path)})
+        except Exception as exc:  # noqa: BLE001 - show validation / IO errors
+            self._remove_file(target_path)
+            self.toast.emit(str(exc) or "Could not save settings", "error")
+            return False
+        previous = self._settings_data.get(setting_key)
+        self._settings_data[setting_key] = str(target_path)
+        if isinstance(previous, str) and previous.strip():
+            self._remove_wallpaper_file(Path(previous.strip()).expanduser())
+        self._prune_wallpaper_files(key, keep=target_path)
+        self.settingsChanged.emit()
+        self.toast.emit(f"{label} wallpaper updated", "ok")
+        return True
+
+    @Slot(str, result=bool)
+    def chooseWallpaper(self, target: str) -> bool:
+        key = self._wallpaper_target(target)
+        if key not in WALLPAPER_SETTING_KEYS:
+            self.toast.emit("Unknown wallpaper page", "warn")
+            return False
+        from PySide6.QtWidgets import QFileDialog
+
+        label = WALLPAPER_LABELS.get(key, key.title())
+        path, _selected = QFileDialog.getOpenFileName(
+            None,
+            f"Choose {label} wallpaper",
+            "",
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)",
+        )
+        if path:
+            return self.applyWallpaperFile(key, path)
+        return False
+
+    @Slot(str, result=bool)
+    def resetWallpaper(self, target: str) -> bool:
+        key = self._wallpaper_target(target)
+        setting_key = WALLPAPER_SETTING_KEYS.get(key)
+        if setting_key is None:
+            self.toast.emit("Unknown wallpaper page", "warn")
+            return False
+        label = WALLPAPER_LABELS.get(key, key.title())
+        previous = self._settings_data.get(setting_key)
+        try:
+            self._repository.update({setting_key: ""})
+        except Exception as exc:  # noqa: BLE001 - show validation / IO errors
+            self.toast.emit(str(exc) or "Could not save settings", "error")
+            return False
+        self._settings_data[setting_key] = ""
+        if isinstance(previous, str) and previous.strip():
+            self._remove_wallpaper_file(Path(previous.strip()).expanduser())
+        self._prune_wallpaper_files(key)
+        self.settingsChanged.emit()
+        self.toast.emit(f"{label} wallpaper reset to default", "ok")
+        return True
 
     @Slot()
     def reloadSettings(self) -> None:

@@ -228,14 +228,26 @@ Item {
                                     }
                                     border.width: 1.2
                                     border.color: Theme.cyan
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "M"
-                                        color: Theme.white
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: Font.Bold
-                                    }
+                                }
+                                Image {
+                                    id: msgAvatarImage
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    source: bridge.avatarSource
+                                    sourceSize: Qt.size(60, 60)
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                    cache: true
+                                    visible: status === Image.Ready
+                                }
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: msgAvatarImage.status !== Image.Ready
+                                    text: "M"
+                                    color: Theme.white
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
                                 }
                             }
 

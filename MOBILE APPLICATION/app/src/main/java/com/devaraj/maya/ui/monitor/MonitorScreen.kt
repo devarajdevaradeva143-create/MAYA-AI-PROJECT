@@ -227,6 +227,12 @@ fun MonitorScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PhoneStatCard(
+                        title = "CPU",
+                        value = fmtPhonePercent(phone.cpuPercent),
+                        accent = MonitorNet,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PhoneStatCard(
                         title = "Battery",
                         value = fmtPhonePercent(phone.batteryPercent),
                         accent = MonitorCpu,
@@ -238,6 +244,9 @@ fun MonitorScreen(
                         accent = MonitorStorage,
                         modifier = Modifier.weight(1f),
                     )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PhoneStatCard(
                         title = "RAM",
                         value = fmtPhonePercent(phone.ramUsedPercent),
@@ -253,7 +262,8 @@ fun MonitorScreen(
                 }
 
                 // Same 60 s unified chart style, for this phone's own history.
-                val hasPhoneChart = state.phoneBatteryHistory.isNotEmpty() ||
+                val hasPhoneChart = state.phoneCpuHistory.isNotEmpty() ||
+                    state.phoneBatteryHistory.isNotEmpty() ||
                     state.phoneRamHistory.isNotEmpty() ||
                     state.phoneStorageHistory.isNotEmpty()
                 Spacer(Modifier.height(10.dp))
@@ -261,6 +271,7 @@ fun MonitorScreen(
                     UnifiedChart(
                         series = listOf(
                             ChartSeries(state.phoneBatteryHistory, MonitorCpu),
+                            ChartSeries(state.phoneCpuHistory, MonitorNet),
                             ChartSeries(state.phoneRamHistory, MonitorRam),
                             ChartSeries(state.phoneStorageHistory, MonitorStorage),
                         ),
@@ -280,6 +291,7 @@ fun MonitorScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     LegendChip(MonitorCpu, phoneLegend("Battery", phone.batteryPercent))
+                    LegendChip(MonitorNet, phoneLegend("CPU", phone.cpuPercent))
                     LegendChip(MonitorRam, phoneLegend("RAM", phone.ramUsedPercent))
                     LegendChip(MonitorStorage, phoneLegend("Storage", phone.storageUsedPercent))
                 }

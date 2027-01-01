@@ -113,6 +113,8 @@ class MonitorFormatTest {
         assertEquals("Battery: 70%", phoneLegend("Battery", 70))
         assertEquals("RAM: —", phoneLegend("RAM", null))
         assertEquals("Storage: 20%", phoneLegend("Storage", 20))
+        assertEquals("CPU: 39%", phoneLegend("CPU", 39))
+        assertEquals("CPU: —", phoneLegend("CPU", null))
     }
 
     @Test

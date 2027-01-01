@@ -155,6 +155,7 @@ class MayaApiTest {
                     batteryPercent = 78,
                     storageUsedPercent = 20,
                     ramUsedPercent = 58,
+                    cpuPercent = 39,
                     uptimeHours = 27,
                 ),
             ),
@@ -171,6 +172,7 @@ class MayaApiTest {
         assertEquals(78, stats["battery_percent"]!!.jsonPrimitive.content.toInt())
         assertEquals(20, stats["storage_used_percent"]!!.jsonPrimitive.content.toInt())
         assertEquals(58, stats["ram_used_percent"]!!.jsonPrimitive.content.toInt())
+        assertEquals(39, stats["cpu_percent"]!!.jsonPrimitive.content.toInt())
         assertEquals(27, stats["uptime_hours"]!!.jsonPrimitive.content.toInt())
     }
 

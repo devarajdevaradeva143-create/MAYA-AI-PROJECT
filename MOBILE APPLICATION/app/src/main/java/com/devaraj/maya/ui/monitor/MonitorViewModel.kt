@@ -24,6 +24,7 @@ data class PhoneStats(
     val batteryPercent: Int? = null,
     val storageUsedPercent: Int? = null,
     val ramUsedPercent: Int? = null,
+    val cpuPercent: Int? = null,
     val uptimeHours: Long? = null,
 )
 
@@ -41,6 +42,7 @@ data class MonitorUiState(
     val phoneBatteryHistory: List<Float> = emptyList(),
     val phoneStorageHistory: List<Float> = emptyList(),
     val phoneRamHistory: List<Float> = emptyList(),
+    val phoneCpuHistory: List<Float> = emptyList(),
     val events: List<String> = emptyList(),
     val eventsConnected: Boolean = false,
 )
@@ -175,6 +177,7 @@ class MonitorViewModel(
                     batteryPercent = stats.batteryPercent,
                     storageUsedPercent = stats.storageUsedPercent,
                     ramUsedPercent = stats.ramUsedPercent,
+                    cpuPercent = stats.cpuPercent,
                     uptimeHours = stats.uptimeHours?.toLong(),
                 ),
                 phoneBatteryHistory = if (record) {
@@ -191,6 +194,11 @@ class MonitorViewModel(
                     appendSample(current.phoneRamHistory, stats.ramUsedPercent?.toFloat())
                 } else {
                     current.phoneRamHistory
+                },
+                phoneCpuHistory = if (record) {
+                    appendSample(current.phoneCpuHistory, stats.cpuPercent?.toFloat())
+                } else {
+                    current.phoneCpuHistory
                 },
             )
         }

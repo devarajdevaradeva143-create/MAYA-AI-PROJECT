@@ -295,6 +295,7 @@ class PhoneStats(BaseModel):
     battery_percent: int | None = Field(default=None, ge=0, le=100)
     storage_used_percent: int | None = Field(default=None, ge=0, le=100)
     ram_used_percent: int | None = Field(default=None, ge=0, le=100)
+    cpu_percent: int | None = Field(default=None, ge=0, le=100)
     uptime_hours: int | None = Field(default=None, ge=0)
 
 

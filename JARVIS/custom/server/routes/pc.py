@@ -123,7 +123,7 @@ def device_status(
     request: Request,
     device: MonitorDep,
 ) -> dict:
-    """Phone POSTs its local stats (battery, storage, RAM, uptime).
+    """Phone POSTs its local stats (battery, storage, RAM, CPU, uptime).
     Stored per device_id and broadcast via events WebSocket.
     """
     # Verify the device_id matches the authenticated device

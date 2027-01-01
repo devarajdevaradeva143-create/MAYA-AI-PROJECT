@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from typing import Any
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtWidgets import QApplication
 
@@ -253,6 +254,7 @@ class FakeMonitor:
                     "battery_percent": 80,
                     "storage_used_percent": 40,
                     "ram_used_percent": 55,
+                    "cpu_percent": 31,
                 }
             ],
         }
@@ -518,6 +520,262 @@ def test_qml_shell_loads_and_each_page_renders(shell, qapp) -> None:
     assert shell.errors == []
 
 
+def test_qml_header_top_bar_sources() -> None:
+    from app.ui.qml_bridge import MayaGlyphProvider
+    from app.ui.widgets.glyphs import GLYPH_NAMES
+
+    main_text = (qml_dir() / "main.qml").read_text(encoding="utf-8")
+    header_area = main_text.split('objectName: "headerArea"', 1)[1].split(
+        "// pages (with optional per-page wallpaper", 1
+    )[0]
+    chat_header = header_area.split('objectName: "chatHeaderBar"', 1)[1].split(
+        'objectName: "standardHeaderBar"', 1
+    )[0]
+    standard_header = header_area.split('objectName: "standardHeaderBar"', 1)[1]
+
+    # Chat-only gate: the mockup bar shows only on the default Chat page;
+    # every other page keeps the existing header.
+    assert 'readonly property bool onChat: bridge.page === "chat"' in header_area
+    assert "visible: headerArea.onChat" in chat_header
+    assert "visible: !headerArea.onChat" in standard_header
+
+    # Chat mockup top bar (Screenshot 2027-01-01 032721.png): NeonLogo +
+    # MAYA AI wordmark, no avatar, no subtitle, no visible theme/gear.
+    assert "NeonLogo" in chat_header
+    assert 'objectName: "chatHeaderLogo"' in chat_header
+    assert "avatarSource" not in chat_header
+    assert "maya_avatar" not in chat_header
+    assert "Your Intelligent Assistant" not in chat_header
+    assert 'text: "MAYA"' in chat_header
+    assert 'text: "AI"' in chat_header
+    assert chat_header.index('text: "MAYA"') < chat_header.index('text: "AI"')
+    assert "cycleTheme" not in chat_header
+    assert "themeArea" not in chat_header
+    assert "gearArea" not in chat_header
+    assert 'bridge.navigate("settings")' not in chat_header
+
+    # Live status, Wi-Fi glyph, thin vertical divider and split date/time.
+    assert "appWindow.statusLabel" in chat_header
+    assert "bridge.statusState" in chat_header
+    assert "wifi" in GLYPH_NAMES
+    assert 'name: "wifi"' in chat_header
+    assert 'objectName: "chatHeaderStatusDot"' in chat_header
+    assert 'objectName: "chatHeaderDivider"' in chat_header
+    assert 'objectName: "chatHeaderDate"' in chat_header
+    assert 'objectName: "chatHeaderTime"' in chat_header
+    assert '"ddd, dd MMM yyyy"' in chat_header
+    assert '"hh:mm AP"' in chat_header
+
+    # Other pages keep the existing header: subtitle, theme toggle, gear.
+    assert "NeonLogo" in standard_header
+    assert 'text: "Your Intelligent Assistant"' in standard_header
+    assert 'objectName: "standardThemeButton"' in standard_header
+    assert "appWindow.cycleTheme()" in standard_header
+    assert 'objectName: "standardSettingsButton"' in standard_header
+    assert 'bridge.navigate("settings")' in standard_header
+    assert '"ddd, dd MMM yyyy · hh:mm AP"' in standard_header
+
+    # No round-avatar header or leftover mockup buttons anywhere.
+    assert "headerAvatar" not in main_text
+    assert "headerThemeButton" not in main_text
+    assert "headerSettingsButton" not in main_text
+
+    # Sidebar and Chat page content stay intact.
+    assert 'objectName: "mayaAvatarImage"' in main_text
+    assert "bridge.navItems" in main_text
+    chat_text = (qml_dir() / "pages" / "ChatPage.qml").read_text(encoding="utf-8")
+    assert 'text: "Vanakkam da! Naan Maya."' in chat_text
+    assert 'placeholderText: "Message Maya…' in chat_text
+
+    # The new wifi glyph paints visible pixels through the QML provider.
+    provider = MayaGlyphProvider(lambda _token: "#25d6ff")
+    image = provider.requestImage("wifi__cyan", None, None)
+    assert not image.isNull()
+    assert image.width() == 48 and image.height() == 48
+    opaque = sum(
+        1
+        for y in range(image.height())
+        for x in range(image.width())
+        if image.pixelColor(x, y).alpha() > 0
+    )
+    assert opaque > 40
+
+
+def test_qml_header_top_bar_chat_only_live_and_controls(shell, qapp) -> None:
+    from PySide6.QtCore import QDate, QPointF, Qt
+    from PySide6.QtGui import QColor
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    from app.ui.qml_bridge import QmlTheme
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def color_name(value: Any) -> str:
+        return QColor(value).name().lower()
+
+    def click_item(item: QQuickItem) -> None:
+        center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(
+            shell.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            center.toPoint(),
+        )
+        drain(qapp, 0.12)
+
+    shell.bridge.navigate("chat")
+    drain(qapp, 0.12)
+    content = shell.window.contentItem()
+
+    chat_bar = find_item(content, "chatHeaderBar")
+    standard_bar = find_item(content, "standardHeaderBar")
+    rule = find_item(content, "chatHeaderRule")
+    assert chat_bar is not None and standard_bar is not None and rule is not None
+    assert chat_bar.isVisible() is True
+    assert rule.isVisible() is True
+    assert standard_bar.isVisible() is False
+
+    # Chat top bar: NeonLogo (not the anime avatar) + MAYA AI wordmark.
+    logo = find_item(content, "chatHeaderLogo")
+    assert logo is not None
+    assert float(logo.property("size")) == 42.0
+    assert find_item(content, "headerAvatar") is None
+    assert find_item(content, "headerAvatarImage") is None
+    maya_label = find_item(content, "chatHeaderWordmarkMaya")
+    ai_label = find_item(content, "chatHeaderWordmarkAi")
+    dark = QmlTheme("dark")
+    assert maya_label is not None and ai_label is not None
+    assert maya_label.property("text") == "MAYA"
+    assert ai_label.property("text") == "AI"
+    assert color_name(maya_label.property("color")) == dark.text.name().lower()
+    assert color_name(ai_label.property("color")) == dark.cyan.name().lower()
+    # Clean bar: no theme/gear controls on the Chat page header.
+    assert find_item(content, "standardThemeButton").isVisible() is False
+    assert find_item(content, "standardSettingsButton").isVisible() is False
+
+    # Live status from bridge.statusState on the chat bar.
+    status_label = find_item(content, "chatHeaderStatusLabel")
+    status_dot = find_item(content, "chatHeaderStatusDot")
+    wifi = find_item(content, "chatHeaderWifiIcon")
+    assert status_label is not None and status_dot is not None and wifi is not None
+    assert wifi.property("name") == "wifi"
+    assert find_item(content, "chatHeaderDivider") is not None
+    shell.bridge._set_status("Local ready", "ok")
+    drain(qapp, 0.08)
+    assert status_label.property("text") == "Online"
+    assert color_name(status_label.property("color")) == dark.text.name().lower()
+    assert color_name(status_dot.property("color")) == dark.success.name().lower()
+    shell.bridge._set_status("Engine offline", "error")
+    drain(qapp, 0.08)
+    assert status_label.property("text") == "Offline"
+    assert color_name(status_dot.property("color")) == dark.error.name().lower()
+    shell.bridge._set_status("Connecting", "warn")
+    drain(qapp, 0.08)
+    assert status_label.property("text") == "Connecting"
+    assert color_name(status_dot.property("color")) == dark.warning.name().lower()
+
+    # Live clock bound to appWindow.now (mockup: "Wed, 29 Oct 2025", "10:24 PM").
+    header_date = find_item(content, "chatHeaderDate")
+    header_time = find_item(content, "chatHeaderTime")
+    assert header_date is not None and header_time is not None
+    date_value = str(header_date.property("text"))
+    time_value = str(header_time.property("text"))
+    assert str(QDate.currentDate().year()) in date_value
+    assert re.search(r"\d{4}$", date_value), date_value
+    assert re.match(r"^\d{2}:\d{2}\s+\S+$", time_value), time_value
+
+    # Every non-chat page keeps the existing normal header and layout.
+    for page in (
+        "voice",
+        "monitor",
+        "world_explorer",
+        "phone_remote",
+        "teacher",
+        "security",
+        "settings",
+    ):
+        shell.bridge.navigate(page)
+        drain(qapp, 0.08)
+        assert chat_bar.isVisible() is False, page
+        assert rule.isVisible() is False, page
+        assert standard_bar.isVisible() is True, page
+
+    # Existing header controls/status stay live on those pages.
+    shell.bridge.navigate("voice")
+    drain(qapp, 0.10)
+    standard_label = find_item(content, "standardStatusLabel")
+    standard_dot = find_item(content, "standardStatusDot")
+    standard_date = find_item(content, "standardDate")
+    assert standard_label is not None and standard_dot is not None
+    assert standard_date is not None
+    assert standard_label.property("text") == "Connecting"
+    assert color_name(standard_label.property("color")) == dark.warning.name().lower()
+    assert color_name(standard_dot.property("color")) == dark.warning.name().lower()
+    assert str(QDate.currentDate().year()) in str(standard_date.property("text"))
+
+    # Theme cycle button still works on non-chat pages; the chat bar follows
+    # light/dark tokens when we return to Chat.
+    theme_button = find_item(content, "standardThemeButton")
+    assert theme_button is not None
+    assert shell.bridge.themeMode == "dark"
+    click_item(theme_button)
+    assert shell.bridge.themeMode == "light"
+    light = QmlTheme("light")
+    assert color_name(ai_label.property("color")) == light.cyan.name().lower()
+    assert color_name(maya_label.property("color")) == light.text.name().lower()
+    shell.bridge.navigate("chat")
+    drain(qapp, 0.10)
+    assert chat_bar.isVisible() is True
+    assert standard_bar.isVisible() is False
+    assert color_name(ai_label.property("color")) == light.cyan.name().lower()
+    assert color_name(maya_label.property("color")) == light.text.name().lower()
+    shell.bridge.navigate("voice")
+    drain(qapp, 0.08)
+    click_item(theme_button)
+    assert shell.bridge.themeMode == "system"
+    click_item(theme_button)
+    assert shell.bridge.themeMode == "dark"
+
+    # Gear still opens Settings from non-chat pages.
+    gear_button = find_item(content, "standardSettingsButton")
+    assert gear_button is not None
+    click_item(gear_button)
+    assert shell.bridge.page == "settings"
+    assert chat_bar.isVisible() is False
+    assert standard_bar.isVisible() is True
+
+    # Sidebar Settings stays reachable from the Chat page (no fake controls
+    # added to the clean Chat header).
+    shell.bridge.navigate("chat")
+    drain(qapp, 0.10)
+    assert chat_bar.isVisible() is True
+    settings_labels: list[QQuickItem] = []
+
+    def collect_visible_settings(item: QQuickItem) -> None:
+        try:
+            if item.property("text") == "Settings" and item.isVisible():
+                settings_labels.append(item)
+        except Exception:  # noqa: BLE001 - items without a text property
+            pass
+        for child in item.childItems():
+            collect_visible_settings(child)
+
+    collect_visible_settings(content)
+    assert settings_labels, "sidebar Settings label missing on the Chat page"
+    click_item(settings_labels[0])
+    assert shell.bridge.page == "settings"
+    assert chat_bar.isVisible() is False
+    assert shell.errors == []
+
+
 def test_qml_settings_classic_format_sources() -> None:
     from app.ui.widgets.glyphs import GLYPH_NAMES
 
@@ -531,6 +789,7 @@ def test_qml_settings_classic_format_sources() -> None:
     assert "‹ Settings" not in text and 'text: "Back"' not in text
     for category in (
         "Appearance",
+        "Wallpaper",
         "Startup & tray",
         "AI engine",
         "Voice & wake",
@@ -577,6 +836,44 @@ def test_qml_settings_classic_format_sources() -> None:
         assert f'settingKey: "{key}"' in text, key
     assert "cloud.system_prompt" in text
     assert "saveCloudKey(" in text
+    assert "Maya DP" in text
+    assert "chooseAvatar(" in text
+    assert "resetAvatar(" in text
+    assert "Wallpaper" in text
+    assert "chooseWallpaper(" in text
+    assert "resetWallpaper(" in text
+    assert "Default blue-neon backdrop" in text
+    assert "Custom wallpaper" in text
+    assert "Default backdrop" in text
+    crop_dialog = qml_dir() / "components" / "AvatarCropDialog.qml"
+    assert crop_dialog.is_file()
+    assert "AvatarCropDialog" in (qml_dir() / "main.qml").read_text(encoding="utf-8")
+
+    # Mobile-style home rows: every row (and group header) carries a valid glyph.
+    home_text = text.split("readonly property var homeGroups:", 1)[1].split(
+        "function tokenColor", 1
+    )[0]
+    home_icons = re.findall(r'"icon"\s*:\s*"([^"]+)"', home_text)
+    assert len(home_icons) >= 39
+    for icon in home_icons:
+        assert icon in GLYPH_NAMES, icon
+    row_objects = re.findall(r'\{[^{}]*"detail"\s*:[^{}]*\}', home_text)
+    assert len(row_objects) == 40
+    for row_object in row_objects:
+        assert '"icon"' in row_object, row_object
+
+    # Detail header tile + mobile-style option cards with icons.
+    assert 'objectName: "settingsDetailIcon"' in text
+    assert "settingsDetailIconGlyph" in text
+    assert text.count("optionIcons:") >= 7
+    assert text.count("optionDescriptions:") >= 7
+    choice = (qml_dir() / "components" / "SettingChoice.qml").read_text(encoding="utf-8")
+    assert "optionIcons" in choice
+    assert "optionDescriptions" in choice
+    assert 'objectName: "settingsChoice_"' in choice
+    assert "MouseArea" in choice
+    assert "bridge.saveSettings" in choice
+    assert 'text: root.displayLabel(root.value) + "  ›"' not in choice
 
 
 def test_qml_settings_home_detail_and_arrow_back(shell, qapp) -> None:
@@ -632,6 +929,70 @@ def test_qml_settings_home_detail_and_arrow_back(shell, qapp) -> None:
     assert page.property("detailKey") == ""
     assert home.property("visible") is True
     assert detail.property("visible") is False
+    assert shell.errors == []
+
+
+def test_qml_settings_choice_cards_select_and_persist(shell, qapp) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def click_item(item: QQuickItem) -> None:
+        center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(
+            shell.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            center.toPoint(),
+        )
+        drain(qapp, 0.12)
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "settingsPage")
+    assert page is not None
+    row = find_item(page, "settingsRow_appearance_0")
+    assert row is not None
+    click_item(row)
+    assert page.property("detailKey") == "appearance"
+
+    detail_icon = find_item(page, "settingsDetailIconGlyph")
+    assert detail_icon is not None
+    assert detail_icon.property("name") == "palette"
+
+    cards = {}
+    for option in ("dark", "light", "system"):
+        card = find_item(page, f"settingsChoice_ui.theme_{option}")
+        assert card is not None, option
+        assert card.width() > 0 and card.height() > 0, option
+        cards[option] = card
+    assert bool(cards["dark"].property("selected")) is True
+    assert bool(cards["system"].property("selected")) is False
+
+    # Picking an option saves immediately and moves the selected state.
+    click_item(cards["system"])
+    assert shell.bridge.settingsData["ui.theme"] == "system"
+    assert shell.repo.data["ui.theme"] == "system"
+    assert shell.bridge.themeMode == "system"
+    assert bool(cards["system"].property("selected")) is True
+    assert bool(cards["dark"].property("selected")) is False
+    assert bool(cards["light"].property("selected")) is False
+
+    # Picking another option flips the selection back.
+    click_item(cards["dark"])
+    assert shell.bridge.settingsData["ui.theme"] == "dark"
+    assert shell.repo.data["ui.theme"] == "dark"
+    assert bool(cards["dark"].property("selected")) is True
+    assert bool(cards["system"].property("selected")) is False
     assert shell.errors == []
 
 
@@ -770,6 +1131,116 @@ def test_qml_monitor_page_dashboard_with_npu(shell, qapp) -> None:
     assert shell.errors == []
 
 
+def test_qml_monitor_laptop_first_then_scrollable_phone_box(
+    shell, qapp
+) -> None:
+    from PySide6.QtCore import QPointF
+    from PySide6.QtQuick import QQuickItem
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def walk(root: QQuickItem):
+        yield root
+        for child in root.childItems():
+            yield from walk(child)
+
+    def qml_value(value: Any) -> Any:
+        return value.toVariant() if hasattr(value, "toVariant") else value
+
+    shell.bridge.navigate("monitor")
+    assert wait_until(qapp, lambda: shell.bridge.monitorUpdatedAt > 0)
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "monitorPage")
+    panel = find_item(shell.window.contentItem(), "monitorPhonePanel")
+    assert page is not None and panel is not None
+    assert bool(panel.property("visible")) is True
+
+    history = qml_value(page.property("phoneHistory"))
+    assert history["Test Phone"]["battery"] == [80]
+    assert history["Test Phone"]["ram"] == [55]
+    assert history["Test Phone"]["storage"] == [40]
+    assert history["Test Phone"]["cpu"] == [31]
+
+    texts = [
+        item.property("text")
+        for item in walk(panel)
+        if isinstance(item.property("text"), str)
+    ]
+    assert "Test Phone" in texts
+    assert "80%" in texts
+    assert "55%" in texts
+    assert "40%" in texts
+    assert "31%" in texts
+    assert "CPU 31%" in texts
+    assert "PAIRED PHONES" in texts
+
+    # Laptop telemetry comes first (live cards -> unified chart -> disks);
+    # the paired-phone panel follows as the second section, above the footer.
+    def text_item(prefix: str) -> QQuickItem | None:
+        for item in walk(page):
+            text = str(item.property("text") or "")
+            if text.startswith(prefix):
+                return item
+        return None
+
+    chart_title = text_item("UNIFIED REAL-TIME")
+    disks_title = text_item("DISKS")
+    footer_label = text_item("System Status")
+    assert chart_title is not None and disks_title is not None and footer_label is not None
+    chart_y = chart_title.mapToScene(QPointF(0, 0)).y()
+    disks_y = disks_title.mapToScene(QPointF(0, 0)).y()
+    panel_y = panel.mapToScene(QPointF(0, 0)).y()
+    footer_y = footer_label.mapToScene(QPointF(0, 0)).y()
+    assert chart_y < disks_y < panel_y < footer_y
+
+    # Spacious scrollable dashboard: laptop sections keep full size and the
+    # phone box sits below them, reachable by scrolling (content is taller
+    # than the viewport).
+    scroll = next(
+        item for item in walk(page) if "ScrollView" in item.metaObject().className()
+    )
+    content = qml_value(scroll.property("contentHeight"))
+    available = qml_value(scroll.property("availableHeight"))
+    assert content > available
+    scroll_top = scroll.mapToScene(QPointF(0, 0)).y()
+    viewport_bottom = scroll_top + scroll.height()
+    panel_bottom = panel.mapToScene(QPointF(0, 0)).y() + panel.height()
+    assert panel_bottom <= scroll_top + content
+    assert panel_bottom > viewport_bottom
+
+    # A fresh phone report appends a history sample and updates the tiles.
+    snap = shell.monitor.snapshot_data
+    snap["ts"] += 2
+    snap["phone_devices"][0]["battery_percent"] = 75
+    shell.bridge.refreshMonitor()
+    assert wait_until(
+        qapp,
+        lambda: qml_value(page.property("phoneHistory"))["Test Phone"]["battery"]
+        == [80, 75],
+    )
+    drain(qapp, 0.08)
+    texts = [
+        item.property("text")
+        for item in walk(panel)
+        if isinstance(item.property("text"), str)
+    ]
+    assert "75%" in texts
+
+    # No paired phones -> the panel hides again.
+    snap.pop("phone_devices")
+    snap["ts"] += 2
+    shell.bridge.refreshMonitor()
+    assert wait_until(qapp, lambda: bool(panel.property("visible")) is False)
+    assert shell.errors == []
+
+
 def test_qml_voice_log_and_controls(shell, qapp) -> None:
     shell.bridge.navigate("voice")
     drain(qapp, 0.08)
@@ -828,7 +1299,513 @@ def test_qml_sidebar_avatar_asset_bundled(qapp) -> None:
     assert image.pixelColor(image.width() // 2, image.height() // 2).alpha() > 200
     main_text = (qml_dir() / "main.qml").read_text(encoding="utf-8")
     assert "ui/assets/maya_avatar.png" in main_text
+    assert "bridge.avatarSource" in main_text
+    assert "width: 88" in main_text
     assert "Always with you" in main_text
+
+
+def test_qml_avatar_larger_custom_from_settings(
+    shell, qapp, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QPointF, Qt, QUrl
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    from app import paths
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def url_text(value: Any) -> str:
+        return value.toString() if hasattr(value, "toString") else str(value)
+
+    # Default avatar comes from the bundled asset and the sidebar photo is big.
+    default_url = QUrl(shell.bridge.avatarSource)
+    assert default_url.isLocalFile()
+    assert Path(default_url.toLocalFile()).name == "maya_avatar.png"
+    assert shell.bridge.avatarCustom is False
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.10)
+    page = find_item(shell.window.contentItem(), "settingsPage")
+    assert page is not None
+    home = find_item(page, "settingsHome")
+    row = find_item(home, "settingsRow_avatar_1")
+    assert row is not None
+    center = row.mapToScene(QPointF(row.width() / 2, row.height() / 2))
+    QTest.mouseClick(
+        shell.window,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        center.toPoint(),
+    )
+    drain(qapp, 0.10)
+    assert page.property("detailKey") == "avatar"
+    preview = find_item(page, "avatarPreview")
+    assert preview is not None
+    sidebar_avatar = find_item(shell.window.contentItem(), "mayaAvatarImage")
+    assert sidebar_avatar is not None
+    assert sidebar_avatar.width() >= 88
+
+    # Bad files are rejected without touching the current photo.
+    bad = tmp_path / "not-an-image.txt"
+    bad.write_text("hello", encoding="utf-8")
+    assert shell.bridge.applyAvatarFile(str(bad)) is False
+    assert shell.bridge.avatarCustom is False
+
+    # A real photo opens the crop dialog; left half red, right half blue so
+    # the saved centre pixel proves which crop area was chosen.
+    source = tmp_path / "photo.png"
+    image = QImage(160, 100, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#2e9bff"))
+    painter = QPainter(image)
+    painter.fillRect(0, 0, 80, 100, QColor("#e53935"))
+    painter.end()
+    assert image.save(str(source))
+
+    calls: dict[str, bool] = {}
+
+    def fake_dialog(*_args: Any, **_kwargs: Any) -> tuple[str, str]:
+        calls["called"] = True
+        return str(source), "Images (*.png *.jpg)"
+
+    monkeypatch.setattr(
+        "PySide6.QtWidgets.QFileDialog.getOpenFileName",
+        staticmethod(fake_dialog),
+    )
+
+    def click_item(item: QQuickItem) -> None:
+        center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(
+            shell.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            center.toPoint(),
+        )
+        drain(qapp, 0.12)
+
+    shell.bridge.chooseAvatar()
+    drain(qapp, 0.12)
+    assert calls.get("called") is True
+    assert shell.bridge.avatarCropActive is True
+    assert shell.bridge.avatarCustom is False
+    assert shell.bridge.avatarSource == default_url.toString()
+    dialog = find_item(shell.window.contentItem(), "avatarCropDialog")
+    assert dialog is not None
+    assert dialog.property("visible") is True
+    crop_preview = find_item(dialog, "avatarCropImage")
+    assert crop_preview is not None
+    crop_url = QUrl(shell.bridge.avatarCropSource)
+    assert crop_url.isLocalFile()
+    crop_preview_path = Path(crop_url.toLocalFile())
+    assert crop_preview_path.is_file()
+    assert crop_preview_path.parent == tmp_path / "avatar"
+    assert url_text(crop_preview.property("source")) == crop_url.toString()
+
+    # Cancel closes the crop step and removes the preview file.
+    cancel_btn = find_item(dialog, "avatarCropCancel")
+    assert cancel_btn is not None
+    click_item(cancel_btn)
+    assert shell.bridge.avatarCropActive is False
+    assert dialog.property("visible") is False
+    assert shell.bridge.avatarCustom is False
+    assert not crop_preview_path.exists()
+
+    # Choose again, move/zoom the crop into the red left half and save.
+    shell.bridge.chooseAvatar()
+    drain(qapp, 0.12)
+    assert shell.bridge.avatarCropActive is True
+    dialog = find_item(shell.window.contentItem(), "avatarCropDialog")
+    assert dialog is not None and dialog.property("visible") is True
+    dialog.setProperty("zoom", 2.0)
+    dialog.setProperty("centerX", 0.25)
+    dialog.setProperty("centerY", 0.5)
+    drain(qapp, 0.05)
+    save_btn = find_item(dialog, "avatarCropSave")
+    assert save_btn is not None
+    click_item(save_btn)
+    assert shell.bridge.avatarCropActive is False
+    assert dialog.property("visible") is False
+    assert shell.bridge.avatarCustom is True
+    saved_url = QUrl(shell.bridge.avatarSource)
+    saved_path = Path(saved_url.toLocalFile())
+    assert saved_path.is_file()
+    assert saved_path.parent == tmp_path / "avatar"
+    assert shell.repo.data["ui.avatar_path"] == str(saved_path)
+    saved_image = QImage(str(saved_path))
+    assert saved_image.width() == 512 and saved_image.height() == 512
+    assert saved_image.hasAlphaChannel()
+    assert saved_image.pixelColor(0, 0).alpha() == 0
+    center_pixel = saved_image.pixelColor(256, 256)
+    assert center_pixel.alpha() > 200
+    assert center_pixel.red() > 180 and center_pixel.blue() < 120
+    assert not list((tmp_path / "avatar").glob("avatar_crop_preview_*.png"))
+    assert url_text(preview.property("source")) == saved_url.toString()
+    assert url_text(sidebar_avatar.property("source")) == saved_url.toString()
+
+    # Reset returns to the bundled photo and removes the custom copy.
+    shell.bridge.resetAvatar()
+    drain(qapp, 0.12)
+    assert shell.bridge.avatarCustom is False
+    assert shell.repo.data["ui.avatar_path"] == ""
+    assert not saved_path.exists()
+    assert shell.bridge.avatarSource == default_url.toString()
+    assert shell.errors == []
+
+
+def test_qml_wallpaper_targets_and_schema() -> None:
+    from app.ui.qml_bridge import (
+        WALLPAPER_PAGE_KEYS,
+        WALLPAPER_SETTING_KEYS,
+        WALLPAPER_TARGETS,
+    )
+
+    expected = (
+        "chat",
+        "voice",
+        "monitor",
+        "phone_remote",
+        "teacher",
+        "security",
+        "settings",
+    )
+    assert WALLPAPER_PAGE_KEYS == expected
+    assert tuple(key for key, _label in WALLPAPER_TARGETS) == expected
+    assert "world_explorer" not in WALLPAPER_PAGE_KEYS
+    assert "World Explorer" not in [label for _key, label in WALLPAPER_TARGETS]
+
+    keys = set(writable_keys())
+    assert sorted(key for key in keys if key.startswith("ui.wallpaper_")) == sorted(
+        f"ui.wallpaper_{page}" for page in expected
+    )
+    for page in expected:
+        assert WALLPAPER_SETTING_KEYS[page] == f"ui.wallpaper_{page}"
+        assert f"ui.wallpaper_{page}" in keys
+    assert "ui.wallpaper_world_explorer" not in keys
+
+    text = (qml_dir() / "pages" / "SettingsPage.qml").read_text(encoding="utf-8")
+    assert '"title": "Wallpaper"' in text
+    wallpaper_section = text.split('"title": "Wallpaper"', 1)[1].split(
+        '"title": "Startup & tray"', 1
+    )[0]
+    assert wallpaper_section.count('"detail": "wallpaper_') == 7
+    assert "world_explorer" not in wallpaper_section.lower()
+    for page, label in (
+        ("chat", "Chat"),
+        ("voice", "Voice"),
+        ("monitor", "Monitoring"),
+        ("phone_remote", "Phone Remote"),
+        ("teacher", "English Teacher"),
+        ("security", "Security"),
+        ("settings", "Settings"),
+    ):
+        assert f'"detail": "wallpaper_{page}"' in wallpaper_section
+        assert f'"title": "{label}"' in wallpaper_section, label
+    assert "wallpaper_world_explorer" not in text
+    assert "chooseWallpaper(" in text
+    assert "resetWallpaper(" in text
+    assert "Custom wallpaper" in text
+    assert "Default backdrop" in text
+
+
+def test_bridge_wallpaper_apply_and_reset_all_targets(
+    shell, qapp, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QUrl
+
+    from app import paths
+    from app.ui.qml_bridge import WALLPAPER_PAGE_KEYS, WALLPAPER_SETTING_KEYS
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+    source = tmp_path / "holiday.png"
+    image = QImage(200, 120, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#123456"))
+    assert image.save(str(source))
+    original = source.read_bytes()
+
+    toasts: list[tuple[str, str]] = []
+    shell.bridge.toast.connect(lambda message, kind: toasts.append((message, kind)))
+
+    bad = tmp_path / "broken.png"
+    bad.write_bytes(b"not an image")
+    assert shell.bridge.applyWallpaperFile("chat", str(bad)) is False
+    assert toasts[-1] == ("Could not read that image", "error")
+    assert shell.bridge.applyWallpaperFile("chat", str(tmp_path / "missing.png")) is False
+    assert toasts[-1] == ("Could not read that image", "error")
+    assert shell.bridge.applyWallpaperFile("world_explorer", str(source)) is False
+    assert toasts[-1][1] == "warn"
+    assert shell.bridge.applyWallpaperFile("chat", "") is False
+    assert toasts[-1][1] == "warn"
+    assert shell.bridge.wallpaperCustom == {key: False for key in WALLPAPER_PAGE_KEYS}
+    assert shell.bridge.wallpaperSources == {key: "" for key in WALLPAPER_PAGE_KEYS}
+
+    stored_paths: dict[str, Path] = {}
+    for page in WALLPAPER_PAGE_KEYS:
+        assert shell.bridge.applyWallpaperFile(page, str(source)) is True
+        stored = Path(QUrl(shell.bridge.wallpaperSources[page]).toLocalFile())
+        assert stored.is_file()
+        assert stored.parent == tmp_path / "wallpapers"
+        assert stored.name.startswith(f"{page}_")
+        assert stored.read_bytes() == original
+        assert shell.repo.data[WALLPAPER_SETTING_KEYS[page]] == str(stored)
+        assert shell.bridge.wallpaperCustom[page] is True
+        stored_paths[page] = stored
+        assert toasts[-1][1] == "ok"
+    assert source.is_file() and source.read_bytes() == original
+
+    old_chat = stored_paths["chat"]
+    assert shell.bridge.applyWallpaperFile("chat", str(source)) is True
+    new_chat = Path(QUrl(shell.bridge.wallpaperSources["chat"]).toLocalFile())
+    assert new_chat != old_chat and new_chat.is_file()
+    assert not old_chat.exists()
+    stored_paths["chat"] = new_chat
+
+    for page in WALLPAPER_PAGE_KEYS:
+        stored = stored_paths[page]
+        assert shell.bridge.resetWallpaper(page) is True
+        assert shell.bridge.wallpaperCustom[page] is False
+        assert shell.bridge.wallpaperSources[page] == ""
+        assert shell.repo.data[WALLPAPER_SETTING_KEYS[page]] == ""
+        assert not stored.exists()
+    assert source.is_file() and source.read_bytes() == original
+    assert shell.bridge.wallpaperCustom == {key: False for key in WALLPAPER_PAGE_KEYS}
+
+
+def test_qml_wallpaper_settings_detail_backdrop_and_reset(
+    shell, qapp, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QPointF, Qt, QUrl
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    from app import paths
+    from app.ui.qml_bridge import WALLPAPER_PAGE_KEYS
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def url_text(value: Any) -> str:
+        return value.toString() if hasattr(value, "toString") else str(value)
+
+    def click_item(item: QQuickItem) -> None:
+        center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(
+            shell.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            center.toPoint(),
+        )
+        drain(qapp, 0.12)
+
+    source = tmp_path / "my wallpaper.png"
+    image = QImage(400, 220, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#2e9bff"))
+    painter = QPainter(image)
+    painter.fillRect(0, 0, 200, 220, QColor("#e53935"))
+    painter.end()
+    assert image.save(str(source))
+    original = source.read_bytes()
+
+    toasts: list[tuple[str, str]] = []
+    shell.bridge.toast.connect(lambda message, kind: toasts.append((message, kind)))
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    content = shell.window.contentItem()
+    page = find_item(content, "settingsPage")
+    assert page is not None
+    home = find_item(page, "settingsHome")
+    assert find_item(page, "settingsRow_wallpaper_world_explorer_0") is None
+    for index, target in enumerate(WALLPAPER_PAGE_KEYS):
+        assert (
+            find_item(home, f"settingsRow_wallpaper_{target}_{index}") is not None
+        ), target
+
+    row = find_item(home, "settingsRow_wallpaper_chat_0")
+    assert row is not None
+    click_item(row)
+    assert page.property("detailKey") == "wallpaper_chat"
+    assert bool(home.property("visible")) is False
+    detail = find_item(page, "settingsDetail")
+    assert detail is not None and bool(detail.property("visible")) is True
+    assert find_item(page, "settingsDetailIconGlyph").property("name") == "chat"
+
+    preview = find_item(page, "wallpaperPreviewImage")
+    pill = find_item(page, "wallpaperStatusPill")
+    reset = find_item(page, "wallpaperReset")
+    choose = find_item(page, "wallpaperChoose")
+    assert preview is not None and pill is not None
+    assert reset is not None and choose is not None
+    assert url_text(preview.property("source")) == ""
+    assert pill.property("text") == "Default backdrop"
+    assert bool(reset.property("enabled")) is False
+
+    calls: dict[str, Any] = {}
+
+    def fake_dialog(*args: Any, **_kwargs: Any) -> tuple[str, str]:
+        calls["title"] = args[1]
+        calls["filter"] = args[3]
+        return str(source), ""
+
+    monkeypatch.setattr(
+        "PySide6.QtWidgets.QFileDialog.getOpenFileName",
+        staticmethod(fake_dialog),
+    )
+    click_item(choose)
+    assert calls["title"] == "Choose Chat wallpaper"
+    assert calls["filter"] == "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
+    assert shell.bridge.wallpaperCustom["chat"] is True
+    stored_url = QUrl(shell.bridge.wallpaperSources["chat"])
+    stored = Path(stored_url.toLocalFile())
+    assert stored.is_file()
+    assert stored.parent == tmp_path / "wallpapers"
+    assert stored.read_bytes() == original
+    assert source.is_file() and source.read_bytes() == original
+    assert shell.repo.data["ui.wallpaper_chat"] == str(stored)
+    assert url_text(preview.property("source")) == stored_url.toString()
+    assert pill.property("text") == "Custom wallpaper"
+    assert bool(reset.property("enabled")) is True
+    assert ("Chat wallpaper updated", "ok") in toasts
+    drain(qapp, 0.12)
+
+    # Chat gets the wallpaper behind its content immediately.
+    shell.bridge.navigate("chat")
+    drain(qapp, 0.12)
+    layer = find_item(content, "pageWallpaper")
+    layer_image = find_item(content, "pageWallpaperImage")
+    assert layer is not None and layer_image is not None
+    assert find_item(content, "pageWallpaperOverlay") is not None
+    assert wait_until(qapp, lambda: bool(layer.property("visible")), timeout=1.5)
+    assert url_text(layer_image.property("source")) == stored_url.toString()
+
+    # Other pages (and World Explorer) keep the default backdrop.
+    shell.bridge.navigate("world_explorer")
+    drain(qapp, 0.12)
+    assert bool(layer.property("visible")) is False
+    shell.bridge.navigate("voice")
+    drain(qapp, 0.12)
+    assert bool(layer.property("visible")) is False
+
+    # Settings itself shows its own wallpaper on both home and detail views.
+    assert shell.bridge.applyWallpaperFile("settings", str(source)) is True
+    drain(qapp, 0.06)
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    assert wait_until(qapp, lambda: bool(layer.property("visible")), timeout=1.5)
+    page = find_item(content, "settingsPage")
+    assert page is not None
+    assert bool(find_item(page, "settingsHome").property("visible")) is True
+    page.setProperty("detailKey", "wallpaper_settings")
+    drain(qapp, 0.12)
+    assert page.property("detailKey") == "wallpaper_settings"
+    assert bool(layer.property("visible")) is True
+    assert bool(find_item(page, "settingsDetail").property("visible")) is True
+
+    # Light and dark themes both keep the wallpaper + readability overlay.
+    assert shell.bridge.setThemeMode("light") is True
+    drain(qapp, 0.10)
+    assert bool(layer.property("visible")) is True
+    assert bool(find_item(content, "pageWallpaperOverlay").property("visible")) is True
+    assert shell.bridge.setThemeMode("dark") is True
+    drain(qapp, 0.08)
+    assert bool(layer.property("visible")) is True
+
+    # Reset clears the stored copy and returns to the default backdrop.
+    page = find_item(content, "settingsPage")
+    assert page is not None
+    back = find_item(page, "settingsBack")
+    assert back is not None
+    click_item(back)
+    assert page.property("detailKey") == ""
+    row = find_item(page, "settingsRow_wallpaper_chat_0")
+    assert row is not None
+    click_item(row)
+    assert page.property("detailKey") == "wallpaper_chat"
+    pill = find_item(page, "wallpaperStatusPill")
+    reset = find_item(page, "wallpaperReset")
+    assert pill.property("text") == "Custom wallpaper"
+    assert bool(reset.property("enabled")) is True
+    click_item(reset)
+    assert shell.bridge.wallpaperCustom["chat"] is False
+    assert shell.bridge.wallpaperSources["chat"] == ""
+    assert shell.repo.data["ui.wallpaper_chat"] == ""
+    assert not stored.exists()
+    assert source.is_file() and source.read_bytes() == original
+    assert pill.property("text") == "Default backdrop"
+    assert bool(reset.property("enabled")) is False
+    assert url_text(find_item(page, "wallpaperPreviewImage").property("source")) == ""
+    assert ("Chat wallpaper reset to default", "ok") in toasts
+    drain(qapp, 0.08)
+    shell.bridge.navigate("chat")
+    drain(qapp, 0.12)
+    assert bool(layer.property("visible")) is False
+    assert shell.errors == []
+
+
+def test_qml_wallpaper_missing_file_falls_back_to_default(
+    shell, qapp, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QUrl
+    from PySide6.QtQuick import QQuickItem
+
+    from app import paths
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    source = tmp_path / "pic.png"
+    image = QImage(160, 90, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#11aa66"))
+    assert image.save(str(source))
+
+    assert shell.bridge.applyWallpaperFile("security", str(source)) is True
+    stored = Path(QUrl(shell.bridge.wallpaperSources["security"]).toLocalFile())
+    assert stored.is_file()
+    stored.unlink()
+    assert shell.bridge.wallpaperSources["security"] == ""
+    assert shell.bridge.wallpaperCustom["security"] is False
+
+    # A stale path loaded from settings also falls back to the default.
+    shell.repo.data["ui.wallpaper_security"] = str(stored)
+    shell.bridge.reloadSettings()
+    drain(qapp, 0.08)
+    assert shell.bridge.wallpaperSources["security"] == ""
+    assert shell.bridge.wallpaperCustom["security"] is False
+    assert shell.bridge.wallpaperCustomFor("security") is False
+    shell.bridge.navigate("security")
+    drain(qapp, 0.12)
+    layer = find_item(shell.window.contentItem(), "pageWallpaper")
+    assert layer is not None and bool(layer.property("visible")) is False
+
+    # Reset clears the stale setting and never removes the user's original.
+    assert shell.bridge.resetWallpaper("security") is True
+    assert shell.repo.data["ui.wallpaper_security"] == ""
+    assert source.is_file()
+    assert shell.errors == []
 
 
 def test_qml_light_theme_pages_render(shell, qapp) -> None:

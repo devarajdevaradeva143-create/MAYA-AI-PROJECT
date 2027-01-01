@@ -641,6 +641,7 @@ class MonitorPage(QWidget):
     # Per-phone history graph inside the PAIRED PHONES panel (0-100% scale).
     PHONE_CHART_SERIES: tuple[tuple[str, str, str], ...] = (
         ("BATTERY", MONITOR_CPU, "Battery"),
+        ("CPU", MONITOR_NET, "CPU"),
         ("RAM", MONITOR_RAM, "RAM"),
         ("STORAGE", MONITOR_STORAGE, "Storage"),
     )
@@ -1075,6 +1076,7 @@ class MonitorPage(QWidget):
         current_devices = set()
 
         phone_accents = {
+            "CPU": "net",
             "Battery": "cpu",
             "Storage": "storage",
             "RAM": "ram",
@@ -1091,12 +1093,14 @@ class MonitorPage(QWidget):
             battery = device.get("battery_percent")
             storage = device.get("storage_used_percent")
             ram = device.get("ram_used_percent")
+            cpu = device.get("cpu_percent")
             uptime_hours = device.get("uptime_hours")
             updated = device.get("updated") or device.get("last_seen")
             history = device.get("history")
             battery_text = f"{battery}%" if battery is not None else "—"
             storage_text = f"{storage}%" if storage is not None else "—"
             ram_text = f"{ram}%" if ram is not None else "—"
+            cpu_text = f"{cpu}%" if cpu is not None else "—"
             uptime_text = f"{uptime_hours}h" if uptime_hours is not None else "—"
 
             if device_id not in self._phone_cards:
@@ -1122,7 +1126,7 @@ class MonitorPage(QWidget):
                 stats_row.setSpacing(8)
 
                 device_cards: dict[str, StatCard] = {}
-                for title in ("Battery", "Storage", "RAM", "Uptime"):
+                for title in ("CPU", "Battery", "Storage", "RAM", "Uptime"):
                     card = StatCard(
                         title, phone_accents.get(title, "cpu"), compact=True
                     )
@@ -1138,7 +1142,7 @@ class MonitorPage(QWidget):
                 )
                 phone_chart.set_placeholder("Waiting for phone telemetry…")
                 phone_chart.setToolTip(
-                    "Paired phone history: last 60 seconds (battery, RAM, storage)."
+                    "Paired phone history: last 60 seconds (battery, CPU, RAM, storage)."
                 )
                 device_layout.addWidget(phone_chart)
 
@@ -1156,6 +1160,7 @@ class MonitorPage(QWidget):
             device_info["updated_label"].setText(_updated_text(updated))
 
             cards = device_info["cards"]
+            cards["CPU"].set_value(cpu_text)
             cards["Battery"].set_value(battery_text)
             cards["Storage"].set_value(storage_text)
             cards["RAM"].set_value(ram_text)
@@ -1163,9 +1168,11 @@ class MonitorPage(QWidget):
 
             chart = device_info["chart"]
             chart.set_history("BATTERY", _history_values(history, "battery_percent"))
+            chart.set_history("CPU", _history_values(history, "cpu_percent"))
             chart.set_history("RAM", _history_values(history, "ram_used_percent"))
             chart.set_history("STORAGE", _history_values(history, "storage_used_percent"))
             chart.set_legend("BATTERY", f"Battery: {battery_text}")
+            chart.set_legend("CPU", f"CPU: {cpu_text}")
             chart.set_legend("RAM", f"RAM: {ram_text}")
             chart.set_legend("STORAGE", f"Storage: {storage_text}")
 

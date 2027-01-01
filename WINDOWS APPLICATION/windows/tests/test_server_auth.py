@@ -357,6 +357,7 @@ def test_token_store_phone_history_window_cap_and_gap(tmp_path) -> None:
                 "battery_percent": 50 + i,
                 "storage_used_percent": 20,
                 "ram_used_percent": 60 + i,
+                "cpu_percent": 10 + i,
             },
             now=base + i * 2.0,
         )
@@ -365,6 +366,7 @@ def test_token_store_phone_history_window_cap_and_gap(tmp_path) -> None:
     assert len(history) == PHONE_HISTORY_MAX
     assert history[0]["battery_percent"] == 50 + (40 - PHONE_HISTORY_MAX)
     assert history[-1]["battery_percent"] == 89
+    assert history[-1]["cpu_percent"] == 49
 
     # Repeats under 1.5 s are skipped (poll + WS can deliver same snapshot).
     endpoint = base + 39 * 2.0
@@ -381,6 +383,7 @@ def test_token_store_phone_history_window_cap_and_gap(tmp_path) -> None:
     raw = (tmp_path / "tokens.json").read_text(encoding="utf-8")
     assert '"history"' not in raw
     assert '"battery_percent"' not in raw
+    assert '"cpu_percent"' not in raw
 
     # Revoking a device drops its history too.
     store.update_phone_stats("d1", {"battery_percent": 77}, now=later + 1.0)

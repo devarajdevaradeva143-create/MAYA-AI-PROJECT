@@ -46,6 +46,44 @@ def test_writable_keys_are_dotted_and_unique() -> None:
     assert len(keys) == len(set(keys))
 
 
+def test_wallpaper_keys_round_trip_and_validate(
+    repo: SettingsRepository, tmp_path: Path
+) -> None:
+    pages = ("chat", "voice", "monitor", "phone_remote", "teacher", "security", "settings")
+    keys = set(writable_keys())
+
+    assert sorted(key for key in keys if key.startswith("ui.wallpaper_")) == sorted(
+        f"ui.wallpaper_{page}" for page in pages
+    )
+    assert "ui.wallpaper_world_explorer" not in keys
+
+    changes = {
+        f"ui.wallpaper_{page}": rf"C:\Maya AI\wallpapers\{page}_{index}.png"
+        for index, page in enumerate(pages)
+    }
+    repo.update(changes)
+    for key, value in changes.items():
+        assert repo.get(key) == value
+
+    # Persists across a fresh repository instance.
+    reopened = SettingsRepository(repo.path, repo.backup_dir)
+    for key, value in changes.items():
+        assert reopened.get(key) == value
+
+    # Blank clears a page's wallpaper.
+    repo.update({"ui.wallpaper_chat": "   "})
+    assert repo.get("ui.wallpaper_chat") == ""
+    assert repo.get("ui.wallpaper_voice") == changes["ui.wallpaper_voice"]
+
+    # Text length is capped like other path settings.
+    before = repo.path.read_bytes()
+    backups_before = repo.backups()
+    with pytest.raises(SettingsError, match="ui.wallpaper_chat"):
+        repo.update({"ui.wallpaper_chat": "x" * 501})
+    assert repo.path.read_bytes() == before
+    assert repo.backups() == backups_before
+
+
 def test_get_returns_plain_values(repo: SettingsRepository) -> None:
     assert repo.get("ui.theme") == "system"
     assert repo.get("server.port") == 8420

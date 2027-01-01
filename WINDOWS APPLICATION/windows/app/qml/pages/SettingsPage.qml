@@ -1,4 +1,4 @@
-import QtQuick
+﻿import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
@@ -9,19 +9,169 @@ Item {
 
     property string detailKey: ""
 
+    // Pages that support a custom wallpaper behind their content.
+    // World Explorer is intentionally not listed.
+    readonly property var wallpaperTargets: [
+        {
+            "key": "chat",
+            "label": "Chat",
+            "description": "Background behind the Chat page",
+            "icon": "chat",
+            "iconToken": "cyan"
+        },
+        {
+            "key": "voice",
+            "label": "Voice",
+            "description": "Background behind the Voice page",
+            "icon": "mic",
+            "iconToken": "violet"
+        },
+        {
+            "key": "monitor",
+            "label": "Monitoring",
+            "description": "Background behind the Monitoring page",
+            "icon": "chip",
+            "iconToken": "cyan"
+        },
+        {
+            "key": "phone_remote",
+            "label": "Phone Remote",
+            "description": "Background behind the Phone Remote page",
+            "icon": "phone",
+            "iconToken": "blue"
+        },
+        {
+            "key": "teacher",
+            "label": "English Teacher",
+            "description": "Background behind the English Teacher page",
+            "icon": "book",
+            "iconToken": "violet"
+        },
+        {
+            "key": "security",
+            "label": "Security",
+            "description": "Background behind the Security page",
+            "icon": "shield",
+            "iconToken": "online"
+        },
+        {
+            "key": "settings",
+            "label": "Settings",
+            "description": "Background behind the Settings page",
+            "icon": "gear",
+            "iconToken": "cyan"
+        }
+    ]
+
+    readonly property string wallpaperKey: page.detailKey.indexOf("wallpaper_") === 0
+                                          ? page.detailKey.slice(10)
+                                          : ""
+    readonly property var wallpaperTarget: page.wallpaperInfo(page.wallpaperKey)
+    readonly property string wallpaperPreviewSource: {
+        var key = page.wallpaperKey
+        if (key.length === 0) {
+            return ""
+        }
+        var sources = bridge.wallpaperSources || ({})
+        return String(sources[key] || "")
+    }
+    readonly property bool wallpaperPreviewCustom: {
+        var key = page.wallpaperKey
+        if (key.length === 0) {
+            return false
+        }
+        var flags = bridge.wallpaperCustom || ({})
+        return Boolean(flags[key])
+    }
+
+    function wallpaperInfo(key) {
+        for (var i = 0; i < page.wallpaperTargets.length; i++) {
+            if (page.wallpaperTargets[i].key === key) {
+                return page.wallpaperTargets[i]
+            }
+        }
+        return null
+    }
+
     // Category boxes shown on the Settings home view. Each row opens a
     // focused detail page with only the related controls.
     readonly property var homeGroups: [
         {
             "title": "Appearance",
-            "description": "Theme for the app",
+            "description": "Theme and Maya profile photo",
             "icon": "palette",
             "iconToken": "cyan",
             "rows": [
                 {
                     "title": "Theme",
                     "description": "Dark, light or follow Windows",
+                    "icon": "auto",
+                    "iconToken": "cyan",
                     "detail": "appearance"
+                },
+                {
+                    "title": "Maya DP",
+                    "description": "Crop and set Maya's profile photo",
+                    "icon": "image",
+                    "iconToken": "violet",
+                    "detail": "avatar"
+                }
+            ]
+        },
+        {
+            "title": "Wallpaper",
+            "description": "Background image for each page",
+            "icon": "image",
+            "iconToken": "blue",
+            "rows": [
+                {
+                    "title": "Chat",
+                    "description": "Wallpaper behind the Chat page",
+                    "icon": "chat",
+                    "iconToken": "cyan",
+                    "detail": "wallpaper_chat"
+                },
+                {
+                    "title": "Voice",
+                    "description": "Wallpaper behind the Voice page",
+                    "icon": "mic",
+                    "iconToken": "violet",
+                    "detail": "wallpaper_voice"
+                },
+                {
+                    "title": "Monitoring",
+                    "description": "Wallpaper behind the Monitoring page",
+                    "icon": "chip",
+                    "iconToken": "cyan",
+                    "detail": "wallpaper_monitor"
+                },
+                {
+                    "title": "Phone Remote",
+                    "description": "Wallpaper behind the Phone Remote page",
+                    "icon": "phone",
+                    "iconToken": "blue",
+                    "detail": "wallpaper_phone_remote"
+                },
+                {
+                    "title": "English Teacher",
+                    "description": "Wallpaper behind the English Teacher page",
+                    "icon": "book",
+                    "iconToken": "violet",
+                    "detail": "wallpaper_teacher"
+                },
+                {
+                    "title": "Security",
+                    "description": "Wallpaper behind the Security page",
+                    "icon": "shield",
+                    "iconToken": "online",
+                    "detail": "wallpaper_security"
+                },
+                {
+                    "title": "Settings",
+                    "description": "Wallpaper behind the Settings page",
+                    "icon": "gear",
+                    "iconToken": "cyan",
+                    "detail": "wallpaper_settings"
                 }
             ]
         },
@@ -34,16 +184,22 @@ Item {
                 {
                     "title": "Close to tray",
                     "description": "Keep Maya running in the notification area",
+                    "icon": "window",
+                    "iconToken": "blue",
                     "detail": "startup"
                 },
                 {
                     "title": "Minimize to tray",
                     "description": "Hide from the taskbar when minimized",
+                    "icon": "window",
+                    "iconToken": "blue",
                     "detail": "startup"
                 },
                 {
                     "title": "Start minimized",
                     "description": "Open Maya in the tray at launch",
+                    "icon": "power",
+                    "iconToken": "violet",
                     "detail": "startup"
                 }
             ]
@@ -57,36 +213,50 @@ Item {
                 {
                     "title": "Local engine",
                     "description": "Use Lemonade on this laptop for chat and lessons",
+                    "icon": "chip",
+                    "iconToken": "cyan",
                     "detail": "engine"
                 },
                 {
                     "title": "Engine address",
                     "description": "Local Lemonade server URL",
+                    "icon": "link",
+                    "iconToken": "blue",
                     "detail": "engine"
                 },
                 {
                     "title": "Model",
                     "description": "Local model name",
+                    "icon": "book",
+                    "iconToken": "violet",
                     "detail": "engine"
                 },
                 {
                     "title": "Hardware",
                     "description": "Auto picks the fastest available backend",
+                    "icon": "bolt",
+                    "iconToken": "warning",
                     "detail": "engine"
                 },
                 {
                     "title": "NPU model",
                     "description": "Model used when hardware is NPU",
+                    "icon": "chip",
+                    "iconToken": "online",
                     "detail": "engine"
                 },
                 {
                     "title": "Temperature",
                     "description": "Creativity level for replies",
+                    "icon": "sliders",
+                    "iconToken": "warning",
                     "detail": "engine"
                 },
                 {
                     "title": "Max tokens",
                     "description": "Maximum response length",
+                    "icon": "sliders",
+                    "iconToken": "cyan",
                     "detail": "engine"
                 }
             ]
@@ -100,26 +270,36 @@ Item {
                 {
                     "title": "Wake listening",
                     "description": "Allow 'Maya Maya Maya' / clap wake",
+                    "icon": "mic",
+                    "iconToken": "violet",
                     "detail": "voice"
                 },
                 {
                     "title": "Wake phrase",
                     "description": "What you say to wake Maya",
+                    "icon": "waveform",
+                    "iconToken": "violet",
                     "detail": "voice"
                 },
                 {
                     "title": "Wake reply",
                     "description": "Spoken reply after waking",
+                    "icon": "chat",
+                    "iconToken": "cyan",
                     "detail": "voice"
                 },
                 {
                     "title": "Text-to-speech",
                     "description": "Auto picks the best local voice",
+                    "icon": "volume",
+                    "iconToken": "blue",
                     "detail": "voice"
                 },
                 {
                     "title": "Speech volume",
                     "description": "0 to 100",
+                    "icon": "volume",
+                    "iconToken": "blue",
                     "detail": "voice"
                 }
             ]
@@ -133,16 +313,22 @@ Item {
                 {
                     "title": "Allow cloud AI",
                     "description": "When off, every request stays on this laptop",
+                    "icon": "cloud",
+                    "iconToken": "blue",
                     "detail": "cloud"
                 },
                 {
                     "title": "Gemini API key",
                     "description": "Stored in .env, never in settings.yaml",
+                    "icon": "key",
+                    "iconToken": "warning",
                     "detail": "cloud"
                 },
                 {
                     "title": "System prompt",
                     "description": "Optional instruction sent with cloud requests",
+                    "icon": "file",
+                    "iconToken": "violet",
                     "detail": "cloud"
                 }
             ]
@@ -156,26 +342,36 @@ Item {
                 {
                     "title": "Read files",
                     "description": "Reading files outside Maya's folders",
+                    "icon": "folder",
+                    "iconToken": "online",
                     "detail": "permissions"
                 },
                 {
                     "title": "Edit files",
                     "description": "Allow, ask or deny file edits",
+                    "icon": "file",
+                    "iconToken": "online",
                     "detail": "permissions"
                 },
                 {
                     "title": "Delete files",
                     "description": "Allow, ask or deny file deletion",
+                    "icon": "stop",
+                    "iconToken": "error",
                     "detail": "permissions"
                 },
                 {
                     "title": "Run commands",
                     "description": "Allow, ask or deny shell commands",
+                    "icon": "bolt",
+                    "iconToken": "warning",
                     "detail": "permissions"
                 },
                 {
                     "title": "Auto-lock",
                     "description": "Idle and maximum session limits",
+                    "icon": "lock",
+                    "iconToken": "violet",
                     "detail": "permissions"
                 }
             ]
@@ -189,36 +385,50 @@ Item {
                 {
                     "title": "LAN phone server",
                     "description": "Local pairing server for the Maya phone app",
+                    "icon": "server",
+                    "iconToken": "warning",
                     "detail": "server"
                 },
                 {
                     "title": "Start server with Maya",
                     "description": "Launch the phone server at startup",
+                    "icon": "power",
+                    "iconToken": "warning",
                     "detail": "server"
                 },
                 {
                     "title": "Bind host and port",
                     "description": "Server address and listening port",
+                    "icon": "link",
+                    "iconToken": "blue",
                     "detail": "server"
                 },
                 {
                     "title": "PIN and QR expiry",
                     "description": "Lifetime of pairing PINs and QR codes",
+                    "icon": "timer",
+                    "iconToken": "warning",
                     "detail": "server"
                 },
                 {
                     "title": "Phone Remote",
                     "description": "View and control a paired phone over local Wi-Fi",
+                    "icon": "phone",
+                    "iconToken": "blue",
                     "detail": "connections"
                 },
                 {
                     "title": "Bluetooth Remote",
                     "description": "Control the phone over Bluetooth",
+                    "icon": "bluetooth",
+                    "iconToken": "cyan",
                     "detail": "connections"
                 },
                 {
                     "title": "Internet P2P",
                     "description": "Direct WebRTC link with approvals",
+                    "icon": "globe",
+                    "iconToken": "online",
                     "detail": "connections"
                 }
             ]
@@ -232,6 +442,8 @@ Item {
                 {
                     "title": "About Maya",
                     "description": "Version and local settings location",
+                    "icon": "info",
+                    "iconToken": "cyan",
                     "detail": "about"
                 }
             ]
@@ -267,6 +479,13 @@ Item {
                 "description": "Theme for the app",
                 "icon": "palette",
                 "iconToken": "cyan"
+            }
+        case "avatar":
+            return {
+                "title": "Maya DP",
+                "description": "Crop and choose a photo for Maya's profile",
+                "icon": "image",
+                "iconToken": "violet"
             }
         case "startup":
             return {
@@ -325,6 +544,17 @@ Item {
                 "iconToken": "cyan"
             }
         default:
+            if (key.indexOf("wallpaper_") === 0) {
+                var info = page.wallpaperInfo(key.slice(10))
+                if (info !== null) {
+                    return {
+                        "title": info.label + " wallpaper",
+                        "description": info.description,
+                        "icon": info.icon,
+                        "iconToken": info.iconToken
+                    }
+                }
+            }
             return {
                 "title": "Settings",
                 "description": "Choose a category to change how Maya works",
@@ -487,10 +717,11 @@ Item {
                             required property var modelData
                             required property int index
                             readonly property bool hovered: rowArea.containsMouse
+                            readonly property color rowAccent: page.tokenColor(homeRow.modelData.iconToken || "cyan")
 
                             objectName: "settingsRow_" + modelData.detail + "_" + homeRow.index
                             Layout.fillWidth: true
-                            implicitHeight: 52
+                            implicitHeight: 60
                             radius: 12
                             color: hovered
                                    ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
@@ -502,6 +733,28 @@ Item {
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
                                 spacing: 10
+
+                                Rectangle {
+                                    Layout.preferredWidth: 36
+                                    Layout.preferredHeight: 36
+                                    Layout.alignment: Qt.AlignVCenter
+                                    radius: 11
+                                    color: Qt.rgba(homeRow.rowAccent.r,
+                                                   homeRow.rowAccent.g,
+                                                   homeRow.rowAccent.b,
+                                                   homeRow.hovered ? 0.22 : 0.14)
+                                    border.width: 1
+                                    border.color: Qt.rgba(homeRow.rowAccent.r,
+                                                           homeRow.rowAccent.g,
+                                                           homeRow.rowAccent.b, 0.38)
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: homeRow.modelData.icon || "gear"
+                                        glyphSize: 18
+                                        token: homeRow.modelData.iconToken || "cyan"
+                                    }
+                                }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -604,6 +857,32 @@ Item {
                     Accessible.name: "Back"
                 }
 
+                Rectangle {
+                    id: detailIconTile
+                    objectName: "settingsDetailIcon"
+                    readonly property color accentColor: page.tokenColor(page.activeDetail.iconToken)
+
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: 12
+                    color: Qt.rgba(detailIconTile.accentColor.r,
+                                   detailIconTile.accentColor.g,
+                                   detailIconTile.accentColor.b, 0.14)
+                    border.width: 1
+                    border.color: Qt.rgba(detailIconTile.accentColor.r,
+                                           detailIconTile.accentColor.g,
+                                           detailIconTile.accentColor.b, 0.38)
+
+                    Icon {
+                        objectName: "settingsDetailIconGlyph"
+                        anchors.centerIn: parent
+                        name: page.activeDetail.icon
+                        glyphSize: 20
+                        token: page.activeDetail.iconToken
+                    }
+                }
+
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
@@ -640,6 +919,264 @@ Item {
                     title: "Theme"
                     hint: "Dark, light or follow Windows"
                     options: ["dark", "light", "system"]
+                    optionIcons: ({
+                        "dark": "moon",
+                        "light": "sun",
+                        "system": "auto"
+                    })
+                    optionDescriptions: ({
+                        "dark": "Dim surfaces, easy on the eyes at night",
+                        "light": "Bright surfaces with dark text",
+                        "system": "Follow Windows' light or dark setting"
+                    })
+                }
+            }
+
+            // -- maya dp -------------------------------------------------
+            SettingsCard {
+                visible: page.detailKey === "avatar"
+                Layout.fillWidth: true
+                spacing: 14
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 18
+
+                    Rectangle {
+                        Layout.preferredWidth: 112
+                        Layout.preferredHeight: 112
+                        radius: 56
+                        color: Theme.backgroundDeep
+                        border.width: 2
+                        border.color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.90)
+
+                        Image {
+                            id: avatarPreview
+                            objectName: "avatarPreview"
+                            anchors.fill: parent
+                            anchors.margins: 5
+                            source: bridge.avatarSource
+                            sourceSize: Qt.size(224, 224)
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            cache: true
+                            visible: status === Image.Ready
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: avatarPreview.status !== Image.Ready
+                            text: "M"
+                            color: Theme.white
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 40
+                            font.weight: Font.Bold
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                text: "Maya profile photo"
+                                color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+                            Pill {
+                                text: bridge.avatarCustom ? "Custom photo" : "Default photo"
+                                state: bridge.avatarCustom ? "ok" : "neutral"
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Choose any PNG, JPG or WebP, then drag and zoom in the circle crop preview. Maya stores it on this laptop and shows it in the sidebar and chat."
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    MButton {
+                        objectName: "avatarChoose"
+                        text: "Choose photo"
+                        iconName: "image"
+                        primary: true
+                        onClicked: bridge.chooseAvatar()
+                    }
+                    MButton {
+                        objectName: "avatarReset"
+                        text: "Reset to default"
+                        subtle: true
+                        enabled: bridge.avatarCustom
+                        onClicked: bridge.resetAvatar()
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+            }
+
+            // -- per-page wallpaper ---------------------------------------
+            SettingsCard {
+                id: wallpaperCard
+                objectName: "wallpaperDetailCard"
+                visible: page.wallpaperKey.length > 0
+                Layout.fillWidth: true
+                spacing: 14
+
+                Rectangle {
+                    id: wallpaperPreview
+                    objectName: "wallpaperPreview"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 200
+                    radius: 16
+                    clip: true
+                    color: Theme.backgroundDeep
+                    border.width: 1
+                    border.color: page.wallpaperPreviewCustom
+                                  ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.55)
+                                  : Theme.glassBorder
+
+                    // Default blue-neon backdrop shown when no image is set.
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop {
+                                position: 0.0
+                                color: Theme.dark ? "#071B4C" : "#E8F2FF"
+                            }
+                            GradientStop { position: 0.55; color: Theme.background }
+                            GradientStop { position: 1.0; color: Theme.backgroundDeep }
+                        }
+                    }
+
+                    Image {
+                        anchors.fill: parent
+                        source: "../../ui/assets/bg_maya.png"
+                        fillMode: Image.PreserveAspectCrop
+                        cache: true
+                        opacity: Theme.dark ? 0.98 : 0.20
+                        visible: status === Image.Ready && !page.wallpaperPreviewCustom
+                    }
+
+                    Image {
+                        id: wallpaperPreviewImage
+                        objectName: "wallpaperPreviewImage"
+                        anchors.fill: parent
+                        source: page.wallpaperPreviewSource
+                        sourceSize: Qt.size(960, 420)
+                        fillMode: Image.PreserveAspectCrop
+                        smooth: true
+                        cache: true
+                        visible: page.wallpaperPreviewCustom && status === Image.Ready
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: page.wallpaperPreviewCustom
+                                 && wallpaperPreviewImage.status === Image.Ready
+                        gradient: Gradient {
+                            GradientStop {
+                                position: 0.0
+                                color: Theme.dark
+                                       ? Qt.rgba(0.008, 0.03, 0.09, 0.42)
+                                       : Qt.rgba(0.93, 0.96, 1.0, 0.48)
+                            }
+                            GradientStop {
+                                position: 0.5
+                                color: Theme.dark
+                                       ? Qt.rgba(0.008, 0.03, 0.10, 0.28)
+                                       : Qt.rgba(0.94, 0.97, 1.0, 0.36)
+                            }
+                            GradientStop {
+                                position: 1.0
+                                color: Theme.dark
+                                       ? Qt.rgba(0.004, 0.015, 0.055, 0.48)
+                                       : Qt.rgba(0.90, 0.95, 1.0, 0.52)
+                            }
+                        }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !page.wallpaperPreviewCustom
+                        text: "Default blue-neon backdrop"
+                        color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: page.wallpaperTarget !== null
+                                  ? page.wallpaperTarget.label + " page wallpaper"
+                                  : "Page wallpaper"
+                            color: Theme.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: page.wallpaperTarget !== null
+                                  ? "Shown only behind the " + page.wallpaperTarget.label
+                                    + " page content. Choose a PNG, JPG, JPEG, WebP, BMP or GIF image; Maya keeps a copy and leaves your original file untouched."
+                                  : "Shown only behind the page content. Choose a PNG, JPG, JPEG, WebP, BMP or GIF image."
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Pill {
+                        objectName: "wallpaperStatusPill"
+                        Layout.alignment: Qt.AlignTop
+                        text: page.wallpaperPreviewCustom ? "Custom wallpaper" : "Default backdrop"
+                        state: page.wallpaperPreviewCustom ? "ok" : "neutral"
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    MButton {
+                        objectName: "wallpaperChoose"
+                        text: "Choose image"
+                        iconName: "image"
+                        primary: true
+                        onClicked: bridge.chooseWallpaper(page.wallpaperKey)
+                    }
+                    MButton {
+                        objectName: "wallpaperReset"
+                        text: "Reset to default"
+                        subtle: true
+                        enabled: page.wallpaperPreviewCustom
+                        onClicked: bridge.resetWallpaper(page.wallpaperKey)
+                    }
+                    Item { Layout.fillWidth: true }
                 }
             }
 
@@ -694,6 +1231,24 @@ Item {
                     title: "Hardware"
                     hint: "Auto picks the fastest available backend"
                     options: ["auto", "cpu", "gpu", "npu"]
+                    optionIcons: ({
+                        "auto": "auto",
+                        "cpu": "chip",
+                        "gpu": "bolt",
+                        "npu": "chip"
+                    })
+                    optionLabels: ({
+                        "auto": "Auto",
+                        "cpu": "CPU",
+                        "gpu": "GPU",
+                        "npu": "NPU"
+                    })
+                    optionDescriptions: ({
+                        "auto": "Picks the fastest available backend",
+                        "cpu": "Always run on CPU",
+                        "gpu": "Use the graphics card",
+                        "npu": "Use the neural processor"
+                    })
                 }
                 SettingField {
                     settingKey: "engine.npu_model"
@@ -746,6 +1301,25 @@ Item {
                     title: "Text-to-speech"
                     hint: "Auto picks the best local voice"
                     options: ["auto", "kuyil", "piper", "sapi"]
+                    accentToken: "violet"
+                    optionIcons: ({
+                        "auto": "auto",
+                        "kuyil": "volume",
+                        "piper": "mic",
+                        "sapi": "waveform"
+                    })
+                    optionLabels: ({
+                        "auto": "Auto",
+                        "kuyil": "Kuyil",
+                        "piper": "Piper",
+                        "sapi": "SAPI"
+                    })
+                    optionDescriptions: ({
+                        "auto": "Picks the best local voice",
+                        "kuyil": "Local Kuyil voice",
+                        "piper": "Local Piper voice",
+                        "sapi": "Windows built-in speech"
+                    })
                 }
                 SettingField {
                     settingKey: "voice.tts.volume"
@@ -799,7 +1373,7 @@ Item {
                         id: keyField
                         Layout.fillWidth: true
                         echoMode: TextInput.Password
-                        placeholderText: "Paste a Gemini API key (AIza…)"
+                        placeholderText: "Paste a Gemini API key (AIzaâ€¦)"
                         onAccepted: page.saveCloudKey()
                     }
                     MButton {
@@ -822,32 +1396,53 @@ Item {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    ScrollView {
-                        id: promptScroll
+                    Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 96
-                        clip: true
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        contentWidth: availableWidth
 
-                        TextArea {
-                            id: promptArea
-                            width: promptScroll.availableWidth
-                            text: String(bridge.settingsData["cloud.system_prompt"] || "")
-                            placeholderText: "Optional instruction sent with each cloud request"
-                            color: Theme.text
-                            placeholderTextColor: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.85)
-                            wrapMode: TextEdit.Wrap
-                            selectByMouse: true
+                        ScrollView {
+                            id: promptScroll
+                            anchors.fill: parent
+                            clip: true
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            contentWidth: availableWidth
+
+                            TextArea {
+                                id: promptArea
+                                width: promptScroll.availableWidth
+                                text: String(bridge.settingsData["cloud.system_prompt"] || "")
+                                color: Theme.text
+                                wrapMode: TextEdit.Wrap
+                                selectByMouse: true
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                padding: 10
+                                background: Rectangle {
+                                    radius: 10
+                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
+                                    border.width: 1
+                                    border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
+                                }
+                            }
+                        }
+
+                        // Custom placeholder: the Basic TextArea placeholder
+                        // width binding loops when wrapMode is Wrap inside a
+                        // ScrollView, so hide it and draw this overlay instead.
+                        Text {
+                            objectName: "promptPlaceholder"
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 14
+                            anchors.topMargin: 10
+                            text: "Optional instruction sent with each cloud request"
+                            color: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.85)
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
-                            padding: 10
-                            background: Rectangle {
-                                radius: 10
-                                color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
-                                border.width: 1
-                                border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
-                            }
+                            wrapMode: Text.WordWrap
+                            visible: promptArea.text.length === 0 && !promptArea.activeFocus
                         }
                     }
 
@@ -864,28 +1459,72 @@ Item {
             SettingsCard {
                 visible: page.detailKey === "permissions"
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: 10
 
                 SettingChoice {
                     settingKey: "permissions.read"
                     title: "Read files"
                     hint: "Reading files outside Maya's folders"
                     options: ["allow", "ask", "deny"]
+                    accentToken: "online"
+                    optionIcons: ({
+                        "allow": "shield",
+                        "ask": "lock",
+                        "deny": "stop"
+                    })
+                    optionDescriptions: ({
+                        "allow": "Allow without asking",
+                        "ask": "Ask every time before reading",
+                        "deny": "Block this action"
+                    })
                 }
                 SettingChoice {
                     settingKey: "permissions.edit"
                     title: "Edit files"
                     options: ["allow", "ask", "deny"]
+                    accentToken: "online"
+                    optionIcons: ({
+                        "allow": "shield",
+                        "ask": "lock",
+                        "deny": "stop"
+                    })
+                    optionDescriptions: ({
+                        "allow": "Allow without asking",
+                        "ask": "Ask every time before editing",
+                        "deny": "Block this action"
+                    })
                 }
                 SettingChoice {
                     settingKey: "permissions.delete"
                     title: "Delete files"
                     options: ["allow", "ask", "deny"]
+                    accentToken: "online"
+                    optionIcons: ({
+                        "allow": "shield",
+                        "ask": "lock",
+                        "deny": "stop"
+                    })
+                    optionDescriptions: ({
+                        "allow": "Allow without asking",
+                        "ask": "Ask every time before deleting",
+                        "deny": "Block this action"
+                    })
                 }
                 SettingChoice {
                     settingKey: "permissions.shell"
                     title: "Run commands"
                     options: ["allow", "ask", "deny"]
+                    accentToken: "online"
+                    optionIcons: ({
+                        "allow": "shield",
+                        "ask": "lock",
+                        "deny": "stop"
+                    })
+                    optionDescriptions: ({
+                        "allow": "Allow without asking",
+                        "ask": "Ask every time before running",
+                        "deny": "Block this action"
+                    })
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -1009,7 +1648,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: "Maya AI · v" + bridge.version
+                            text: "Maya AI Â· v" + bridge.version
                             color: Theme.text
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
@@ -1017,7 +1656,7 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Local-first desktop app · QML interface · settings: " + bridge.settingsPath
+                            text: "Local-first desktop app Â· QML interface Â· settings: " + bridge.settingsPath
                             color: Theme.textMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: 11

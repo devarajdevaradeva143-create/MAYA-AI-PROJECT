@@ -358,6 +358,7 @@ def test_device_status_stores_stats_and_history(harness) -> None:
                 "battery_percent": 70,
                 "storage_used_percent": 20,
                 "ram_used_percent": 61,
+                "cpu_percent": 37,
                 "uptime_hours": 26,
             },
         },
@@ -370,9 +371,15 @@ def test_device_status_stores_stats_and_history(harness) -> None:
     assert record.phone_battery_percent == 70
     assert record.phone_storage_used_percent == 20
     assert record.phone_ram_used_percent == 61
+    assert record.phone_cpu_percent == 37
     assert record.phone_uptime_hours == 26
     assert harness.tokens.phone_history(DEVICE_ID) == [
-        {"battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61}
+        {
+            "battery_percent": 70,
+            "storage_used_percent": 20,
+            "ram_used_percent": 61,
+            "cpu_percent": 37,
+        }
     ]
 
 

@@ -6,14 +6,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Environment
+import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
 import com.devaraj.maya.data.remote.DeviceStatusRequest
 import com.devaraj.maya.data.remote.MayaApi
 import com.devaraj.maya.data.remote.PhoneStatsDto
+import java.io.File
 
 /**
- * Reads the phone's own battery/storage/RAM and reports it to the paired laptop.
+ * Reads the phone's own battery/storage/RAM/CPU and reports it to the paired laptop.
  *
  * The Monitor screen used to be the only sender, so the laptop card froze at
  * whatever value was last shown there. The accessibility service now calls
@@ -22,11 +24,22 @@ import com.devaraj.maya.data.remote.PhoneStatsDto
  */
 object PhoneStatsReporter {
     const val INTERVAL_MS = 30_000L
+    private const val CPU_CACHE_MS = 1_200L
+    private const val PROC_STAT_MIN_GAP_MS = 200L
+
+    private val cpuLock = Any()
+    private var cpuCachedAtMs = 0L
+    private var cpuCachedPercent: Int? = null
+    private var lastProcSample: PhoneCpuLoad.StatSample? = null
+    private var lastProcAtMs = 0L
+    private var lastProcessCpuMs: Long? = null
+    private var lastProcessAtMs = 0L
 
     fun snapshot(context: Context): PhoneStatsDto = PhoneStatsDto(
         batteryPercent = readBatteryPercent(context),
         storageUsedPercent = readStoragePercent(),
         ramUsedPercent = readRamPercent(context),
+        cpuPercent = readCpuPercent(),
         uptimeHours = (SystemClock.elapsedRealtime() / 3_600_000L).toInt(),
     )
 
@@ -67,5 +80,62 @@ object PhoneStatsReporter {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun readCpuPercent(): Int? = synchronized(cpuLock) {
+        val now = SystemClock.elapsedRealtime()
+        if (cpuCachedAtMs != 0L && now - cpuCachedAtMs < CPU_CACHE_MS) {
+            return@synchronized cpuCachedPercent
+        }
+        val value = sampleCpu(now)
+        cpuCachedAtMs = now
+        cpuCachedPercent = value
+        value
+    }
+
+    private fun sampleCpu(nowMs: Long): Int? {
+        return readProcStatCpu(nowMs) ?: readProcessCpu(nowMs)
+    }
+
+    /**
+     * Total device CPU from `/proc/stat`. Android 8+ usually blocks this file
+     * for apps; when readable (older/custom ROMs) it is real system-wide CPU
+     * utilisation between two reports.
+     */
+    private fun readProcStatCpu(nowMs: Long): Int? {
+        val sample = try {
+            PhoneCpuLoad.parseProcStat(File("/proc/stat").readText())
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val previous = lastProcSample
+        val previousAt = lastProcAtMs
+        lastProcSample = sample
+        lastProcAtMs = nowMs
+        if (previous == null || nowMs - previousAt < PROC_STAT_MIN_GAP_MS) return null
+        return PhoneCpuLoad.percent(previous, sample)
+    }
+
+    /**
+     * Fallback on modern Android (SELinux blocks `/proc/stat`): CPU time used
+     * by this process from `Process.getElapsedCpuTime()` as a share of total
+     * device CPU capacity. Real public-SDK telemetry, never invented.
+     */
+    private fun readProcessCpu(nowMs: Long): Int? {
+        val cpuMs = try {
+            Process.getElapsedCpuTime()
+        } catch (_: Exception) {
+            return null
+        }
+        val previousCpu = lastProcessCpuMs
+        val previousAt = lastProcessAtMs
+        lastProcessCpuMs = cpuMs
+        lastProcessAtMs = nowMs
+        if (previousCpu == null || nowMs <= previousAt) return null
+        return PhoneCpuLoad.processPercent(
+            cpuDeltaMs = cpuMs - previousCpu,
+            wallDeltaMs = nowMs - previousAt,
+            cores = Runtime.getRuntime().availableProcessors(),
+        )
     }
 }

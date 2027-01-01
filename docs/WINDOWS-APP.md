@@ -8,7 +8,9 @@ The default desktop shell is **QML (Qt Quick)** while the Python backend stays
 unchanged:
 
 - `app/qml/main.qml` — application window, glass backdrop, sidebar navigation
-  (`bridge.navItems`), header clock/status/theme button, page `Loader`
+  (`bridge.navItems`), larger Maya profile photo (default bundled asset or a
+  custom DP picked in Settings → Appearance → Maya DP), header
+  clock/status/theme button, page `Loader`
   (only the active page is instantiated), toast host and `LockOverlay`.
 - `app/qml/components/` — `GlassCard`, `Icon` (glyph provider), `MButton`,
   `MTextField`, `MToggle`, `Pill`, `SectionTitle`, `ToggleRow`, `SettingField`,
@@ -61,15 +63,26 @@ neon-glass family:
   % comes from the driver counter when exposed and otherwise renders `—` with
   the detected NPU name + TOPS and "usage N/A" (never an invented number);
   network Mbps is diffed between polls (first poll shows `—`). Paired phones
-  appear in a panel only when phone stats exist; each phone gets compact
-  Battery / Storage / RAM / Uptime cards plus its own neon 60-second graph
-  (battery / RAM / storage, from `phone_devices[].history`) and shows "Waiting
-  for phone telemetry…" when no fresh samples exist.
+  appear in a box only when phone stats exist; each phone gets full-size
+  CPU / Battery / Storage / RAM / Uptime tiles, a CPU / Battery / RAM /
+  Storage legend and its own neon 60-second graph (from
+  `phone_devices[].history` or the local 60 s samples), and shows "Waiting for
+  phone telemetry…" when no fresh samples exist. In the QML dashboard laptop telemetry comes first (title +
+  hardware band, live stat cards, 60-second chart, disks) and the paired-phone
+  box sits second, right below disks. The page scrolls with a styled cyan
+  scrollbar; the phone box is fully visible after scrolling down.
 - **Settings page**: follows the mobile app's Settings format — grouped
-  rounded cards of action rows (accent icon tile + title + subtitle + chevron),
-  section cards with icon headers, mobile-style choice cards for the theme,
-  and the "Maya AI · Private by design" tagline; search, unsaved-changes chip,
-  bottom action bar and all existing controls stay wired to `SettingsRepository`.
+  rounded cards of action rows (accent icon tile + title + subtitle + chevron)
+  where every home row has its own mobile-style icon tile and each detail
+  header repeats its category icon; choice settings (theme, hardware, TTS
+  engine, permissions) render as selectable option cards with icon tiles,
+  descriptions and a radio dot; and the "Maya AI · Private by design" tagline;
+  search, unsaved-changes chip, bottom action bar and all existing controls
+  stay wired to `SettingsRepository`.
+  Appearance → **Maya DP** lets you choose a PNG/JPG/WebP photo: it is
+  centre-cropped, circle-masked to 512×512 and saved under `<data_root>/avatar`,
+  with `ui.avatar_path` in `settings.yaml` (empty = bundled photo); the
+  sidebar and QML chat avatar use it immediately and Reset removes the copy.
 - **Design system**: tokens in `app/ui/theme.py` (`NEON_*`, `MONITOR_*`,
   `SETTINGS_TILE_COLORS`, `neon_rgba()`) plus the QSS object names
   (`#glassPanel`, `#tryChip`, `#bubbleUserNeo`, `#composerBar`, `#monitorCard`,
@@ -144,7 +157,7 @@ cd "WINDOWS APPLICATION\windows"
 ## Test
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q      # 460 tests (459 pass, 1 skipped without native build)
+.\.venv\Scripts\python.exe -m pytest -q      # 470 tests (469 pass, 1 skipped without native build)
 .\.venv\Scripts\ruff.exe check app tests      # clean
 ```
 

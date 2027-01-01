@@ -57,6 +57,7 @@ GLYPH_NAMES: frozenset[str] = frozenset(
         "translate",
         "chevron",
         "arrow-left",
+        "wifi",
     }
 )
 
@@ -368,6 +369,17 @@ def paint_glyph(painter: QPainter, glyph: str, rect: QRectF, color: QColor) -> N
         painter.drawLine(QPointF(19.2, 12.0), QPointF(5.2, 12.0))
         painter.drawLine(QPointF(11.2, 5.8), QPointF(4.9, 12.0))
         painter.drawLine(QPointF(11.2, 18.2), QPointF(4.9, 12.0))
+    elif glyph == "wifi":
+        cx, cy = 12.0, 18.4
+        for radius in (4.2, 7.4, 10.6):
+            painter.drawArc(
+                QRectF(cx - radius, cy - radius, radius * 2.0, radius * 2.0),
+                45 * 16,
+                90 * 16,
+            )
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(cx, cy), 1.35, 1.35)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
     elif glyph == "gear":
         painter.drawEllipse(QPointF(12.0, 12.0), 5.4, 5.4)
         painter.drawEllipse(QPointF(12.0, 12.0), 1.9, 1.9)

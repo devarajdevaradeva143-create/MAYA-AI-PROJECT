@@ -280,6 +280,7 @@ def test_server_service_phone_provider_includes_history(tmp_path) -> None:
                     "battery_percent": 70,
                     "storage_used_percent": 20,
                     "ram_used_percent": 61,
+                    "cpu_percent": 37,
                     "uptime_hours": 26,
                 },
             },
@@ -292,8 +293,14 @@ def test_server_service_phone_provider_includes_history(tmp_path) -> None:
         assert len(devices) == 1
         assert devices[0]["device_id"] == DEVICE_ID
         assert devices[0]["battery_percent"] == 70
+        assert devices[0]["cpu_percent"] == 37
         assert devices[0]["history"] == [
-            {"battery_percent": 70, "storage_used_percent": 20, "ram_used_percent": 61}
+            {
+                "battery_percent": 70,
+                "storage_used_percent": 20,
+                "ram_used_percent": 61,
+                "cpu_percent": 37,
+            }
         ]
     finally:
         service.stop()
@@ -344,6 +351,7 @@ def test_server_service_phone_provider_prefers_newest_blank_record(tmp_path) -> 
                     "battery_percent": 61,
                     "storage_used_percent": 21,
                     "ram_used_percent": 57,
+                    "cpu_percent": 44,
                     "uptime_hours": 111,
                 },
             },
@@ -369,6 +377,7 @@ def test_server_service_phone_provider_prefers_newest_blank_record(tmp_path) -> 
         assert devices[0]["battery_percent"] is None
         assert devices[0]["storage_used_percent"] is None
         assert devices[0]["ram_used_percent"] is None
+        assert devices[0]["cpu_percent"] is None
         assert devices[0]["uptime_hours"] is None
         assert devices[0]["history"] == []
     finally:

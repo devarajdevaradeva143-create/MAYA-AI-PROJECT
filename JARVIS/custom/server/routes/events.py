@@ -30,6 +30,7 @@ def _build_phone_stats(devices: list, tokens: object | None = None) -> list[dict
             "battery_percent": d.phone_battery_percent,
             "storage_used_percent": d.phone_storage_used_percent,
             "ram_used_percent": d.phone_ram_used_percent,
+            "cpu_percent": d.phone_cpu_percent,
             "uptime_hours": d.phone_uptime_hours,
             "updated": d.phone_stats_updated,
             "history": history,

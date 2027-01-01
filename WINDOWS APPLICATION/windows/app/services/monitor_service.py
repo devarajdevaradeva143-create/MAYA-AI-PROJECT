@@ -23,7 +23,7 @@ _phone_stats_provider: Callable[[], list[dict[str, Any]]] | None = None
 
 
 def set_phone_stats_provider(provider: Callable[[], list[dict[str, Any]]] | None) -> None:
-    """Register a callback to fetch paired phone stats (battery, storage, RAM, uptime).
+    """Register a callback to fetch paired phone stats (battery, storage, RAM, CPU, uptime).
     Called from the Windows app when the phone server is running.
     """
     global _phone_stats_provider

@@ -235,7 +235,7 @@ ApplicationWindow {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.margins: 1
-                    height: 170
+                    height: 200
                     radius: parent.radius - 1
                     gradient: Gradient {
                         GradientStop {
@@ -261,15 +261,15 @@ ApplicationWindow {
                     // -- Maya profile block (avatar + live status) -------
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 104
+                        Layout.preferredHeight: 144
 
                         Rectangle {
                             anchors.horizontalCenter: avatarRing.horizontalCenter
                             anchors.top: parent.top
-                            anchors.topMargin: -4
-                            width: 76
-                            height: 76
-                            radius: 38
+                            anchors.topMargin: -8
+                            width: 118
+                            height: 118
+                            radius: 59
                             color: Theme.violet
                             opacity: Theme.dark ? 0.22 : 0.14
                         }
@@ -277,15 +277,15 @@ ApplicationWindow {
                         Item {
                             id: avatarRing
                             anchors.horizontalCenter: parent.horizontalCenter
-                            y: 3
-                            width: 56
-                            height: 56
+                            y: 4
+                            width: 94
+                            height: 94
 
                             Rectangle {
                                 anchors.centerIn: parent
-                                width: 60
-                                height: 60
-                                radius: 30
+                                width: 100
+                                height: 100
+                                radius: 50
                                 color: Theme.backgroundDeep
                                 border.width: 2
                                 border.color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.90)
@@ -293,24 +293,27 @@ ApplicationWindow {
 
                             Image {
                                 id: avatarImage
+                                objectName: "mayaAvatarImage"
                                 anchors.centerIn: parent
-                                width: 54
-                                height: 54
-                                source: "../ui/assets/maya_avatar.png"
-                                sourceSize: Qt.size(108, 108)
+                                width: 88
+                                height: 88
+                                source: bridge.avatarSource.length > 0
+                                        ? bridge.avatarSource
+                                        : "../ui/assets/maya_avatar.png"
+                                sourceSize: Qt.size(176, 176)
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
                                 cache: true
                                 visible: status === Image.Ready
                             }
 
-                            // Fallback badge if the avatar asset is missing.
+                            // Fallback badge if the avatar is missing.
                             Rectangle {
                                 anchors.centerIn: parent
                                 visible: avatarImage.status !== Image.Ready
-                                width: 54
-                                height: 54
-                                radius: 27
+                                width: 88
+                                height: 88
+                                radius: 44
                                 color: Theme.surfaceHigh
                                 border.width: 1
                                 border.color: Theme.violet
@@ -319,45 +322,53 @@ ApplicationWindow {
                                     text: "M"
                                     color: Theme.white
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 22
+                                    font.pixelSize: 34
                                     font.weight: Font.Bold
                                 }
                             }
 
                             // Real connection dot (same status source as header).
                             Rectangle {
-                                width: 16
-                                height: 16
-                                radius: 8
+                                width: 18
+                                height: 18
+                                radius: 9
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 color: Theme.sidebar
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    width: 11
-                                    height: 11
+                                    width: 12
+                                    height: 12
                                     radius: 6
                                     color: appWindow.statusTone(bridge.statusState)
                                 }
                             }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: bridge.navigate("settings")
+                            }
+                            Accessible.name: "Maya profile photo — change it in Settings"
                         }
 
                         Text {
                             id: profileName
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.top: avatarRing.bottom
-                            anchors.topMargin: 6
+                            anchors.topMargin: 8
                             text: "Maya"
                             color: Theme.text
                             font.family: Theme.fontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: 17
                             font.weight: Font.DemiBold
                         }
 
                         Row {
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.top: profileName.bottom
-                            anchors.topMargin: 0
+                            anchors.topMargin: 1
                             spacing: 4
 
                             Text {
@@ -551,107 +562,84 @@ ApplicationWindow {
                 Layout.bottomMargin: 4
                 spacing: 8
 
-                // header (mockup: logo + MAYA AI, online/date pill + gear)
-                RowLayout {
+                // header: the default Chat page uses the clean mockup top bar
+                // (Screenshot 2027-01-01 032721.png); every other page keeps
+                // the existing header with theme + gear controls.
+                Item {
+                    id: headerArea
+                    objectName: "headerArea"
                     Layout.fillWidth: true
                     Layout.preferredHeight: 52
-                    spacing: 10
 
-                    NeonLogo {
-                        size: 42
-                        Layout.alignment: Qt.AlignVCenter
-                    }
+                    readonly property bool onChat: bridge.page === "chat"
 
-                    Column {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 2
-                        spacing: 0
+                    // -- Chat page top bar (logo + wordmark, live status) ----
+                    RowLayout {
+                        id: chatHeaderBar
+                        objectName: "chatHeaderBar"
+                        visible: headerArea.onChat
+                        anchors.fill: parent
+                        spacing: 10
 
+                        NeonLogo {
+                            objectName: "chatHeaderLogo"
+                            size: 42
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+
+                        // "MAYA AI" wordmark: MAYA in light text, AI in cyan.
                         Row {
-                            spacing: 5
+                            objectName: "chatHeaderWordmark"
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 7
+
                             Text {
+                                objectName: "chatHeaderWordmarkMaya"
                                 text: "MAYA"
                                 color: Theme.text
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 23
+                                font.pixelSize: 25
                                 font.weight: Font.Bold
-                                font.letterSpacing: 0.7
+                                font.letterSpacing: 0.9
                             }
                             Text {
+                                objectName: "chatHeaderWordmarkAi"
                                 text: "AI"
                                 color: Theme.cyan
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 23
+                                font.pixelSize: 25
                                 font.weight: Font.Bold
-                                font.letterSpacing: 0.7
+                                font.letterSpacing: 0.9
                             }
                         }
-                        Text {
-                            text: "Your Intelligent Assistant"
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            font.weight: Font.Medium
-                        }
-                    }
 
-                    // theme cycle button (kept subtle, outside the status pill)
-                    Rectangle {
-                        Layout.preferredWidth: 38
-                        Layout.preferredHeight: 38
-                        Layout.alignment: Qt.AlignVCenter
-                        radius: 19
-                        color: themeArea.containsMouse || themeArea.pressed
-                               ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
-                               : Theme.glass
-                        border.width: 1
-                        border.color: themeArea.containsMouse ? Theme.cyan : Theme.glassBorder
-                        Behavior on color { ColorAnimation { duration: 110 } }
+                        Item { Layout.fillWidth: true }
 
-                        Icon {
-                            anchors.centerIn: parent
-                            name: Theme.dark ? "sun" : "moon"
-                            glyphSize: 17
-                            token: themeArea.containsMouse ? "cyan" : "textMuted"
-                        }
-                        MouseArea {
-                            id: themeArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: appWindow.cycleTheme()
-                        }
-                    }
-
-                    // Online · date/time · gear pill
-                    Rectangle {
-                        Layout.preferredHeight: 42
-                        Layout.preferredWidth: statusRow.implicitWidth + 28
-                        Layout.alignment: Qt.AlignVCenter
-                        radius: 21
-                        color: Theme.glassStrong
-                        border.width: 1
-                        border.color: Theme.glassBorder
-
+                        // Right: green dot + Online, Wi-Fi, thin divider,
+                        // date and time (no extra controls on this bar).
                         Row {
-                            id: statusRow
-                            anchors.centerIn: parent
-                            spacing: 10
+                            id: chatStatusRow
+                            objectName: "chatHeaderStatusRow"
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 11
 
+                            // Live connection dot from bridge.statusState.
                             Item {
-                                width: 12
+                                width: 10
                                 height: 20
                                 anchors.verticalCenter: parent.verticalCenter
+
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    width: 18
-                                    height: 18
-                                    radius: 9
+                                    width: 16
+                                    height: 16
+                                    radius: 8
                                     color: Qt.rgba(appWindow.statusTone(bridge.statusState).r,
                                                    appWindow.statusTone(bridge.statusState).g,
                                                    appWindow.statusTone(bridge.statusState).b, 0.16)
                                 }
                                 Rectangle {
+                                    objectName: "chatHeaderStatusDot"
                                     anchors.centerIn: parent
                                     width: 8
                                     height: 8
@@ -660,81 +648,333 @@ ApplicationWindow {
                                 }
                             }
                             Text {
+                                objectName: "chatHeaderStatusLabel"
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: appWindow.statusLabel
-                                color: appWindow.statusTone(bridge.statusState)
+                                color: Theme.text
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
                             }
+                            Icon {
+                                objectName: "chatHeaderWifiIcon"
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "wifi"
+                                glyphSize: 17
+                                token: bridge.statusState === "ok" ? "cyan" : "textMuted"
+                            }
                             Rectangle {
+                                objectName: "chatHeaderDivider"
                                 width: 1
                                 height: 18
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: Theme.glassBorderStrong
                             }
                             Text {
+                                objectName: "chatHeaderDate"
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: Qt.formatDateTime(appWindow.now, "ddd, dd MMM yyyy · hh:mm AP")
+                                text: Qt.formatDateTime(appWindow.now, "ddd, dd MMM yyyy")
                                 color: Theme.text
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: 13
                                 font.weight: Font.Medium
                             }
-                            Rectangle {
-                                width: 30
-                                height: 30
+                            Text {
+                                objectName: "chatHeaderTime"
                                 anchors.verticalCenter: parent.verticalCenter
-                                radius: 15
-                                color: gearArea.containsMouse ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
-                                                              : "transparent"
+                                text: Qt.formatDateTime(appWindow.now, "hh:mm AP")
+                                color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                    }
 
-                                Icon {
-                                    anchors.centerIn: parent
-                                    name: "gear"
-                                    glyphSize: 18
-                                    token: gearArea.containsMouse ? "cyan" : "text"
+                    // Subtle neon rule under the Chat page top bar.
+                    Rectangle {
+                        objectName: "chatHeaderRule"
+                        visible: headerArea.onChat
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop {
+                                position: 0.18
+                                color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.10)
+                            }
+                            GradientStop {
+                                position: 0.5
+                                color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                               Theme.dark ? 0.42 : 0.30)
+                            }
+                            GradientStop {
+                                position: 0.82
+                                color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.10)
+                            }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
+                    }
+
+                    // -- all other pages: existing header (unchanged) --------
+                    RowLayout {
+                        id: standardHeaderBar
+                        objectName: "standardHeaderBar"
+                        visible: !headerArea.onChat
+                        anchors.fill: parent
+                        spacing: 10
+
+                        NeonLogo {
+                            size: 42
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+
+                        Column {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 2
+                            spacing: 0
+
+                            Row {
+                                spacing: 5
+                                Text {
+                                    text: "MAYA"
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 23
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 0.7
                                 }
-                                MouseArea {
-                                    id: gearArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: bridge.navigate("settings")
+                                Text {
+                                    text: "AI"
+                                    color: Theme.cyan
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 23
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 0.7
+                                }
+                            }
+                            Text {
+                                text: "Your Intelligent Assistant"
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                            }
+                        }
+
+                        // theme cycle button (kept subtle, outside the status pill)
+                        Rectangle {
+                            Layout.preferredWidth: 38
+                            Layout.preferredHeight: 38
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: 19
+                            color: themeArea.containsMouse || themeArea.pressed
+                                   ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
+                                   : Theme.glass
+                            border.width: 1
+                            border.color: themeArea.containsMouse ? Theme.cyan : Theme.glassBorder
+                            Behavior on color { ColorAnimation { duration: 110 } }
+
+                            Icon {
+                                anchors.centerIn: parent
+                                name: Theme.dark ? "sun" : "moon"
+                                glyphSize: 17
+                                token: themeArea.containsMouse ? "cyan" : "textMuted"
+                            }
+                            MouseArea {
+                                id: themeArea
+                                objectName: "standardThemeButton"
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: appWindow.cycleTheme()
+                            }
+                        }
+
+                        // Online · date/time · gear pill
+                        Rectangle {
+                            Layout.preferredHeight: 42
+                            Layout.preferredWidth: statusRow.implicitWidth + 28
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: 21
+                            color: Theme.glassStrong
+                            border.width: 1
+                            border.color: Theme.glassBorder
+
+                            Row {
+                                id: statusRow
+                                anchors.centerIn: parent
+                                spacing: 10
+
+                                Item {
+                                    width: 12
+                                    height: 20
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 18
+                                        height: 18
+                                        radius: 9
+                                        color: Qt.rgba(appWindow.statusTone(bridge.statusState).r,
+                                                       appWindow.statusTone(bridge.statusState).g,
+                                                       appWindow.statusTone(bridge.statusState).b, 0.16)
+                                    }
+                                    Rectangle {
+                                        objectName: "standardStatusDot"
+                                        anchors.centerIn: parent
+                                        width: 8
+                                        height: 8
+                                        radius: 4
+                                        color: appWindow.statusTone(bridge.statusState)
+                                    }
+                                }
+                                Text {
+                                    objectName: "standardStatusLabel"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: appWindow.statusLabel
+                                    color: appWindow.statusTone(bridge.statusState)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                }
+                                Rectangle {
+                                    width: 1
+                                    height: 18
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Theme.glassBorderStrong
+                                }
+                                Text {
+                                    objectName: "standardDate"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: Qt.formatDateTime(appWindow.now, "ddd, dd MMM yyyy · hh:mm AP")
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                }
+                                Rectangle {
+                                    width: 30
+                                    height: 30
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    radius: 15
+                                    color: gearArea.containsMouse ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
+                                                                  : "transparent"
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: "gear"
+                                        glyphSize: 18
+                                        token: gearArea.containsMouse ? "cyan" : "text"
+                                    }
+                                    MouseArea {
+                                        id: gearArea
+                                        objectName: "standardSettingsButton"
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: bridge.navigate("settings")
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // pages
-                Loader {
-                    id: pageLoader
+                // pages (with optional per-page wallpaper behind the content)
+                Item {
+                    id: pageArea
+                    objectName: "pageArea"
+
+                    readonly property string wallpaperSource: {
+                        var map = bridge.wallpaperSources
+                        if (map && bridge.page) {
+                            return String(map[bridge.page] || "")
+                        }
+                        return ""
+                    }
+
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: false
-                    asynchronous: false
-                    opacity: status === Loader.Ready ? 1.0 : 0.0
-                    Behavior on opacity { NumberAnimation { duration: 150 } }
 
-                    source: {
-                        switch (bridge.page) {
-                        case "voice":
-                            return "pages/VoicePage.qml"
-                        case "monitor":
-                            return "pages/MonitorPage.qml"
-                        case "world_explorer":
-                            return "pages/WorldExplorerPage.qml"
-                        case "phone_remote":
-                            return "pages/PhoneRemotePage.qml"
-                        case "teacher":
-                            return "pages/TeacherPage.qml"
-                        case "security":
-                            return "pages/SecurityPage.qml"
-                        case "settings":
-                            return "pages/SettingsPage.qml"
-                        default:
-                            return "pages/ChatPage.qml"
+                    // -- per-page wallpaper (content area only) ----------
+                    Rectangle {
+                        id: pageWallpaper
+                        objectName: "pageWallpaper"
+                        anchors.fill: parent
+                        radius: 18
+                        clip: true
+                        color: "transparent"
+                        visible: pageArea.wallpaperSource.length > 0
+                                 && pageWallpaperImage.status === Image.Ready
+
+                        Image {
+                            id: pageWallpaperImage
+                            objectName: "pageWallpaperImage"
+                            anchors.fill: parent
+                            source: pageArea.wallpaperSource
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: false
+                            cache: true
+                            smooth: true
+                        }
+
+                        // Subtle dark/light-aware veil keeps glass cards readable.
+                        Rectangle {
+                            objectName: "pageWallpaperOverlay"
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                GradientStop {
+                                    position: 0.0
+                                    color: Theme.dark
+                                           ? Qt.rgba(0.008, 0.03, 0.09, 0.60)
+                                           : Qt.rgba(0.93, 0.96, 1.0, 0.72)
+                                }
+                                GradientStop {
+                                    position: 0.5
+                                    color: Theme.dark
+                                           ? Qt.rgba(0.008, 0.03, 0.10, 0.46)
+                                           : Qt.rgba(0.94, 0.97, 1.0, 0.62)
+                                }
+                                GradientStop {
+                                    position: 1.0
+                                    color: Theme.dark
+                                           ? Qt.rgba(0.004, 0.015, 0.055, 0.64)
+                                           : Qt.rgba(0.90, 0.95, 1.0, 0.74)
+                                }
+                            }
+                        }
+                    }
+
+                    Loader {
+                        id: pageLoader
+                        anchors.fill: parent
+                        clip: false
+                        asynchronous: false
+                        opacity: status === Loader.Ready ? 1.0 : 0.0
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+
+                        source: {
+                            switch (bridge.page) {
+                            case "voice":
+                                return "pages/VoicePage.qml"
+                            case "monitor":
+                                return "pages/MonitorPage.qml"
+                            case "world_explorer":
+                                return "pages/WorldExplorerPage.qml"
+                            case "phone_remote":
+                                return "pages/PhoneRemotePage.qml"
+                            case "teacher":
+                                return "pages/TeacherPage.qml"
+                            case "security":
+                                return "pages/SecurityPage.qml"
+                            case "settings":
+                                return "pages/SettingsPage.qml"
+                            default:
+                                return "pages/ChatPage.qml"
+                            }
                         }
                     }
                 }
@@ -794,6 +1034,12 @@ ApplicationWindow {
                 maximumLineCount: 2
             }
         }
+    }
+
+    // -- Maya DP crop dialog -------------------------------------------
+    AvatarCropDialog {
+        anchors.fill: parent
+        z: 180
     }
 
     // -- lock overlay --------------------------------------------------
