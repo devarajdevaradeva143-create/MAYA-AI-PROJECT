@@ -21,7 +21,7 @@ runtime:
 
 # wake up
 wake:
-  enabled: false
+  enabled: true
   name: Maya
   name_repeat: 3       # "Maya" 3 times
   clap_count: 3        # 3 clap
@@ -163,7 +163,7 @@ security:
 # voice — ellame offline (Piper / Windows SAPI / Vosk)
 voice:
   tts:
-    engine: sapi            # auto | kuyil | piper | sapi
+    engine: auto            # auto | kuyil | piper | sapi
                             #   auto  -> Tamil: kuyil (fallback piper), English: piper (fallback sapi)
                             #   kuyil -> tiny offline voice, best for Tanglish (Tamil + English words)
                             #   piper -> natural Tamil/English, but mis-reads English words in Tamil text
@@ -253,7 +253,7 @@ server:
 # STUN = address helper only. TURN is used ONLY when the owner configures it.
   auto_start: true
 p2p:
-  enabled: false              # default OFF; Settings → Internet P2P → on
+  enabled: true               # default OFF; Settings → Internet P2P → on
   manual_signaling: true      # offer/answer QR or copy/paste; no signaling server
   relay_only_if_configured: true
   stun:
@@ -274,7 +274,7 @@ p2p:
   auto_start: true
 ui:
   auto_start: true
-  avatar_path: ""                                                                                                   # custom Maya DP image (empty = bundled photo)
+  avatar_path: "C:\\Users\\devar\\Projectes\\MAYA AI PROJECT\\MAYA AI\\avatar\\maya_avatar_1798877341354135500.png" # custom Maya DP image (empty = bundled photo)
   theme: system          # dark | light | system
   window_width: 1522
   window_height: 922
@@ -282,7 +282,8 @@ ui:
   close_to_tray: true
   start_minimized: false
   confirm_destructive: true
-  wallpaper_chat: 'C:\Users\devar\Projectes\MAYA AI PROJECT\MAYA AI\wallpapers\chat_1798754873722761700.png'
+  wallpaper_chat: ''
+  wallpaper_settings: ''
 bluetooth_remote:
   enabled: true
 phone_remote:
