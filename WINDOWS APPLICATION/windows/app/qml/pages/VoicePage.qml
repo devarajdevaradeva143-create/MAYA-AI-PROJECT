@@ -9,9 +9,9 @@ Item {
 
     readonly property bool compact: height < 620
     readonly property int orbDiameter: compact
-                                        ? 134
-                                        : Math.round(Math.min(166, Math.max(144, height * 0.225)))
-    readonly property int orbOuter: orbDiameter + 54
+                                        ? 138
+                                        : Math.round(Math.min(176, Math.max(150, height * 0.235)))
+    readonly property int orbOuter: orbDiameter + 70
     readonly property int tryCardWidth: width < 840 ? 256 : 300
     property real phase: 0.0
     property string panel: ""       // "" | "setup" | "transcript"
@@ -109,7 +109,11 @@ Item {
         signal activated()
 
         implicitWidth: 120
-        implicitHeight: compactMode ? 84 : 98
+        implicitHeight: compactMode ? 88 : 104
+
+        readonly property real contentHeight: circle.height + (compactMode ? 2 : 4)
+                                              + titleText.implicitHeight
+                                              + valueText.implicitHeight
 
         Rectangle {
             anchors.horizontalCenter: circle.horizontalCenter
@@ -126,7 +130,7 @@ Item {
         Rectangle {
             id: circle
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 2
+            y: Math.max(2, (ctrl.height - ctrl.contentHeight) / 2)
             width: ctrl.compactMode ? 46 : 54
             height: width
             radius: width / 2
@@ -179,6 +183,7 @@ Item {
         }
 
         Text {
+            id: valueText
             anchors.top: titleText.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             text: ctrl.valueText
@@ -391,7 +396,7 @@ Item {
                 Layout.fillHeight: true
                 spacing: 0
 
-                Item { Layout.fillHeight: true; Layout.preferredHeight: 1 }
+                Item { Layout.preferredHeight: page.compact ? 2 : 8 }
 
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
@@ -439,7 +444,9 @@ Item {
                 Item {
                     id: stage
                     Layout.fillWidth: true
-                    Layout.preferredHeight: page.orbOuter + (page.compact ? 4 : 22)
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: page.orbOuter + (page.compact ? 4 : 16)
+                    Layout.preferredHeight: page.orbOuter + (page.compact ? 4 : 16)
                     Layout.topMargin: page.compact ? 2 : 6
 
                     // Soft ambient glow behind the hero.
@@ -449,7 +456,7 @@ Item {
                         height: width
                         radius: width / 2
                         color: Theme.glow
-                        opacity: bridge.voiceListening ? 0.30 : 0.16
+                        opacity: bridge.voiceListening ? 0.36 : 0.20
                         Behavior on opacity { NumberAnimation { duration: 260 } }
                     }
                     Rectangle {
@@ -458,7 +465,7 @@ Item {
                         height: width
                         radius: width / 2
                         color: Theme.glow
-                        opacity: bridge.voiceListening ? 0.44 : 0.24
+                        opacity: bridge.voiceListening ? 0.50 : 0.30
                         Behavior on opacity { NumberAnimation { duration: 260 } }
                     }
 
@@ -468,7 +475,7 @@ Item {
                         anchors.right: orb.left
                         anchors.rightMargin: page.compact ? 4 : 10
                         anchors.verticalCenter: parent.verticalCenter
-                        height: parent.height * 0.84
+                        height: Math.min(parent.height * 0.84, page.orbOuter * 1.26)
                         phase: page.phase
                         active: bridge.voiceListening || bridge.voiceSpeaking
                         voiceEnabled: bridge.voiceEnabled
@@ -480,7 +487,7 @@ Item {
                         anchors.leftMargin: page.compact ? 4 : 10
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        height: parent.height * 0.84
+                        height: Math.min(parent.height * 0.84, page.orbOuter * 1.26)
                         phase: page.phase
                         active: bridge.voiceListening || bridge.voiceSpeaking
                         voiceEnabled: bridge.voiceEnabled
@@ -499,8 +506,8 @@ Item {
                             height: width
                             radius: width / 2
                             color: Theme.glowSoft
-                            border.width: 1
-                            border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.24)
+                            border.width: 1.2
+                            border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.42)
                         }
                         Rectangle {
                             anchors.centerIn: parent
@@ -509,7 +516,7 @@ Item {
                             radius: width / 2
                             color: "transparent"
                             border.width: 1
-                            border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.20)
+                            border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.32)
                         }
 
                         // Expanding listening pulses.
@@ -569,7 +576,7 @@ Item {
                                     height: width
                                     radius: width / 2
                                     color: index % 4 === 0 ? Theme.white : Theme.cyan
-                                    opacity: bridge.voiceListening ? 0.96 : 0.56
+                                    opacity: bridge.voiceListening ? 0.98 : 0.72
                                     x: parent.width / 2 + Math.cos(angle) * (parent.width / 2 - 2) - width / 2
                                     y: parent.height / 2 + Math.sin(angle) * (parent.height / 2 - 2) - height / 2
                                 }
@@ -600,9 +607,9 @@ Item {
                                 GradientStop { position: 0.92; color: "#071C50" }
                                 GradientStop { position: 1.00; color: "#1785E8" }
                             }
-                            border.width: 2
+                            border.width: 2.2
                             border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
-                                                  bridge.voiceListening ? 0.98 : 0.82)
+                                                  bridge.voiceListening ? 1.0 : 0.88)
                             Behavior on opacity { NumberAnimation { duration: 180 } }
 
                             Rectangle {
@@ -716,14 +723,13 @@ Item {
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: page.compact ? 4 : 6
+                    Layout.bottomMargin: page.compact ? 2 : 4
                     text: page.hintLabel
                     color: Theme.textMuted
                     opacity: 0.92
                     font.family: Theme.fontFamily
                     font.pixelSize: page.compact ? 10 : 11
                 }
-
-                Item { Layout.fillHeight: true; Layout.preferredHeight: 1 }
             }
 
             // -- Try Saying glass card ----------------------------------
@@ -735,20 +741,53 @@ Item {
                 Layout.preferredHeight: implicitHeight
                 pad: page.compact ? 12 : 16
                 strong: true
+                radius: 20
+                color: Theme.dark ? Qt.rgba(0.031, 0.110, 0.270, 0.82)
+                                  : Qt.rgba(1.0, 1.0, 1.0, 0.84)
+                border.width: 1.5
+                border.color: Theme.dark
+                              ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.58)
+                              : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.45)
+
+                // Soft neon halo outside the card rim (58075.png glow).
+                Rectangle {
+                    x: -tryCard.pad - 4
+                    y: -tryCard.pad - 4
+                    width: tryCard.width + 8
+                    height: tryCard.height + 8
+                    radius: tryCard.radius + 4
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                          Theme.dark ? 0.12 : 0.10)
+                    z: -2
+                }
+                Rectangle {
+                    x: -tryCard.pad - 1
+                    y: -tryCard.pad - 1
+                    width: tryCard.width + 2
+                    height: tryCard.height + 2
+                    radius: tryCard.radius + 1
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                          Theme.dark ? 0.24 : 0.18)
+                    z: -1
+                }
 
                 ColumnLayout {
                     id: tryColumn
                     anchors.fill: parent
-                    spacing: page.compact ? 5 : 8
+                    spacing: page.compact ? 6 : 9
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.bottomMargin: page.compact ? 2 : 4
+                        Layout.bottomMargin: page.compact ? 3 : 6
                         spacing: 9
 
                         Icon {
                             name: "bulb"
-                            glyphSize: page.compact ? 19 : 22
+                            glyphSize: page.compact ? 20 : 24
                             token: "cyan"
                         }
                         Text {
@@ -756,12 +795,12 @@ Item {
                             text: "Try Saying"
                             color: Theme.text
                             font.family: Theme.fontFamily
-                            font.pixelSize: page.compact ? 15 : 18
+                            font.pixelSize: page.compact ? 16 : 20
                             font.weight: Font.DemiBold
                         }
                         Icon {
                             name: "chevron"
-                            glyphSize: page.compact ? 15 : 18
+                            glyphSize: page.compact ? 16 : 20
                             token: "cyan"
                         }
                     }
@@ -774,16 +813,17 @@ Item {
                             readonly property bool hovered: suggestionArea.containsMouse
 
                             Layout.fillWidth: true
-                            Layout.preferredHeight: page.compact ? 36 : 40
+                            Layout.preferredHeight: page.compact ? 38 : 44
                             radius: 12
                             color: hovered
-                                   ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.24)
+                                   ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.26)
                                    : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b,
-                                             Theme.dark ? 0.11 : 0.08)
-                            border.width: 1
+                                             Theme.dark ? 0.15 : 0.09)
+                            border.width: 1.2
                             border.color: hovered
                                           ? Theme.cyan
-                                          : Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.34)
+                                          : Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                                    Theme.dark ? 0.56 : 0.42)
                             Behavior on color { ColorAnimation { duration: 100 } }
 
                             RowLayout {
@@ -829,9 +869,42 @@ Item {
             GlassCard {
                 id: controlBar
                 Layout.fillWidth: true
-                Layout.preferredHeight: page.compact ? 98 : 114
+                Layout.preferredHeight: page.compact ? 106 : 124
                 pad: 7
                 strong: true
+                radius: 20
+                color: Theme.dark ? Qt.rgba(0.031, 0.110, 0.270, 0.82)
+                                  : Qt.rgba(1.0, 1.0, 1.0, 0.84)
+                border.width: 1.5
+                border.color: Theme.dark
+                              ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.58)
+                              : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.45)
+
+                // Soft neon halo outside the bar rim.
+                Rectangle {
+                    x: -controlBar.pad - 4
+                    y: -controlBar.pad - 4
+                    width: controlBar.width + 8
+                    height: controlBar.height + 8
+                    radius: controlBar.radius + 4
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                          Theme.dark ? 0.12 : 0.10)
+                    z: -2
+                }
+                Rectangle {
+                    x: -controlBar.pad - 1
+                    y: -controlBar.pad - 1
+                    width: controlBar.width + 2
+                    height: controlBar.height + 2
+                    radius: controlBar.radius + 1
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                          Theme.dark ? 0.24 : 0.18)
+                    z: -1
+                }
 
                 RowLayout {
                     anchors.fill: parent
@@ -854,10 +927,10 @@ Item {
 
                     Rectangle {
                         Layout.preferredWidth: 1
-                        Layout.preferredHeight: page.compact ? 46 : 64
+                        Layout.preferredHeight: page.compact ? 48 : 70
                         Layout.alignment: Qt.AlignVCenter
-                        color: Theme.glassBorderStrong
-                        opacity: 0.55
+                        color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                       Theme.dark ? 0.55 : 0.40)
                     }
 
                     ControlGroup {
@@ -878,10 +951,10 @@ Item {
 
                     Rectangle {
                         Layout.preferredWidth: 1
-                        Layout.preferredHeight: page.compact ? 46 : 64
+                        Layout.preferredHeight: page.compact ? 48 : 70
                         Layout.alignment: Qt.AlignVCenter
-                        color: Theme.glassBorderStrong
-                        opacity: 0.55
+                        color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                       Theme.dark ? 0.55 : 0.40)
                     }
 
                     ControlGroup {
@@ -897,10 +970,10 @@ Item {
 
                     Rectangle {
                         Layout.preferredWidth: 1
-                        Layout.preferredHeight: page.compact ? 46 : 64
+                        Layout.preferredHeight: page.compact ? 48 : 70
                         Layout.alignment: Qt.AlignVCenter
-                        color: Theme.glassBorderStrong
-                        opacity: 0.55
+                        color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                       Theme.dark ? 0.55 : 0.40)
                     }
 
                     ControlGroup {

@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 
-// Settings single-choice control rendered as mobile-style option cards
-// (accent icon tile, label, optional description and a radio dot). Picking an
+// Settings single-choice control rendered as a compact row of glass option
+// tiles (accent icon, label, optional description and a radio dot). Picking an
 // option saves it immediately through `bridge.saveSettings`.
 Item {
     id: root
@@ -117,7 +117,7 @@ Item {
                 text: root.title
                 color: Theme.text
                 font.family: Theme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: 14
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
             }
@@ -132,9 +132,13 @@ Item {
             }
         }
 
-        ColumnLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 8
+            columns: root.width < 680
+                     ? Math.max(1, Math.min(2, root.options.length))
+                     : Math.max(1, Math.min(4, root.options.length))
+            columnSpacing: 10
+            rowSpacing: 10
 
             Repeater {
                 model: root.options
@@ -148,32 +152,38 @@ Item {
 
                     objectName: "settingsChoice_" + root.settingKey + "_" + optionCard.optionValue
                     Layout.fillWidth: true
-                    implicitHeight: cardRow.implicitHeight + 22
+                    Layout.fillHeight: true
+                    implicitHeight: cardRow.implicitHeight + 20
                     radius: 15
                     color: optionCard.selected
                            ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
                            : (optionCard.hovered
                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.10)
-                              : Theme.field)
-                    border.width: 1
+                              : (Theme.dark
+                                 ? Qt.rgba(0.02, 0.07, 0.17, 0.34)
+                                 : Qt.rgba(1.0, 1.0, 1.0, 0.54)))
+                    border.width: optionCard.selected ? 1.4 : 1
                     border.color: optionCard.selected
-                                  ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.85)
-                                  : Theme.glassBorder
+                                  ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.88)
+                                  : Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b,
+                                            optionCard.hovered ? 0.46 : 0.22)
+                    Behavior on color { ColorAnimation { duration: 110 } }
+                    Behavior on border.color { ColorAnimation { duration: 110 } }
 
                     RowLayout {
                         id: cardRow
                         anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        anchors.topMargin: 11
-                        anchors.bottomMargin: 11
-                        spacing: 12
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        anchors.topMargin: 10
+                        anchors.bottomMargin: 10
+                        spacing: 9
 
                         Rectangle {
-                            Layout.preferredWidth: 36
-                            Layout.preferredHeight: 36
-                            Layout.alignment: Qt.AlignVCenter
-                            radius: 11
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            Layout.alignment: Qt.AlignTop
+                            radius: 10
                             color: optionCard.selected
                                    ? root.accentColor
                                    : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.13)
@@ -183,7 +193,7 @@ Item {
                             Icon {
                                 anchors.centerIn: parent
                                 name: root.optionIcon(optionCard.optionValue)
-                                glyphSize: 18
+                                glyphSize: 17
                                 token: optionCard.selected ? "onPrimary" : root.accentToken
                             }
                         }
@@ -208,16 +218,18 @@ Item {
                                 text: root.optionDescription(optionCard.optionValue)
                                 color: Theme.textMuted
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 11
+                                font.pixelSize: 10
                                 wrapMode: Text.WordWrap
+                                maximumLineCount: 3
+                                elide: Text.ElideRight
                             }
                         }
 
                         Rectangle {
-                            Layout.preferredWidth: 20
-                            Layout.preferredHeight: 20
-                            Layout.alignment: Qt.AlignVCenter
-                            radius: 10
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            Layout.alignment: Qt.AlignTop
+                            radius: 9
                             color: "transparent"
                             border.width: optionCard.selected ? 2 : 1
                             border.color: optionCard.selected
@@ -226,9 +238,9 @@ Item {
 
                             Rectangle {
                                 anchors.centerIn: parent
-                                width: 10
-                                height: 10
-                                radius: 5
+                                width: 8
+                                height: 8
+                                radius: 4
                                 visible: optionCard.selected
                                 color: root.accentColor
                             }

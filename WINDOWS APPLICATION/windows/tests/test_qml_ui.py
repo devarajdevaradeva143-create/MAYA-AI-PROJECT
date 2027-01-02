@@ -585,7 +585,7 @@ def test_qml_header_top_bar_sources() -> None:
     assert "bridge.navItems" in main_text
     chat_text = (qml_dir() / "pages" / "ChatPage.qml").read_text(encoding="utf-8")
     assert 'text: "Vanakkam da! Naan Maya."' in chat_text
-    assert 'placeholderText: "Message Maya…' in chat_text
+    assert 'placeholderText: "Type your message...' in chat_text
 
     # The new wifi glyph paints visible pixels through the QML provider.
     provider = MayaGlyphProvider(lambda _token: "#25d6ff")
@@ -1884,6 +1884,189 @@ def test_qml_phone_remote_states(shell, qapp) -> None:
     shell.bridge.remoteChanged.emit()
     drain(qapp, 0.05)
     assert shell.errors == []
+
+
+def test_qml_phone_remote_pairing_gate_and_classic_features(
+    shell, qapp, tmp_path
+) -> None:
+    from pathlib import Path
+
+    text = (qml_dir() / "pages" / "PhoneRemotePage.qml").read_text(encoding="utf-8")
+    assert 'objectName: "phoneRemotePage"' in text
+    assert 'objectName: "phonePairingPin"' in text
+    assert 'objectName: "phonePairingQr"' in text
+    assert "bridge.ensurePairingReady()" in text
+    assert "readonly property bool remoteMode: bridge.serverRunning" in text
+    assert "Check again" in text and "bridge.retryRemoteSessionNow()" in text
+    assert "bridge.cancelRemoteRetry()" in text
+    assert "bridge.allowRemoteApproval()" in text and "bridge.denyRemoteApproval()" in text
+    assert "Phone Screen" in text and "Phone Files" in text
+    assert "↑ Up" in text and "↻ Refresh" in text and "↑ Upload" in text
+    assert "Type Text..." in text and "typeDialogOpen" in text
+    assert "bridge.chooseRemoteDownload(" in text
+
+    def find_item(root, name):
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    bridge = shell.bridge
+    bridge.navigate("phone_remote")
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "phoneRemotePage")
+    assert page is not None
+    # No server / no paired phone -> pairing gate (QR + PIN), not remote view.
+    assert page.property("remoteMode") is False
+
+    shell.tokens.items = [
+        {
+            "device_id": "a" * 32,
+            "name": "Test Phone",
+            "app_version": "1.2.3",
+            "last_ip": "192.168.1.42",
+            "last_seen": 1760100000,
+        }
+    ]
+    bridge._server_running = True
+    bridge._server_address = "http://192.168.1.5:8420"
+    bridge._server_status_text = "Running · http://192.168.1.5:8420"
+    bridge.serverChanged.emit()
+    bridge.refreshDevices()
+    assert wait_until(
+        qapp,
+        lambda: len(bridge.devices) == 1 and page.property("remoteMode") is True,
+    )
+
+    class FakeRemoteClient:
+        is_active = True
+
+        def __init__(self) -> None:
+            self.uploaded: list[tuple[str, str]] = []
+            self.downloaded: list[tuple[str, str]] = []
+            self.inputs: list[list[dict[str, Any]]] = []
+            self.paths: list[str] = []
+            self.status = {"screen_share": True}
+
+        def list_files(self, path: str) -> dict[str, Any]:
+            self.paths.append(path)
+            return {
+                "entries": [
+                    {"name": "Docs", "is_dir": True, "size": None, "path": path + "/Docs"},
+                    {"name": "a.txt", "is_dir": False, "size": 12, "path": path + "/a.txt"},
+                ]
+            }
+
+        def upload_file(self, local_path: str, remote_path: str) -> dict[str, Any]:
+            self.uploaded.append((local_path, remote_path))
+            return {"size": 7}
+
+        def download_file(self, path: str, dest_path: str) -> None:
+            self.downloaded.append((path, dest_path))
+            Path(dest_path).write_bytes(b"hello")
+
+        def get_remote_status(self, host: str) -> dict[str, Any]:
+            return dict(self.status)
+
+        def start_session(self, host: str) -> dict[str, Any]:
+            return {"status": "started"}
+
+        def stop_session(self) -> None:
+            return None
+
+        def get_request_status(self, host: str, token: str) -> dict[str, Any]:
+            return {"status": "pending"}
+
+        def send_ws_input(self, events: list[dict[str, Any]]) -> None:
+            self.inputs.append(events)
+
+    client = FakeRemoteClient()
+    bridge._remote_client = client
+    bridge._remote_host = "192.168.1.42"
+    bridge._remote_session_active = True
+    bridge._remote_status_text = "Session active — phone screen streaming"
+    bridge.remoteChanged.emit()
+    bridge._begin_remote_files()
+    assert wait_until(qapp, lambda: len(bridge.remoteFiles) == 2)
+    assert bridge.remoteCurrentPath == "/storage/emulated/0/Download"
+    assert bridge.remoteCanGoUp is False
+    drain(qapp, 0.08)
+    assert shell.errors == []
+
+    bridge.openRemotePath("/storage/emulated/0/Download/Docs")
+    assert wait_until(
+        qapp,
+        lambda: bridge.remoteCurrentPath == "/storage/emulated/0/Download/Docs"
+        and not bridge.remoteFilesBusy,
+    )
+    assert bridge.remoteCanGoUp is True
+    bridge.remoteFileGoUp()
+    assert wait_until(
+        qapp,
+        lambda: bridge.remoteCurrentPath == "/storage/emulated/0/Download"
+        and not bridge.remoteFilesBusy,
+    )
+
+    toasts: list[tuple[str, str]] = []
+    bridge.toast.connect(lambda message, kind: toasts.append((message, kind)))
+    local = tmp_path / "up.txt"
+    local.write_text("hi", encoding="utf-8")
+    assert bridge.uploadRemoteFile(str(local)) is True
+    assert wait_until(qapp, lambda: len(client.uploaded) == 1)
+    assert wait_until(qapp, lambda: not bridge.remoteUploadBusy)
+    assert any("Uploaded" in message for message, _kind in toasts)
+    dest = tmp_path / "down.txt"
+    assert bridge.downloadRemoteFile("/storage/emulated/0/Download/a.txt", str(dest)) is True
+    assert wait_until(qapp, lambda: len(client.downloaded) == 1 and dest.is_file())
+    assert dest.read_bytes() == b"hello"
+
+    bridge._remote_approval_pending = True
+    bridge._remote_approval_seconds = 30
+    bridge.remoteChanged.emit()
+    drain(qapp, 0.06)
+    bridge.allowRemoteApproval()
+    assert toasts[-1] == ("Phone-la Allow tap pannunga", "warn")
+    bridge.denyRemoteApproval()
+    assert bridge.remoteApprovalPending is False
+    assert not bridge._remote_approval_timer.isActive()
+
+    bridge._on_remote_start({"status": "needs_screen_share", "description": "Screen share is off"})
+    assert bridge.remoteNeedScreenShare is True
+    assert "Screen share is off" in bridge.remoteHintText
+    assert bridge._remote_retry_timer.isActive()
+    drain(qapp, 0.1)
+    assert shell.errors == []
+    bridge.cancelRemoteRetry()
+    assert bridge.remoteNeedScreenShare is False
+    assert bridge.remoteHintText == ""
+    assert not bridge._remote_retry_timer.isActive()
+    drain(qapp, 0.08)
+    assert shell.errors == []
+
+
+def test_bridge_ensure_pairing_ready_generates_pin_and_qr(shell, monkeypatch) -> None:
+    bridge = shell.bridge
+    calls: list[str] = []
+    monkeypatch.setattr(bridge, "_pairing_manager", lambda: object())
+    monkeypatch.setattr(bridge, "generatePairingPin", lambda: calls.append("pin"))
+    monkeypatch.setattr(bridge, "generatePairingQr", lambda: calls.append("qr"))
+    bridge._pairing_pin = ""
+    bridge._pairing_qr_active = False
+    bridge.ensurePairingReady()
+    assert calls == ["pin", "qr"]
+    calls.clear()
+    bridge._pairing_pin = "123456"
+    bridge._pairing_qr_active = True
+    bridge.ensurePairingReady()
+    assert calls == []
+    bridge._pairing_pin = ""
+    bridge._pairing_qr_active = False
+    monkeypatch.setattr(bridge, "_pairing_manager", lambda: None)
+    bridge.ensurePairingReady()
+    assert calls == []
 
 
 def test_bridge_save_settings_updates_theme_and_cloud(shell, qapp) -> None:

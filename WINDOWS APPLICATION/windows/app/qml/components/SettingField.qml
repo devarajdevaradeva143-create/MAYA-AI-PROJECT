@@ -13,7 +13,7 @@ Item {
     property bool mono: false
     property bool password: false
 
-    implicitHeight: Math.max(48, textCol.implicitHeight + 14)
+    implicitHeight: Math.max(54, textCol.implicitHeight + 20)
     Layout.fillWidth: true
 
     function currentValue() {
@@ -42,13 +42,27 @@ Item {
         function onSettingsChanged() { root.sync() }
     }
 
+    // Soft inner glass tile so each control stays readable on the liquid card.
+    Rectangle {
+        anchors.fill: parent
+        radius: 14
+        color: Theme.dark
+            ? Qt.rgba(0.02, 0.07, 0.17, 0.30)
+            : Qt.rgba(1.0, 1.0, 1.0, 0.46)
+        border.width: 1
+        border.color: Theme.dark
+            ? Qt.rgba(0.62, 0.86, 1.0, 0.16)
+            : Qt.rgba(0.50, 0.72, 1.0, 0.30)
+    }
+
     Column {
         id: textCol
         anchors.left: parent.left
+        anchors.leftMargin: 14
         anchors.right: field.left
-        anchors.rightMargin: 18
+        anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 3
+        spacing: 2
 
         Text {
             width: parent.width
@@ -73,8 +87,10 @@ Item {
     MTextField {
         id: field
         anchors.right: parent.right
+        anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(280, Math.max(150, root.width * 0.42))
+        width: Math.min(260, Math.max(140, root.width * 0.40))
+        implicitHeight: 38
         placeholderText: root.placeholder
         mono: root.mono
         echoMode: root.password ? TextInput.Password : TextInput.Normal

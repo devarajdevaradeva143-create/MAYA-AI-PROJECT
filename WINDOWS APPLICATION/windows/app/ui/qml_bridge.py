@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import json
 import platform
+import posixpath
 import shutil
 import socket
 import sys
@@ -98,6 +99,18 @@ def _cpu_name() -> str:
 
 
 AVATAR_SIZE = 512
+
+# The phone file API only exposes these SAF folders (see isPathAllowed() in
+# PhoneRemoteHttpServer.kt). "/" is never listable, so start somewhere useful.
+PHONE_DEFAULT_PATH = "/storage/emulated/0/Download"
+PHONE_FILE_ROOTS = (
+    "/storage/emulated/0/Download",
+    "/storage/emulated/0/Documents",
+    "/storage/emulated/0/Pictures",
+    "/storage/emulated/0/Movies",
+    "/storage/emulated/0/Music",
+)
+PHONE_RETRY_INTERVAL_MS = 2500
 
 # Per-page background image targets. World Explorer is intentionally excluded.
 WALLPAPER_TARGETS: tuple[tuple[str, str], ...] = (
@@ -438,6 +451,9 @@ class QmlBridge(QObject):
     _remoteStopped = Signal()
     _remoteSessionEnded = Signal(str)
     _remoteFrameArrived = Signal()
+    _remoteRetryDone = Signal()
+    _remoteFilesDone = Signal(object, str)
+    _remoteFileOpDone = Signal(bool, str, bool)
     _teacherLessonDone = Signal(object)
     _teacherLessonFailed = Signal(str)
     _voiceSampleDone = Signal(object)
@@ -560,6 +576,14 @@ class QmlBridge(QObject):
         self._remote_has_frame = False
         self._remote_poll_busy = False
         self._remote_start_busy = False
+        self._remote_need_screen_share = False
+        self._remote_hint_text = ""
+        self._remote_retry_busy = False
+        self._remote_files: list[dict[str, Any]] = []
+        self._remote_files_busy = False
+        self._remote_files_error = ""
+        self._remote_current_path = ""
+        self._remote_upload_busy = False
         self._remote_client: Any = None
         self._remote_frame_serial = 0
         self._qr_provider = MayaImageProvider()
@@ -573,6 +597,9 @@ class QmlBridge(QObject):
         self._remote_approval_timer = QTimer(self)
         self._remote_approval_timer.setInterval(1000)
         self._remote_approval_timer.timeout.connect(self._tick_remote_approval)
+        self._remote_retry_timer = QTimer(self)
+        self._remote_retry_timer.setInterval(PHONE_RETRY_INTERVAL_MS)
+        self._remote_retry_timer.timeout.connect(self._retry_remote_session)
 
         # -- teacher ---------------------------------------------------
         self._teacher = teacher or TeacherService()
@@ -636,6 +663,9 @@ class QmlBridge(QObject):
         self._remoteStopped.connect(self._on_remote_stopped, queued)
         self._remoteSessionEnded.connect(self._on_remote_session_ended, queued)
         self._remoteFrameArrived.connect(self._on_remote_frame_arrived, queued)
+        self._remoteRetryDone.connect(self._on_remote_retry_done, queued)
+        self._remoteFilesDone.connect(self._on_remote_files_done, queued)
+        self._remoteFileOpDone.connect(self._on_remote_file_op_done, queued)
         self._teacherLessonDone.connect(self._on_teacher_lesson, queued)
         self._teacherLessonFailed.connect(self._on_teacher_failed, queued)
         self._voiceSampleDone.connect(self._on_voice_sample, queued)
@@ -704,7 +734,12 @@ class QmlBridge(QObject):
                 role = str(item.get("role", "") or "")
                 text = str(item.get("content", "") or "")
                 if role in {"user", "assistant"} and text:
-                    out.append({"role": role, "text": text, "stopped": False})
+                    raw_time = item.get("time", 0)
+                    try:
+                        stamp = float(raw_time or 0)
+                    except (TypeError, ValueError):
+                        stamp = 0.0
+                    out.append({"role": role, "text": text, "stopped": False, "time": stamp})
         except Exception:  # noqa: BLE001
             return []
         return out
@@ -1023,7 +1058,9 @@ class QmlBridge(QObject):
             return
         self._last_user_text = cleaned
         self._pending_cloud = use_cloud
-        self._chat_messages.append({"role": "user", "text": cleaned, "stopped": False})
+        self._chat_messages.append(
+            {"role": "user", "text": cleaned, "stopped": False, "time": time.time()}
+        )
         self._chat_busy = True
         self._chat_streaming = ""
         self._chat_banner = ""
@@ -1069,7 +1106,13 @@ class QmlBridge(QObject):
         self._chat_streaming = ""
         if reply:
             self._chat_messages.append(
-                {"role": "assistant", "text": reply, "source": source, "stopped": False}
+                {
+                    "role": "assistant",
+                    "text": reply,
+                    "source": source,
+                    "stopped": False,
+                    "time": time.time(),
+                }
             )
             self._chat_banner = ""
             self._chat_banner_kind = ""
@@ -1092,6 +1135,7 @@ class QmlBridge(QObject):
                     "text": partial,
                     "source": "cloud" if self._pending_cloud else "local",
                     "stopped": True,
+                    "time": time.time(),
                 }
             )
         self.chatStreamChanged.emit()
@@ -1409,14 +1453,22 @@ class QmlBridge(QObject):
 
     def _on_voice_heard(self, text: str) -> None:
         self._append_voice_log("user", text)
-        self._chat_messages.append({"role": "user", "text": text, "stopped": False})
+        self._chat_messages.append(
+            {"role": "user", "text": text, "stopped": False, "time": time.time()}
+        )
         self.voiceChanged.emit()
         self.chatChanged.emit()
 
     def _on_voice_reply(self, reply: str) -> None:
         self._append_voice_log("assistant", reply)
         self._chat_messages.append(
-            {"role": "assistant", "text": reply, "source": "local", "stopped": False}
+            {
+                "role": "assistant",
+                "text": reply,
+                "source": "local",
+                "stopped": False,
+                "time": time.time(),
+            }
         )
         self.voiceChanged.emit()
         self.chatChanged.emit()
@@ -1727,6 +1779,16 @@ class QmlBridge(QObject):
         self._pairing_timer.start()
         self.pairingChanged.emit()
 
+    @Slot()
+    def ensurePairingReady(self) -> None:
+        """Auto-show both pairing options while the phone server is running."""
+        if self._pairing_manager() is None:
+            return
+        if not self._pairing_pin:
+            self.generatePairingPin()
+        if not self._pairing_qr_active:
+            self.generatePairingQr()
+
     def _tick_pairing(self) -> None:
         now = time.time()
         changed = False
@@ -1843,6 +1905,28 @@ class QmlBridge(QObject):
     remoteStartBusy = Property(bool, lambda self: self._remote_start_busy, notify=remoteChanged)
     remoteHasFrame = Property(bool, lambda self: self._remote_has_frame, notify=remoteChanged)
     remoteFrameSource = Property(str, lambda self: self._remote_frame_source, notify=remoteChanged)
+    remoteNeedScreenShare = Property(
+        bool, lambda self: self._remote_need_screen_share, notify=remoteChanged
+    )
+    remoteHintText = Property(str, lambda self: self._remote_hint_text, notify=remoteChanged)
+    remoteRetryBusy = Property(bool, lambda self: self._remote_retry_busy, notify=remoteChanged)
+    remoteFiles = Property(
+        "QVariantList",
+        lambda self: [dict(item) for item in self._remote_files],
+        notify=remoteChanged,
+    )
+    remoteFilesBusy = Property(bool, lambda self: self._remote_files_busy, notify=remoteChanged)
+    remoteFilesError = Property(str, lambda self: self._remote_files_error, notify=remoteChanged)
+    remoteCurrentPath = Property(
+        str, lambda self: self._remote_current_path, notify=remoteChanged
+    )
+    remoteUploadBusy = Property(bool, lambda self: self._remote_upload_busy, notify=remoteChanged)
+    remoteCanGoUp = Property(
+        bool,
+        lambda self: bool(self._remote_current_path)
+        and (self._remote_current_path.rstrip("/") or "/") not in PHONE_FILE_ROOTS,
+        notify=remoteChanged,
+    )
 
     @Slot(str)
     def startRemoteSession(self, host: str) -> None:
@@ -1852,6 +1936,7 @@ class QmlBridge(QObject):
         if not target:
             self.toast.emit("Enter the phone's IP address first.", "warn")
             return
+        self._stop_remote_retry(clear_hint=True)
         if target != self._phone_host:
             self._phone_host = target
             try:
@@ -1892,14 +1977,18 @@ class QmlBridge(QObject):
     def _on_remote_start(self, result: object) -> None:
         data = result if isinstance(result, dict) else {}
         self._remote_start_busy = False
+        self._remote_retry_busy = False
         status = str(data.get("status") or "")
         if status == "started":
+            self._stop_remote_retry(clear_hint=True)
             self._remote_session_active = True
             self._remote_approval_pending = False
             self._remote_approval_timer.stop()
             self._remote_status_text = "Session active — phone screen streaming"
             self._set_status("Phone session active", "ok")
+            self._begin_remote_files()
         elif status == "pending":
+            self._stop_remote_retry(clear_hint=True)
             self._remote_approval_pending = True
             self._remote_confirm_token = str(data.get("request_id") or "")
             try:
@@ -1910,14 +1999,23 @@ class QmlBridge(QObject):
             self._remote_status_text = "Waiting for phone approval…"
             self._remote_approval_timer.start()
         elif status == "needs_screen_share":
-            self._remote_status_text = str(
-                data.get("description")
-                or "Phone is connected, but screen sharing is off on the phone."
+            description = str(data.get("description") or "")
+            detail = f"\n{description}" if description else ""
+            self._remote_hint_text = (
+                "Phone is connected, but screen sharing is off on the phone."
+                f"{detail}\n"
+                "On the phone: Maya → Settings → Phone remote → Start screen share "
+                "(accept the Android prompt), then leave the app open. "
+                "This window will connect automatically."
             )
+            self._remote_need_screen_share = True
             self._remote_session_active = False
             self._remote_approval_pending = False
+            self._remote_status_text = "Waiting for the phone to start screen share…"
             self._set_status("Phone screen share needed", "warn")
+            self._remote_retry_timer.start()
         else:
+            self._stop_remote_retry(clear_hint=True)
             self._remote_status_text = str(
                 data.get("description") or data.get("detail") or "Could not start session"
             )
@@ -1971,6 +2069,7 @@ class QmlBridge(QObject):
             self._remote_session_active = True
             self._remote_status_text = "Session active — phone screen streaming"
             self._set_status("Phone session active", "ok")
+            self._begin_remote_files()
             self.remoteChanged.emit()
         elif status in {"denied", "expired", "not_found", "consumed"}:
             self._remote_approval_timer.stop()
@@ -1981,6 +2080,7 @@ class QmlBridge(QObject):
 
     @Slot()
     def stopRemoteSession(self) -> None:
+        self._stop_remote_retry(clear_hint=True)
         self._remote_approval_timer.stop()
         self._remote_approval_pending = False
         self._remote_confirm_token = ""
@@ -1997,12 +2097,14 @@ class QmlBridge(QObject):
         threading.Thread(target=work, name="maya-qml-remote-stop", daemon=True).start()
 
     def _on_remote_stopped(self) -> None:
+        self._stop_remote_retry(clear_hint=True)
         self._remote_start_busy = False
         self._remote_session_active = False
         self._remote_approval_pending = False
         self._remote_has_frame = False
         self._remote_frame_source = ""
         self._remote_provider.clear()
+        self._clear_remote_files()
         self._remote_status_text = "Session stopped"
         self.remoteChanged.emit()
         self._set_status("Phone session stopped", "neutral")
@@ -2017,18 +2119,21 @@ class QmlBridge(QObject):
             )
         elif "screen share" in lower:
             text = "Phone screen share stopped — start it again in the Maya app."
+        self._stop_remote_retry(clear_hint=True)
         self._remote_start_busy = False
         self._remote_status_text = text
         self.remoteChanged.emit()
         self.toast.emit(text, "error")
 
     def _on_remote_session_ended(self, _message: str) -> None:
+        self._stop_remote_retry(clear_hint=True)
         self._remote_approval_timer.stop()
         self._remote_session_active = False
         self._remote_approval_pending = False
         self._remote_has_frame = False
         self._remote_frame_source = ""
         self._remote_provider.clear()
+        self._clear_remote_files()
         self._remote_status_text = (
             "Phone ended the session — start screen share on the phone, then try again."
         )
@@ -2134,6 +2239,269 @@ class QmlBridge(QObject):
             client.send_ws_input([{"type": "text", "text": str(text)}])
         except Exception:  # noqa: BLE001
             pass
+
+    # -- phone remote: screen-share retry / approval / files -----------
+
+    @staticmethod
+    def _remote_error_text(exc: Exception, host: str | None) -> str:
+        try:
+            from app.services.phone_remote_client import _describe_remote_error
+
+            return _describe_remote_error(exc, host)
+        except Exception:  # noqa: BLE001
+            return str(exc)
+
+    def _stop_remote_retry(self, *, clear_hint: bool = False) -> None:
+        timer = getattr(self, "_remote_retry_timer", None)
+        if timer is not None:
+            timer.stop()
+        self._remote_retry_busy = False
+        if clear_hint:
+            self._remote_need_screen_share = False
+            self._remote_hint_text = ""
+
+    def _on_remote_retry_done(self) -> None:
+        self._remote_retry_busy = False
+        self.remoteChanged.emit()
+
+    def _retry_remote_session(self) -> None:
+        """One non-blocking screen-share retry attempt (classic page logic)."""
+        if self._remote_retry_busy or not self._remote_need_screen_share:
+            return
+        host = self._remote_host or self._phone_host
+        if not host:
+            return
+        self._remote_retry_busy = True
+        self.remoteChanged.emit()
+
+        def work() -> None:
+            result: dict[str, Any] | None = None
+            try:
+                from app.services.phone_remote_client import get_phone_remote_client
+
+                client = self._remote_client or get_phone_remote_client(
+                    on_frame=self._remote_on_frame_raw,
+                    on_error=self._remote_on_error_raw,
+                    on_session_end=self._remote_on_session_end_raw,
+                )
+                self._remote_client = client
+                status = (
+                    client.get_remote_status(host)
+                    if hasattr(client, "get_remote_status")
+                    else None
+                )
+                if isinstance(status, dict) and not status.get("screen_share", False):
+                    self._remoteRetryDone.emit()
+                    return
+                pending_id = status.get("pendingRequest") if isinstance(status, dict) else None
+                if pending_id:
+                    result = {
+                        "status": "pending",
+                        "request_id": str(pending_id),
+                        "expires_in": 60,
+                    }
+                else:
+                    raw = client.start_session(host)
+                    result = raw if isinstance(raw, dict) else {}
+            except Exception:  # noqa: BLE001 - the timer keeps trying
+                result = None
+            self._remoteRetryDone.emit()
+            if result is not None and self._remote_need_screen_share:
+                self._remoteStart.emit(result)
+
+        threading.Thread(target=work, name="maya-qml-remote-retry", daemon=True).start()
+
+    @Slot()
+    def retryRemoteSessionNow(self) -> None:
+        if not self._remote_need_screen_share:
+            return
+        self._remote_status_text = "Checking the phone…"
+        self.remoteChanged.emit()
+        self._retry_remote_session()
+
+    @Slot()
+    def cancelRemoteRetry(self) -> None:
+        self._stop_remote_retry(clear_hint=True)
+        self._remote_status_text = (
+            "Cancelled. Start the phone's screen share, then click Connect."
+        )
+        self._set_status("Phone screen share not started", "neutral")
+        self.remoteChanged.emit()
+
+    @Slot()
+    def allowRemoteApproval(self) -> None:
+        # Approval must happen on the phone; the laptop only polls.
+        if not self._remote_approval_pending:
+            return
+        self.toast.emit("Phone-la Allow tap pannunga", "warn")
+
+    @Slot()
+    def denyRemoteApproval(self) -> None:
+        if not self._remote_approval_pending:
+            return
+        self._remote_approval_timer.stop()
+        self._remote_approval_pending = False
+        self._remote_confirm_token = ""
+        self._remote_status_text = "Session denied — click Connect to try again."
+        self._set_status("Session denied", "warn")
+        self.remoteChanged.emit()
+
+    def _begin_remote_files(self) -> None:
+        self._remote_files = []
+        self._remote_files_error = ""
+        self._remote_current_path = PHONE_DEFAULT_PATH
+        self._remote_files_busy = False
+        self._remote_upload_busy = False
+        self.refreshRemoteFiles()
+
+    def _clear_remote_files(self) -> None:
+        self._remote_files = []
+        self._remote_files_error = ""
+        self._remote_current_path = ""
+        self._remote_files_busy = False
+        self._remote_upload_busy = False
+
+    @Slot()
+    def refreshRemoteFiles(self) -> None:
+        if self._remote_files_busy:
+            return
+        client = self._remote_active_client()
+        path = self._remote_current_path
+        if client is None or not path:
+            return
+        self._remote_files_busy = True
+        self._remote_files_error = ""
+        self.remoteChanged.emit()
+        host = self._remote_host or self._phone_host or None
+
+        def work() -> None:
+            try:
+                raw = client.list_files(path)
+                entries = raw.get("entries", []) if isinstance(raw, dict) else []
+                self._remoteFilesDone.emit(entries if isinstance(entries, list) else [], "")
+            except Exception as exc:  # noqa: BLE001
+                self._remoteFilesDone.emit([], self._remote_error_text(exc, host))
+
+        threading.Thread(target=work, name="maya-qml-remote-files", daemon=True).start()
+
+    def _on_remote_files_done(self, entries: object, error: str) -> None:
+        self._remote_files_busy = False
+        if error:
+            self._remote_files = []
+            self._remote_files_error = str(error)
+            message = f"File error: {error}"
+            self._set_status(message, "error")
+            self.toast.emit(message, "error")
+        else:
+            data = entries if isinstance(entries, list) else []
+            self._remote_files = [dict(item) for item in data if isinstance(item, dict)]
+            self._remote_files_error = ""
+        self.remoteChanged.emit()
+
+    @Slot(str)
+    def openRemotePath(self, path: str) -> None:
+        target = (path or "").strip()
+        if not target:
+            return
+        self._remote_current_path = target
+        self._remote_files = []
+        self._remote_files_error = ""
+        self.remoteChanged.emit()
+        self.refreshRemoteFiles()
+
+    @Slot()
+    def remoteFileGoUp(self) -> None:
+        current = (self._remote_current_path or "").rstrip("/") or "/"
+        if not current or current in PHONE_FILE_ROOTS:
+            return
+        parent = posixpath.dirname(current) or "/"
+        self.openRemotePath(parent)
+
+    @Slot()
+    def refreshRemoteFilesNow(self) -> None:
+        if self._remote_current_path:
+            self.refreshRemoteFiles()
+
+    @Slot()
+    def chooseRemoteUpload(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _selected = QFileDialog.getOpenFileName(None, "Select file to upload", "")
+        if path:
+            self.uploadRemoteFile(path)
+
+    @Slot(str, result=bool)
+    def uploadRemoteFile(self, local_path: str) -> bool:
+        client = self._remote_active_client()
+        remote = self._remote_current_path
+        path = (local_path or "").strip()
+        if client is None or not remote:
+            self.toast.emit("Start a phone session first.", "warn")
+            return False
+        if not path or not Path(path).is_file():
+            self.toast.emit("Choose a file to upload.", "warn")
+            return False
+        if self._remote_upload_busy:
+            return False
+        self._remote_upload_busy = True
+        self.remoteChanged.emit()
+        host = self._remote_host or self._phone_host or None
+
+        def work() -> None:
+            try:
+                raw = client.upload_file(path, remote)
+                size = int(raw.get("size", 0)) if isinstance(raw, dict) else 0
+                self._remoteFileOpDone.emit(True, f"Uploaded: {size} bytes", True)
+            except Exception as exc:  # noqa: BLE001
+                message = f"Upload failed: {self._remote_error_text(exc, host)}"
+                self._remoteFileOpDone.emit(False, message, False)
+
+        threading.Thread(target=work, name="maya-qml-remote-upload", daemon=True).start()
+        return True
+
+    @Slot(str)
+    def chooseRemoteDownload(self, remote_path: str) -> None:
+        target = (remote_path or "").strip()
+        if not target:
+            return
+        from PySide6.QtWidgets import QFileDialog
+
+        local_name = Path(target).name or "download"
+        local_path, _selected = QFileDialog.getSaveFileName(None, "Save file as", local_name)
+        if local_path:
+            self.downloadRemoteFile(target, local_path)
+
+    @Slot(str, str, result=bool)
+    def downloadRemoteFile(self, remote_path: str, local_path: str) -> bool:
+        client = self._remote_active_client()
+        target = (remote_path or "").strip()
+        dest = (local_path or "").strip()
+        if client is None:
+            self.toast.emit("Start a phone session first.", "warn")
+            return False
+        if not target or not dest:
+            return False
+        host = self._remote_host or self._phone_host or None
+
+        def work() -> None:
+            try:
+                client.download_file(target, dest)
+                self._remoteFileOpDone.emit(True, f"Downloaded: {dest}", False)
+            except Exception as exc:  # noqa: BLE001
+                message = f"Download failed: {self._remote_error_text(exc, host)}"
+                self._remoteFileOpDone.emit(False, message, False)
+
+        threading.Thread(target=work, name="maya-qml-remote-download", daemon=True).start()
+        return True
+
+    def _on_remote_file_op_done(self, ok: bool, message: str, reload: bool) -> None:
+        self._remote_upload_busy = False
+        kind = "ok" if ok else "error"
+        self._set_status(message, kind)
+        self.toast.emit(message, kind)
+        self.remoteChanged.emit()
+        if ok and reload and self._remote_session_active:
+            self.refreshRemoteFiles()
 
     # -- teacher ------------------------------------------------------
 

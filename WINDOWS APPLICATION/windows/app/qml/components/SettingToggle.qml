@@ -11,7 +11,7 @@ Item {
     property bool checked: false
     property bool loaded: false
 
-    implicitHeight: Math.max(46, textCol.implicitHeight + 12)
+    implicitHeight: Math.max(54, textCol.implicitHeight + 20)
     Layout.fillWidth: true
 
     function sync() {
@@ -29,13 +29,27 @@ Item {
         function onSettingsChanged() { root.sync() }
     }
 
+    // Soft inner glass tile so each control stays readable on the liquid card.
+    Rectangle {
+        anchors.fill: parent
+        radius: 14
+        color: Theme.dark
+            ? Qt.rgba(0.02, 0.07, 0.17, 0.30)
+            : Qt.rgba(1.0, 1.0, 1.0, 0.46)
+        border.width: 1
+        border.color: Theme.dark
+            ? Qt.rgba(0.62, 0.86, 1.0, 0.16)
+            : Qt.rgba(0.50, 0.72, 1.0, 0.30)
+    }
+
     Column {
         id: textCol
         anchors.left: parent.left
+        anchors.leftMargin: 14
         anchors.right: toggle.left
-        anchors.rightMargin: 16
+        anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 3
+        spacing: 2
 
         Text {
             width: parent.width
@@ -60,6 +74,7 @@ Item {
     MToggle {
         id: toggle
         anchors.right: parent.right
+        anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
         checked: root.checked
         enabled: root.loaded

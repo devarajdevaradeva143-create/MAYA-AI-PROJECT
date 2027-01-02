@@ -261,7 +261,7 @@ ApplicationWindow {
                     // -- Maya profile block (avatar + live status) -------
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 144
+                        Layout.preferredHeight: 154
 
                         Rectangle {
                             anchors.horizontalCenter: avatarRing.horizontalCenter

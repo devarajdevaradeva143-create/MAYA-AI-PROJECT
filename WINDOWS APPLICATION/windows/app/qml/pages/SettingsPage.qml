@@ -1,4 +1,4 @@
-﻿import QtQuick
+import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
@@ -8,6 +8,7 @@ Item {
     objectName: "settingsPage"
 
     property string detailKey: ""
+    property bool showPromptAdvanced: false
 
     // Pages that support a custom wallpaper behind their content.
     // World Explorer is intentionally not listed.
@@ -596,7 +597,7 @@ Item {
         }
     }
 
-    // -- home: category boxes --------------------------------------------
+    // -- home: grouped liquid-glass settings list ------------------------
     ScrollView {
         id: homeScroll
         objectName: "settingsHome"
@@ -607,196 +608,266 @@ Item {
         contentWidth: availableWidth
 
         ColumnLayout {
-            width: homeScroll.availableWidth
+            width: Math.min(homeScroll.availableWidth, 820)
+            x: Math.max(0, (homeScroll.availableWidth - width) / 2)
             spacing: 12
 
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 2
+                Layout.topMargin: 4
                 Layout.bottomMargin: 2
-                spacing: 12
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                spacing: 3
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Settings"
+                    color: Theme.text
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 28
+                    font.weight: Font.Bold
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: "Choose a category to change how Maya looks, listens and connects."
+                    color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+            }
+
+            // -- appearance ------------------------------------------
+            LiquidGlassCard {
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 10
 
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 0
 
-                    Text {
+                    SettingsNavRow {
                         Layout.fillWidth: true
-                        text: "Settings"
-                        color: Theme.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 24
-                        font.weight: Font.Bold
+                        title: page.homeGroups[0].title
+                        description: page.homeGroups[0].description
+                        icon: page.homeGroups[0].icon
+                        iconToken: page.homeGroups[0].iconToken
+                        showDivider: true
+                        onClicked: page.openDetail("appearance")
                     }
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Choose a category to change how Maya looks, listens and connects."
-                        color: Theme.textMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        wrapMode: Text.WordWrap
+
+                    Repeater {
+                        model: page.homeGroups[0].rows
+                        delegate: SettingsNavRow {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            objectName: "settingsRow_" + modelData.detail + "_" + index
+                            title: modelData.title
+                            description: modelData.description
+                            icon: modelData.icon
+                            iconToken: modelData.iconToken
+                            showDivider: index < page.homeGroups[0].rows.length - 1
+                            onClicked: page.openDetail(modelData.detail)
+                        }
                     }
                 }
             }
 
-            Repeater {
-                model: page.homeGroups
-                delegate: SettingsCard {
-                    id: groupCard
-                    required property var modelData
-                    readonly property color accentColor: page.tokenColor(modelData.iconToken)
+            // -- startup, voice & permissions -------------------------
+            LiquidGlassCard {
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 10
 
-                    Layout.fillWidth: true
-                    pad: 16
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
                     spacing: 0
 
-                    RowLayout {
+                    SettingsNavRow {
                         Layout.fillWidth: true
-                        spacing: 12
-
-                        Rectangle {
-                            Layout.preferredWidth: 38
-                            Layout.preferredHeight: 38
-                            radius: 12
-                            color: Qt.rgba(groupCard.accentColor.r,
-                                           groupCard.accentColor.g,
-                                           groupCard.accentColor.b, 0.14)
-                            border.width: 1
-                            border.color: Qt.rgba(groupCard.accentColor.r,
-                                                   groupCard.accentColor.g,
-                                                   groupCard.accentColor.b, 0.38)
-
-                            Icon {
-                                anchors.centerIn: parent
-                                name: groupCard.modelData.icon
-                                glyphSize: 19
-                                token: groupCard.modelData.iconToken
-                            }
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 1
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: groupCard.modelData.title
-                                color: Theme.text
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: groupCard.modelData.description
-                                color: Theme.textMuted
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                                elide: Text.ElideRight
-                            }
-                        }
+                        objectName: "settingsCard_startup"
+                        title: page.homeGroups[2].title
+                        description: page.homeGroups[2].description
+                        icon: page.homeGroups[2].icon
+                        iconToken: page.homeGroups[2].iconToken
+                        showDivider: true
+                        onClicked: page.openDetail("startup")
                     }
-
-                    Rectangle {
+                    SettingsNavRow {
                         Layout.fillWidth: true
-                        Layout.topMargin: 10
-                        Layout.bottomMargin: 4
-                        Layout.leftMargin: 4
-                        Layout.rightMargin: 4
-                        height: 1
-                        color: Theme.glassBorder
-                        opacity: 0.75
+                        objectName: "settingsCard_voice"
+                        title: page.homeGroups[4].title
+                        description: page.homeGroups[4].description
+                        icon: page.homeGroups[4].icon
+                        iconToken: page.homeGroups[4].iconToken
+                        showDivider: true
+                        onClicked: page.openDetail("voice")
+                    }
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        objectName: "settingsCard_permissions"
+                        title: page.homeGroups[6].title
+                        description: page.homeGroups[6].description
+                        icon: page.homeGroups[6].icon
+                        iconToken: page.homeGroups[6].iconToken
+                        showDivider: false
+                        onClicked: page.openDetail("permissions")
+                    }
+                }
+            }
+
+            // -- wallpaper -------------------------------------------
+            LiquidGlassCard {
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 10
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 0
+
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        title: page.homeGroups[1].title
+                        description: page.homeGroups[1].description
+                        icon: page.homeGroups[1].icon
+                        iconToken: page.homeGroups[1].iconToken
+                        showDivider: true
+                        onClicked: page.openDetail("wallpaper_chat")
                     }
 
                     Repeater {
-                        model: groupCard.modelData.rows
-                        delegate: Rectangle {
-                            id: homeRow
+                        model: page.homeGroups[1].rows
+                        delegate: SettingsNavRow {
                             required property var modelData
                             required property int index
-                            readonly property bool hovered: rowArea.containsMouse
-                            readonly property color rowAccent: page.tokenColor(homeRow.modelData.iconToken || "cyan")
-
-                            objectName: "settingsRow_" + modelData.detail + "_" + homeRow.index
                             Layout.fillWidth: true
-                            implicitHeight: 60
-                            radius: 12
-                            color: hovered
-                                   ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.10)
-                                   : "transparent"
-                            Behavior on color { ColorAnimation { duration: 100 } }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                spacing: 10
-
-                                Rectangle {
-                                    Layout.preferredWidth: 36
-                                    Layout.preferredHeight: 36
-                                    Layout.alignment: Qt.AlignVCenter
-                                    radius: 11
-                                    color: Qt.rgba(homeRow.rowAccent.r,
-                                                   homeRow.rowAccent.g,
-                                                   homeRow.rowAccent.b,
-                                                   homeRow.hovered ? 0.22 : 0.14)
-                                    border.width: 1
-                                    border.color: Qt.rgba(homeRow.rowAccent.r,
-                                                           homeRow.rowAccent.g,
-                                                           homeRow.rowAccent.b, 0.38)
-
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        name: homeRow.modelData.icon || "gear"
-                                        glyphSize: 18
-                                        token: homeRow.modelData.iconToken || "cyan"
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.alignment: Qt.AlignVCenter
-                                    spacing: 2
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: homeRow.modelData.title
-                                        color: Theme.text
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.weight: Font.Medium
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: homeRow.modelData.description
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 11
-                                        elide: Text.ElideRight
-                                    }
-                                }
-
-                                Icon {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    name: "chevron"
-                                    glyphSize: 15
-                                    token: homeRow.hovered ? "cyan" : "textMuted"
-                                    opacity: homeRow.hovered ? 1.0 : 0.72
-                                }
-                            }
-
-                            MouseArea {
-                                id: rowArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: page.openDetail(homeRow.modelData.detail)
-                            }
+                            objectName: "settingsRow_" + modelData.detail + "_" + index
+                            title: modelData.title
+                            description: modelData.description
+                            icon: modelData.icon
+                            iconToken: modelData.iconToken
+                            showDivider: index < page.homeGroups[1].rows.length - 1
+                            onClicked: page.openDetail(modelData.detail)
                         }
+                    }
+                }
+            }
+
+            // -- AI engine & cloud -----------------------------------
+            LiquidGlassCard {
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 10
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 0
+
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        objectName: "settingsCard_engine"
+                        title: page.homeGroups[3].title
+                        description: page.homeGroups[3].description
+                        icon: page.homeGroups[3].icon
+                        iconToken: page.homeGroups[3].iconToken
+                        showDivider: true
+                        onClicked: page.openDetail("engine")
+                    }
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        objectName: "settingsCard_cloud"
+                        title: page.homeGroups[5].title
+                        description: page.homeGroups[5].description
+                        icon: page.homeGroups[5].icon
+                        iconToken: page.homeGroups[5].iconToken
+                        showDivider: false
+                        onClicked: page.openDetail("cloud")
+                    }
+                }
+            }
+
+            // -- phone server & connections --------------------------
+            LiquidGlassCard {
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 10
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 0
+
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        title: page.homeGroups[7].title
+                        description: page.homeGroups[7].description
+                        icon: page.homeGroups[7].icon
+                        iconToken: page.homeGroups[7].iconToken
+                        showDivider: true
+                        onClicked: page.openDetail("server")
+                    }
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        objectName: "settingsCard_phone_server"
+                        title: "Phone server"
+                        description: "LAN pairing server, PIN and QR"
+                        icon: "server"
+                        iconToken: "warning"
+                        showDivider: true
+                        onClicked: page.openDetail("server")
+                    }
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        objectName: "settingsCard_phone_connections"
+                        title: "Remote & P2P"
+                        description: "Phone Remote, Bluetooth and Internet P2P"
+                        icon: "link"
+                        iconToken: "blue"
+                        showDivider: false
+                        onClicked: page.openDetail("connections")
+                    }
+                }
+            }
+
+            // -- about -----------------------------------------------
+            LiquidGlassCard {
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 10
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 0
+
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        title: page.homeGroups[8].title
+                        description: page.homeGroups[8].description
+                        icon: page.homeGroups[8].icon
+                        iconToken: page.homeGroups[8].iconToken
+                        showDivider: false
+                        onClicked: page.openDetail("about")
                     }
                 }
             }
@@ -805,7 +876,7 @@ Item {
         }
     }
 
-    // -- detail: focused settings with an arrow-only back button ---------
+    // -- detail: focused settings in liquid-glass sections ---------------
     ScrollView {
         id: detailScroll
         objectName: "settingsDetail"
@@ -816,13 +887,15 @@ Item {
         contentWidth: availableWidth
 
         ColumnLayout {
-            width: detailScroll.availableWidth
-            spacing: 12
+            width: Math.min(detailScroll.availableWidth, 860)
+            x: Math.max(0, (detailScroll.availableWidth - width) / 2)
+            spacing: 14
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 2
-                Layout.bottomMargin: 2
+                Layout.topMargin: 4
+                Layout.leftMargin: 2
+                Layout.rightMargin: 2
                 spacing: 12
 
                 Rectangle {
@@ -830,15 +903,23 @@ Item {
                     objectName: "settingsBack"
                     readonly property bool hovered: backArea.containsMouse
 
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
+                    Layout.preferredWidth: 42
+                    Layout.preferredHeight: 42
                     Layout.alignment: Qt.AlignVCenter
-                    radius: 20
+                    radius: 21
                     color: hovered
-                           ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.20)
-                           : Theme.glass
+                           ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.22)
+                           : (Theme.dark
+                              ? Qt.rgba(0.055, 0.145, 0.310, 0.64)
+                              : Qt.rgba(1.0, 1.0, 1.0, 0.72))
                     border.width: 1
-                    border.color: hovered ? Theme.cyan : Theme.glassBorder
+                    border.color: hovered
+                                  ? Theme.cyan
+                                  : (Theme.dark
+                                     ? Qt.rgba(0.62, 0.88, 1.0, 0.36)
+                                     : Qt.rgba(0.50, 0.72, 1.0, 0.54))
+                    Behavior on color { ColorAnimation { duration: 110 } }
+                    Behavior on border.color { ColorAnimation { duration: 110 } }
 
                     Icon {
                         anchors.centerIn: parent
@@ -857,30 +938,17 @@ Item {
                     Accessible.name: "Back"
                 }
 
-                Rectangle {
+                SettingsIconTile {
                     id: detailIconTile
                     objectName: "settingsDetailIcon"
-                    readonly property color accentColor: page.tokenColor(page.activeDetail.iconToken)
+                    glyphObjectName: "settingsDetailIconGlyph"
 
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
+                    Layout.preferredWidth: 46
+                    Layout.preferredHeight: 46
                     Layout.alignment: Qt.AlignVCenter
-                    radius: 12
-                    color: Qt.rgba(detailIconTile.accentColor.r,
-                                   detailIconTile.accentColor.g,
-                                   detailIconTile.accentColor.b, 0.14)
-                    border.width: 1
-                    border.color: Qt.rgba(detailIconTile.accentColor.r,
-                                           detailIconTile.accentColor.g,
-                                           detailIconTile.accentColor.b, 0.38)
-
-                    Icon {
-                        objectName: "settingsDetailIconGlyph"
-                        anchors.centerIn: parent
-                        name: page.activeDetail.icon
-                        glyphSize: 20
-                        token: page.activeDetail.iconToken
-                    }
+                    size: 46
+                    icon: page.activeDetail.icon
+                    token: page.activeDetail.iconToken
                 }
 
                 ColumnLayout {
@@ -909,754 +977,1062 @@ Item {
             }
 
             // -- appearance ----------------------------------------------
-            SettingsCard {
+            LiquidGlassCard {
                 visible: page.detailKey === "appearance"
                 Layout.fillWidth: true
-                spacing: 2
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                SettingChoice {
-                    settingKey: "ui.theme"
-                    title: "Theme"
-                    hint: "Dark, light or follow Windows"
-                    options: ["dark", "light", "system"]
-                    optionIcons: ({
-                        "dark": "moon",
-                        "light": "sun",
-                        "system": "auto"
-                    })
-                    optionDescriptions: ({
-                        "dark": "Dim surfaces, easy on the eyes at night",
-                        "light": "Bright surfaces with dark text",
-                        "system": "Follow Windows' light or dark setting"
-                    })
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 10
+
+                    SettingChoice {
+                        settingKey: "ui.theme"
+                        title: "Theme"
+                        hint: "Dark, light or follow Windows"
+                        options: ["dark", "light", "system"]
+                        optionIcons: ({
+                            "dark": "moon",
+                            "light": "sun",
+                            "system": "auto"
+                        })
+                        optionDescriptions: ({
+                            "dark": "Dim surfaces, easy on the eyes at night",
+                            "light": "Bright surfaces with dark text",
+                            "system": "Follow Windows' light or dark setting"
+                        })
+                    }
                 }
             }
 
             // -- maya dp -------------------------------------------------
-            SettingsCard {
+            LiquidGlassCard {
                 visible: page.detailKey === "avatar"
                 Layout.fillWidth: true
-                spacing: 14
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 18
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 14
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 18
+
+                        Rectangle {
+                            Layout.preferredWidth: 112
+                            Layout.preferredHeight: 112
+                            radius: 56
+                            color: Theme.backgroundDeep
+                            border.width: 2
+                            border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.85)
+
+                            Image {
+                                id: avatarPreview
+                                objectName: "avatarPreview"
+                                anchors.fill: parent
+                                anchors.margins: 5
+                                source: bridge.avatarSource
+                                sourceSize: Qt.size(224, 224)
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                cache: true
+                                visible: status === Image.Ready
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: avatarPreview.status !== Image.Ready
+                                text: "M"
+                                color: Theme.white
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 40
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    text: "Maya profile photo"
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                }
+                                Pill {
+                                    text: bridge.avatarCustom ? "Custom photo" : "Default photo"
+                                    state: bridge.avatarCustom ? "ok" : "neutral"
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "PNG, JPG or WebP. Shown in the sidebar and chat."
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        MButton {
+                            objectName: "avatarChoose"
+                            text: "Choose photo"
+                            iconName: "image"
+                            primary: true
+                            onClicked: bridge.chooseAvatar()
+                        }
+                        MButton {
+                            objectName: "avatarReset"
+                            text: "Reset to default"
+                            subtle: true
+                            enabled: bridge.avatarCustom
+                            onClicked: bridge.resetAvatar()
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+
+            // -- per-page wallpaper --------------------------------------
+            LiquidGlassCard {
+                id: wallpaperCard
+                objectName: "wallpaperDetailCard"
+                visible: page.wallpaperKey.length > 0
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 12
 
                     Rectangle {
-                        Layout.preferredWidth: 112
-                        Layout.preferredHeight: 112
-                        radius: 56
+                        id: wallpaperPreview
+                        objectName: "wallpaperPreview"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 176
+                        radius: 16
+                        clip: true
                         color: Theme.backgroundDeep
-                        border.width: 2
-                        border.color: Qt.rgba(Theme.violet.r, Theme.violet.g, Theme.violet.b, 0.90)
+                        border.width: 1
+                        border.color: page.wallpaperPreviewCustom
+                                      ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.55)
+                                      : Theme.glassBorder
+
+                        // Default blue-neon backdrop shown when no image is set.
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                GradientStop {
+                                    position: 0.0
+                                    color: Theme.dark ? "#071B4C" : "#E8F2FF"
+                                }
+                                GradientStop { position: 0.55; color: Theme.background }
+                                GradientStop { position: 1.0; color: Theme.backgroundDeep }
+                            }
+                        }
 
                         Image {
-                            id: avatarPreview
-                            objectName: "avatarPreview"
                             anchors.fill: parent
-                            anchors.margins: 5
-                            source: bridge.avatarSource
-                            sourceSize: Qt.size(224, 224)
-                            fillMode: Image.PreserveAspectFit
+                            source: "../../ui/assets/bg_maya.png"
+                            fillMode: Image.PreserveAspectCrop
+                            cache: true
+                            opacity: Theme.dark ? 0.98 : 0.20
+                            visible: status === Image.Ready && !page.wallpaperPreviewCustom
+                        }
+
+                        Image {
+                            id: wallpaperPreviewImage
+                            objectName: "wallpaperPreviewImage"
+                            anchors.fill: parent
+                            source: page.wallpaperPreviewSource
+                            sourceSize: Qt.size(960, 420)
+                            fillMode: Image.PreserveAspectCrop
                             smooth: true
                             cache: true
-                            visible: status === Image.Ready
+                            visible: page.wallpaperPreviewCustom && status === Image.Ready
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: page.wallpaperPreviewCustom
+                                     && wallpaperPreviewImage.status === Image.Ready
+                            gradient: Gradient {
+                                GradientStop {
+                                    position: 0.0
+                                    color: Theme.dark
+                                           ? Qt.rgba(0.008, 0.03, 0.09, 0.42)
+                                           : Qt.rgba(0.93, 0.96, 1.0, 0.48)
+                                }
+                                GradientStop {
+                                    position: 0.5
+                                    color: Theme.dark
+                                           ? Qt.rgba(0.008, 0.03, 0.10, 0.28)
+                                           : Qt.rgba(0.94, 0.97, 1.0, 0.36)
+                                }
+                                GradientStop {
+                                    position: 1.0
+                                    color: Theme.dark
+                                           ? Qt.rgba(0.004, 0.015, 0.055, 0.48)
+                                           : Qt.rgba(0.90, 0.95, 1.0, 0.52)
+                                }
+                            }
                         }
 
                         Text {
                             anchors.centerIn: parent
-                            visible: avatarPreview.status !== Image.Ready
-                            text: "M"
-                            color: Theme.white
+                            visible: !page.wallpaperPreviewCustom
+                            text: "Default blue-neon backdrop"
+                            color: Theme.textMuted
                             font.family: Theme.fontFamily
-                            font.pixelSize: 40
-                            font.weight: Font.Bold
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
                         }
                     }
 
-                    ColumnLayout {
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 12
 
-                        RowLayout {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 8
+                            spacing: 4
 
                             Text {
-                                text: "Maya profile photo"
+                                Layout.fillWidth: true
+                                text: page.wallpaperTarget !== null
+                                      ? page.wallpaperTarget.label + " page wallpaper"
+                                      : "Page wallpaper"
                                 color: Theme.text
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                             }
-                            Pill {
-                                text: bridge.avatarCustom ? "Custom photo" : "Default photo"
-                                state: bridge.avatarCustom ? "ok" : "neutral"
+                            Text {
+                                Layout.fillWidth: true
+                                text: page.wallpaperTarget !== null
+                                      ? "Shown only behind the " + page.wallpaperTarget.label
+                                        + " page content. PNG, JPG or WebP."
+                                      : "Shown only behind the page content. PNG, JPG or WebP."
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
                             }
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Choose any PNG, JPG or WebP, then drag and zoom in the circle crop preview. Maya stores it on this laptop and shows it in the sidebar and chat."
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-                }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    MButton {
-                        objectName: "avatarChoose"
-                        text: "Choose photo"
-                        iconName: "image"
-                        primary: true
-                        onClicked: bridge.chooseAvatar()
-                    }
-                    MButton {
-                        objectName: "avatarReset"
-                        text: "Reset to default"
-                        subtle: true
-                        enabled: bridge.avatarCustom
-                        onClicked: bridge.resetAvatar()
-                    }
-                    Item { Layout.fillWidth: true }
-                }
-            }
-
-            // -- per-page wallpaper ---------------------------------------
-            SettingsCard {
-                id: wallpaperCard
-                objectName: "wallpaperDetailCard"
-                visible: page.wallpaperKey.length > 0
-                Layout.fillWidth: true
-                spacing: 14
-
-                Rectangle {
-                    id: wallpaperPreview
-                    objectName: "wallpaperPreview"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 200
-                    radius: 16
-                    clip: true
-                    color: Theme.backgroundDeep
-                    border.width: 1
-                    border.color: page.wallpaperPreviewCustom
-                                  ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.55)
-                                  : Theme.glassBorder
-
-                    // Default blue-neon backdrop shown when no image is set.
-                    Rectangle {
-                        anchors.fill: parent
-                        gradient: Gradient {
-                            GradientStop {
-                                position: 0.0
-                                color: Theme.dark ? "#071B4C" : "#E8F2FF"
-                            }
-                            GradientStop { position: 0.55; color: Theme.background }
-                            GradientStop { position: 1.0; color: Theme.backgroundDeep }
+                        Pill {
+                            objectName: "wallpaperStatusPill"
+                            Layout.alignment: Qt.AlignTop
+                            text: page.wallpaperPreviewCustom ? "Custom wallpaper" : "Default backdrop"
+                            state: page.wallpaperPreviewCustom ? "ok" : "neutral"
                         }
                     }
 
-                    Image {
-                        anchors.fill: parent
-                        source: "../../ui/assets/bg_maya.png"
-                        fillMode: Image.PreserveAspectCrop
-                        cache: true
-                        opacity: Theme.dark ? 0.98 : 0.20
-                        visible: status === Image.Ready && !page.wallpaperPreviewCustom
-                    }
-
-                    Image {
-                        id: wallpaperPreviewImage
-                        objectName: "wallpaperPreviewImage"
-                        anchors.fill: parent
-                        source: page.wallpaperPreviewSource
-                        sourceSize: Qt.size(960, 420)
-                        fillMode: Image.PreserveAspectCrop
-                        smooth: true
-                        cache: true
-                        visible: page.wallpaperPreviewCustom && status === Image.Ready
-                    }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        visible: page.wallpaperPreviewCustom
-                                 && wallpaperPreviewImage.status === Image.Ready
-                        gradient: Gradient {
-                            GradientStop {
-                                position: 0.0
-                                color: Theme.dark
-                                       ? Qt.rgba(0.008, 0.03, 0.09, 0.42)
-                                       : Qt.rgba(0.93, 0.96, 1.0, 0.48)
-                            }
-                            GradientStop {
-                                position: 0.5
-                                color: Theme.dark
-                                       ? Qt.rgba(0.008, 0.03, 0.10, 0.28)
-                                       : Qt.rgba(0.94, 0.97, 1.0, 0.36)
-                            }
-                            GradientStop {
-                                position: 1.0
-                                color: Theme.dark
-                                       ? Qt.rgba(0.004, 0.015, 0.055, 0.48)
-                                       : Qt.rgba(0.90, 0.95, 1.0, 0.52)
-                            }
-                        }
-                    }
-
-                    Text {
-                        anchors.centerIn: parent
-                        visible: !page.wallpaperPreviewCustom
-                        text: "Default blue-neon backdrop"
-                        color: Theme.textMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-
-                    ColumnLayout {
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 4
+                        spacing: 10
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: page.wallpaperTarget !== null
-                                  ? page.wallpaperTarget.label + " page wallpaper"
-                                  : "Page wallpaper"
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
+                        MButton {
+                            objectName: "wallpaperChoose"
+                            text: "Choose image"
+                            iconName: "image"
+                            primary: true
+                            onClicked: bridge.chooseWallpaper(page.wallpaperKey)
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: page.wallpaperTarget !== null
-                                  ? "Shown only behind the " + page.wallpaperTarget.label
-                                    + " page content. Choose a PNG, JPG, JPEG, WebP, BMP or GIF image; Maya keeps a copy and leaves your original file untouched."
-                                  : "Shown only behind the page content. Choose a PNG, JPG, JPEG, WebP, BMP or GIF image."
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
+                        MButton {
+                            objectName: "wallpaperReset"
+                            text: "Reset to default"
+                            subtle: true
+                            enabled: page.wallpaperPreviewCustom
+                            onClicked: bridge.resetWallpaper(page.wallpaperKey)
                         }
+                        Item { Layout.fillWidth: true }
                     }
-
-                    Pill {
-                        objectName: "wallpaperStatusPill"
-                        Layout.alignment: Qt.AlignTop
-                        text: page.wallpaperPreviewCustom ? "Custom wallpaper" : "Default backdrop"
-                        state: page.wallpaperPreviewCustom ? "ok" : "neutral"
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    MButton {
-                        objectName: "wallpaperChoose"
-                        text: "Choose image"
-                        iconName: "image"
-                        primary: true
-                        onClicked: bridge.chooseWallpaper(page.wallpaperKey)
-                    }
-                    MButton {
-                        objectName: "wallpaperReset"
-                        text: "Reset to default"
-                        subtle: true
-                        enabled: page.wallpaperPreviewCustom
-                        onClicked: bridge.resetWallpaper(page.wallpaperKey)
-                    }
-                    Item { Layout.fillWidth: true }
                 }
             }
 
             // -- startup & tray ------------------------------------------
-            SettingsCard {
+            LiquidGlassCard {
                 visible: page.detailKey === "startup"
                 Layout.fillWidth: true
-                spacing: 2
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                SettingToggle {
-                    settingKey: "ui.close_to_tray"
-                    title: "Close to tray"
-                    hint: "Keep Maya running in the notification area"
-                }
-                SettingToggle {
-                    settingKey: "ui.minimize_to_tray"
-                    title: "Minimize to tray"
-                    hint: "Hide from the taskbar when minimized"
-                }
-                SettingToggle {
-                    settingKey: "ui.start_minimized"
-                    title: "Start minimized"
-                    hint: "Open Maya in the tray at launch"
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
+
+                    SettingToggle {
+                        settingKey: "ui.close_to_tray"
+                        title: "Close to tray"
+                        hint: "Keep Maya running in the notification area"
+                    }
+                    SettingToggle {
+                        settingKey: "ui.minimize_to_tray"
+                        title: "Minimize to tray"
+                        hint: "Hide from the taskbar when minimized"
+                    }
+                    SettingToggle {
+                        settingKey: "ui.start_minimized"
+                        title: "Start minimized"
+                        hint: "Open Maya in the tray at launch"
+                    }
                 }
             }
 
             // -- AI engine -----------------------------------------------
-            SettingsCard {
+            Text {
+                visible: page.detailKey === "engine"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "CONNECTION"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
                 visible: page.detailKey === "engine"
                 Layout.fillWidth: true
-                spacing: 2
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                SettingToggle {
-                    settingKey: "engine.enabled"
-                    title: "Local engine"
-                    hint: "Use Lemonade on this laptop for chat and lessons"
-                }
-                SettingField {
-                    settingKey: "engine.host"
-                    title: "Engine address"
-                    hint: "Local Lemonade server URL"
-                    placeholder: "http://localhost:13305"
-                }
-                SettingField {
-                    settingKey: "engine.model"
-                    title: "Model"
-                    hint: "Local model name"
-                    mono: true
-                }
-                SettingChoice {
-                    settingKey: "engine.hardware"
-                    title: "Hardware"
-                    hint: "Auto picks the fastest available backend"
-                    options: ["auto", "cpu", "gpu", "npu"]
-                    optionIcons: ({
-                        "auto": "auto",
-                        "cpu": "chip",
-                        "gpu": "bolt",
-                        "npu": "chip"
-                    })
-                    optionLabels: ({
-                        "auto": "Auto",
-                        "cpu": "CPU",
-                        "gpu": "GPU",
-                        "npu": "NPU"
-                    })
-                    optionDescriptions: ({
-                        "auto": "Picks the fastest available backend",
-                        "cpu": "Always run on CPU",
-                        "gpu": "Use the graphics card",
-                        "npu": "Use the neural processor"
-                    })
-                }
-                SettingField {
-                    settingKey: "engine.npu_model"
-                    title: "NPU model"
-                    hint: "Model used when hardware is NPU"
-                    mono: true
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 24
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
 
-                    SettingField {
-                        settingKey: "engine.temperature"
-                        title: "Temperature"
-                        hint: "0.0 to 2.0"
-                        numeric: true
+                    SettingToggle {
+                        settingKey: "engine.enabled"
+                        title: "Local engine"
+                        hint: "Use Lemonade on this laptop for chat and lessons"
                     }
                     SettingField {
-                        settingKey: "engine.max_tokens"
-                        title: "Max tokens"
-                        hint: "64 to 4096"
-                        numeric: true
+                        settingKey: "engine.host"
+                        title: "Engine address"
+                        hint: "Local Lemonade server URL"
+                        placeholder: "http://localhost:13305"
+                    }
+                    SettingField {
+                        settingKey: "engine.model"
+                        title: "Model"
+                        hint: "Local model name"
+                        mono: true
+                    }
+                }
+            }
+
+            Text {
+                visible: page.detailKey === "engine"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "GENERATION"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
+                visible: page.detailKey === "engine"
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
+
+                    SettingChoice {
+                        settingKey: "engine.hardware"
+                        title: "Hardware"
+                        hint: "Auto picks the fastest available backend"
+                        options: ["auto", "cpu", "gpu", "npu"]
+                        optionIcons: ({
+                            "auto": "auto",
+                            "cpu": "chip",
+                            "gpu": "bolt",
+                            "npu": "chip"
+                        })
+                        optionLabels: ({
+                            "auto": "Auto",
+                            "cpu": "CPU",
+                            "gpu": "GPU",
+                            "npu": "NPU"
+                        })
+                        optionDescriptions: ({
+                            "auto": "Picks the fastest available backend",
+                            "cpu": "Always run on CPU",
+                            "gpu": "Use the graphics card",
+                            "npu": "Use the neural processor"
+                        })
+                    }
+                    SettingField {
+                        settingKey: "engine.npu_model"
+                        title: "NPU model"
+                        hint: "Model used when hardware is NPU"
+                        mono: true
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        SettingField {
+                            settingKey: "engine.temperature"
+                            title: "Temperature"
+                            hint: "0.0 to 2.0"
+                            numeric: true
+                        }
+                        SettingField {
+                            settingKey: "engine.max_tokens"
+                            title: "Max tokens"
+                            hint: "64 to 4096"
+                            numeric: true
+                        }
                     }
                 }
             }
 
             // -- voice & wake --------------------------------------------
-            SettingsCard {
+            Text {
+                visible: page.detailKey === "voice"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "WAKE"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
                 visible: page.detailKey === "voice"
                 Layout.fillWidth: true
-                spacing: 2
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                SettingToggle {
-                    settingKey: "wake.enabled"
-                    title: "Wake listening"
-                    hint: "Allow 'Maya Maya Maya' / clap wake"
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
+
+                    SettingToggle {
+                        settingKey: "wake.enabled"
+                        title: "Wake listening"
+                        hint: "Allow 'Maya Maya Maya' / clap wake"
+                    }
+                    SettingField {
+                        settingKey: "wake.name"
+                        title: "Wake phrase"
+                        hint: "What you say to wake Maya"
+                    }
+                    SettingField {
+                        settingKey: "wake.reply"
+                        title: "Wake reply"
+                        hint: "Spoken reply after waking"
+                    }
                 }
-                SettingField {
-                    settingKey: "wake.name"
-                    title: "Wake phrase"
-                    hint: "What you say to wake Maya"
-                }
-                SettingField {
-                    settingKey: "wake.reply"
-                    title: "Wake reply"
-                    hint: "Spoken reply after waking"
-                }
-                SettingChoice {
-                    settingKey: "voice.tts.engine"
-                    title: "Text-to-speech"
-                    hint: "Auto picks the best local voice"
-                    options: ["auto", "kuyil", "piper", "sapi"]
-                    accentToken: "violet"
-                    optionIcons: ({
-                        "auto": "auto",
-                        "kuyil": "volume",
-                        "piper": "mic",
-                        "sapi": "waveform"
-                    })
-                    optionLabels: ({
-                        "auto": "Auto",
-                        "kuyil": "Kuyil",
-                        "piper": "Piper",
-                        "sapi": "SAPI"
-                    })
-                    optionDescriptions: ({
-                        "auto": "Picks the best local voice",
-                        "kuyil": "Local Kuyil voice",
-                        "piper": "Local Piper voice",
-                        "sapi": "Windows built-in speech"
-                    })
-                }
-                SettingField {
-                    settingKey: "voice.tts.volume"
-                    title: "Speech volume"
-                    hint: "0 to 100"
-                    numeric: true
+            }
+
+            Text {
+                visible: page.detailKey === "voice"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "SPEECH"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
+                visible: page.detailKey === "voice"
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
+
+                    SettingChoice {
+                        settingKey: "voice.tts.engine"
+                        title: "Text-to-speech"
+                        hint: "Auto picks the best local voice"
+                        options: ["auto", "kuyil", "piper", "sapi"]
+                        accentToken: "violet"
+                        optionIcons: ({
+                            "auto": "auto",
+                            "kuyil": "volume",
+                            "piper": "mic",
+                            "sapi": "waveform"
+                        })
+                        optionLabels: ({
+                            "auto": "Auto",
+                            "kuyil": "Kuyil",
+                            "piper": "Piper",
+                            "sapi": "SAPI"
+                        })
+                        optionDescriptions: ({
+                            "auto": "Picks the best local voice",
+                            "kuyil": "Local Kuyil voice",
+                            "piper": "Local Piper voice",
+                            "sapi": "Windows built-in speech"
+                        })
+                    }
+                    SettingField {
+                        settingKey: "voice.tts.volume"
+                        title: "Speech volume"
+                        hint: "0 to 100"
+                        numeric: true
+                    }
                 }
             }
 
             // -- cloud AI ------------------------------------------------
-            SettingsCard {
+            LiquidGlassCard {
                 visible: page.detailKey === "cloud"
                 Layout.fillWidth: true
-                spacing: 10
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                Text {
-                    Layout.fillWidth: true
-                    text: "Offline by default. Only when you switch Chat to Cloud does the current message leave this laptop. The key is stored in .env, never in settings.yaml."
-                    color: Theme.textMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                    wrapMode: Text.WordWrap
-                }
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 10
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Pill {
-                        text: bridge.cloudConfigured ? "Key saved" : "No key"
-                        state: bridge.cloudConfigured ? "ok" : "neutral"
-                    }
-                    Pill {
-                        text: bridge.cloudAvailable ? "Ready" : "Not ready"
-                        state: bridge.cloudAvailable ? "ok" : "warn"
-                    }
-                    Item { Layout.fillWidth: true }
-                }
-
-                SettingToggle {
-                    settingKey: "cloud.enabled"
-                    title: "Allow cloud AI"
-                    hint: "When off, every request stays on this laptop"
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    MTextField {
-                        id: keyField
+                    RowLayout {
                         Layout.fillWidth: true
-                        echoMode: TextInput.Password
-                        placeholderText: "Paste a Gemini API key (AIzaâ€¦)"
-                        onAccepted: page.saveCloudKey()
+                        spacing: 8
+
+                        Pill {
+                            text: bridge.cloudConfigured ? "Key saved" : "No key"
+                            state: bridge.cloudConfigured ? "ok" : "neutral"
+                        }
+                        Pill {
+                            text: bridge.cloudAvailable ? "Ready" : "Not ready"
+                            state: bridge.cloudAvailable ? "ok" : "warn"
+                        }
+                        Item { Layout.fillWidth: true }
                     }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Offline by default. The Gemini key is used only when Chat is switched to Cloud and is stored in .env, never in settings.yaml."
+                        color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+
+                    SettingToggle {
+                        settingKey: "cloud.enabled"
+                        title: "Allow cloud AI"
+                        hint: "When off, every request stays on this laptop"
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        MTextField {
+                            id: keyField
+                            Layout.fillWidth: true
+                            echoMode: TextInput.Password
+                            placeholderText: "Paste a Gemini API key (AIza…)"
+                            onAccepted: page.saveCloudKey()
+                        }
+                        MButton {
+                            small: true
+                            text: "Save key"
+                            iconName: "key"
+                            onClicked: page.saveCloudKey()
+                        }
+                    }
+
                     MButton {
+                        objectName: "cloudAdvancedToggle"
                         small: true
-                        text: "Save key"
-                        iconName: "key"
-                        onClicked: page.saveCloudKey()
+                        subtle: true
+                        text: page.showPromptAdvanced
+                              ? "Hide system prompt"
+                              : "Advanced · system prompt"
+                        iconName: "sliders"
+                        onClicked: page.showPromptAdvanced = !page.showPromptAdvanced
                     }
-                }
 
-                Text {
-                    text: "Gemini system prompt"
-                    color: Theme.textMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Item {
+                    ColumnLayout {
+                        visible: page.showPromptAdvanced
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 96
+                        spacing: 8
 
-                        ScrollView {
-                            id: promptScroll
-                            anchors.fill: parent
-                            clip: true
-                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                            contentWidth: availableWidth
+                        Text {
+                            text: "Gemini system prompt"
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                        }
 
-                            TextArea {
-                                id: promptArea
-                                width: promptScroll.availableWidth
-                                text: String(bridge.settingsData["cloud.system_prompt"] || "")
-                                color: Theme.text
-                                wrapMode: TextEdit.Wrap
-                                selectByMouse: true
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                padding: 10
-                                background: Rectangle {
-                                    radius: 10
-                                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
-                                    border.width: 1
-                                    border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.12)
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 88
+
+                                ScrollView {
+                                    id: promptScroll
+                                    anchors.fill: parent
+                                    clip: true
+                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                    contentWidth: availableWidth
+
+                                    TextArea {
+                                        id: promptArea
+                                        width: promptScroll.availableWidth
+                                        text: String(bridge.settingsData["cloud.system_prompt"] || "")
+                                        color: Theme.text
+                                        wrapMode: TextEdit.Wrap
+                                        selectByMouse: true
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        padding: 10
+                                        background: Rectangle {
+                                            radius: 10
+                                            color: Theme.dark
+                                                ? Qt.rgba(0.02, 0.07, 0.17, 0.38)
+                                                : Qt.rgba(1.0, 1.0, 1.0, 0.56)
+                                            border.width: 1
+                                            border.color: promptArea.activeFocus
+                                                          ? Theme.cyan
+                                                          : Theme.glassBorder
+                                        }
+                                    }
+                                }
+
+                                // Custom placeholder: the Basic TextArea placeholder
+                                // width binding loops when wrapMode is Wrap inside a
+                                // ScrollView, so hide it and draw this overlay instead.
+                                Text {
+                                    objectName: "promptPlaceholder"
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.leftMargin: 14
+                                    anchors.rightMargin: 14
+                                    anchors.topMargin: 10
+                                    text: "Optional instruction sent with each cloud request"
+                                    color: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.85)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                    visible: promptArea.text.length === 0 && !promptArea.activeFocus
                                 }
                             }
-                        }
 
-                        // Custom placeholder: the Basic TextArea placeholder
-                        // width binding loops when wrapMode is Wrap inside a
-                        // ScrollView, so hide it and draw this overlay instead.
-                        Text {
-                            objectName: "promptPlaceholder"
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.leftMargin: 14
-                            anchors.rightMargin: 14
-                            anchors.topMargin: 10
-                            text: "Optional instruction sent with each cloud request"
-                            color: Qt.rgba(Theme.textMuted.r, Theme.textMuted.g, Theme.textMuted.b, 0.85)
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            wrapMode: Text.WordWrap
-                            visible: promptArea.text.length === 0 && !promptArea.activeFocus
+                            MButton {
+                                small: true
+                                text: "Save prompt"
+                                Layout.alignment: Qt.AlignTop
+                                onClicked: page.saveCloudPrompt()
+                            }
                         }
-                    }
-
-                    MButton {
-                        small: true
-                        text: "Save prompt"
-                        Layout.alignment: Qt.AlignTop
-                        onClicked: page.saveCloudPrompt()
                     }
                 }
             }
 
             // -- permissions & auto-lock ---------------------------------
-            SettingsCard {
+            Text {
+                visible: page.detailKey === "permissions"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "ACTIONS"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
                 visible: page.detailKey === "permissions"
                 Layout.fillWidth: true
-                spacing: 10
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                SettingChoice {
-                    settingKey: "permissions.read"
-                    title: "Read files"
-                    hint: "Reading files outside Maya's folders"
-                    options: ["allow", "ask", "deny"]
-                    accentToken: "online"
-                    optionIcons: ({
-                        "allow": "shield",
-                        "ask": "lock",
-                        "deny": "stop"
-                    })
-                    optionDescriptions: ({
-                        "allow": "Allow without asking",
-                        "ask": "Ask every time before reading",
-                        "deny": "Block this action"
-                    })
-                }
-                SettingChoice {
-                    settingKey: "permissions.edit"
-                    title: "Edit files"
-                    options: ["allow", "ask", "deny"]
-                    accentToken: "online"
-                    optionIcons: ({
-                        "allow": "shield",
-                        "ask": "lock",
-                        "deny": "stop"
-                    })
-                    optionDescriptions: ({
-                        "allow": "Allow without asking",
-                        "ask": "Ask every time before editing",
-                        "deny": "Block this action"
-                    })
-                }
-                SettingChoice {
-                    settingKey: "permissions.delete"
-                    title: "Delete files"
-                    options: ["allow", "ask", "deny"]
-                    accentToken: "online"
-                    optionIcons: ({
-                        "allow": "shield",
-                        "ask": "lock",
-                        "deny": "stop"
-                    })
-                    optionDescriptions: ({
-                        "allow": "Allow without asking",
-                        "ask": "Ask every time before deleting",
-                        "deny": "Block this action"
-                    })
-                }
-                SettingChoice {
-                    settingKey: "permissions.shell"
-                    title: "Run commands"
-                    options: ["allow", "ask", "deny"]
-                    accentToken: "online"
-                    optionIcons: ({
-                        "allow": "shield",
-                        "ask": "lock",
-                        "deny": "stop"
-                    })
-                    optionDescriptions: ({
-                        "allow": "Allow without asking",
-                        "ask": "Ask every time before running",
-                        "deny": "Block this action"
-                    })
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 20
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 14
 
-                    SettingField {
-                        settingKey: "security.watchdog.idle_lock_minutes"
-                        title: "Idle lock (minutes)"
-                        hint: "0 disables"
-                        numeric: true
+                    SettingChoice {
+                        settingKey: "permissions.read"
+                        title: "Read files"
+                        hint: "Reading files outside Maya's folders"
+                        options: ["allow", "ask", "deny"]
+                        accentToken: "online"
+                        optionIcons: ({
+                            "allow": "shield",
+                            "ask": "lock",
+                            "deny": "stop"
+                        })
+                        optionDescriptions: ({
+                            "allow": "Allow without asking",
+                            "ask": "Ask every time before reading",
+                            "deny": "Block this action"
+                        })
                     }
-                    SettingField {
-                        settingKey: "security.watchdog.max_session_minutes"
-                        title: "Max session (minutes)"
-                        hint: "0 disables"
-                        numeric: true
+                    SettingChoice {
+                        settingKey: "permissions.edit"
+                        title: "Edit files"
+                        options: ["allow", "ask", "deny"]
+                        accentToken: "online"
+                        optionIcons: ({
+                            "allow": "shield",
+                            "ask": "lock",
+                            "deny": "stop"
+                        })
+                        optionDescriptions: ({
+                            "allow": "Allow without asking",
+                            "ask": "Ask every time before editing",
+                            "deny": "Block this action"
+                        })
+                    }
+                    SettingChoice {
+                        settingKey: "permissions.delete"
+                        title: "Delete files"
+                        options: ["allow", "ask", "deny"]
+                        accentToken: "online"
+                        optionIcons: ({
+                            "allow": "shield",
+                            "ask": "lock",
+                            "deny": "stop"
+                        })
+                        optionDescriptions: ({
+                            "allow": "Allow without asking",
+                            "ask": "Ask every time before deleting",
+                            "deny": "Block this action"
+                        })
+                    }
+                    SettingChoice {
+                        settingKey: "permissions.shell"
+                        title: "Run commands"
+                        options: ["allow", "ask", "deny"]
+                        accentToken: "online"
+                        optionIcons: ({
+                            "allow": "shield",
+                            "ask": "lock",
+                            "deny": "stop"
+                        })
+                        optionDescriptions: ({
+                            "allow": "Allow without asking",
+                            "ask": "Ask every time before running",
+                            "deny": "Block this action"
+                        })
+                    }
+                }
+            }
+
+            Text {
+                visible: page.detailKey === "permissions"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "AUTO-LOCK"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
+                visible: page.detailKey === "permissions"
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        SettingField {
+                            settingKey: "security.watchdog.idle_lock_minutes"
+                            title: "Idle lock (minutes)"
+                            hint: "0 disables"
+                            numeric: true
+                        }
+                        SettingField {
+                            settingKey: "security.watchdog.max_session_minutes"
+                            title: "Max session (minutes)"
+                            hint: "0 disables"
+                            numeric: true
+                        }
                     }
                 }
             }
 
             // -- phone server --------------------------------------------
-            SettingsCard {
+            Text {
+                visible: page.detailKey === "server"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "PHONE SERVER"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
                 visible: page.detailKey === "server"
                 Layout.fillWidth: true
-                spacing: 2
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                SettingToggle {
-                    settingKey: "server.enabled"
-                    title: "LAN phone server"
-                    hint: "Local pairing server for the Maya phone app"
-                }
-                SettingToggle {
-                    settingKey: "server.auto_start"
-                    title: "Start server with Maya"
-                    hint: "Launch the phone server at startup"
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 20
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
 
-                    SettingField {
-                        settingKey: "server.host"
-                        title: "Bind host"
-                        hint: "0.0.0.0 or localhost"
+                    SettingToggle {
+                        settingKey: "server.enabled"
+                        title: "LAN phone server"
+                        hint: "Local pairing server for the Maya phone app"
                     }
-                    SettingField {
-                        settingKey: "server.port"
-                        title: "Port"
-                        numeric: true
+                    SettingToggle {
+                        settingKey: "server.auto_start"
+                        title: "Start server with Maya"
+                        hint: "Launch the phone server at startup"
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        SettingField {
+                            settingKey: "server.host"
+                            title: "Bind host"
+                            hint: "0.0.0.0 or localhost"
+                        }
+                        SettingField {
+                            settingKey: "server.port"
+                            title: "Port"
+                            numeric: true
+                        }
                     }
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 20
+            }
 
-                    SettingField {
-                        settingKey: "server.pin_ttl_seconds"
-                        title: "PIN TTL (s)"
-                        numeric: true
-                    }
-                    SettingField {
-                        settingKey: "server.qr_ttl_seconds"
-                        title: "QR TTL (s)"
-                        numeric: true
+            Text {
+                visible: page.detailKey === "server"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "PAIRING & EXPIRY"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
+                visible: page.detailKey === "server"
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        SettingField {
+                            settingKey: "server.pin_ttl_seconds"
+                            title: "PIN TTL (s)"
+                            numeric: true
+                        }
+                        SettingField {
+                            settingKey: "server.qr_ttl_seconds"
+                            title: "QR TTL (s)"
+                            numeric: true
+                        }
                     }
                 }
             }
 
             // -- phone remote & connections ------------------------------
-            SettingsCard {
+            Text {
+                visible: page.detailKey === "connections"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
+                text: "REMOTE & P2P"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
                 visible: page.detailKey === "connections"
                 Layout.fillWidth: true
-                spacing: 2
+                strong: true
+                autoHeight: true
+                pad: 16
 
-                SettingToggle {
-                    settingKey: "phone_remote.enabled"
-                    title: "Phone Remote"
-                    hint: "View and control a paired phone over local Wi-Fi"
-                }
-                SettingToggle {
-                    settingKey: "bluetooth_remote.enabled"
-                    title: "Bluetooth Remote"
-                    hint: "Control the phone over Bluetooth"
-                }
-                SettingToggle {
-                    settingKey: "p2p.enabled"
-                    title: "Internet P2P"
-                    hint: "Direct WebRTC link with approvals"
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 8
+
+                    SettingToggle {
+                        settingKey: "phone_remote.enabled"
+                        title: "Phone Remote"
+                        hint: "View and control a paired phone over local Wi-Fi"
+                    }
+                    SettingToggle {
+                        settingKey: "bluetooth_remote.enabled"
+                        title: "Bluetooth Remote"
+                        hint: "Control the phone over Bluetooth"
+                    }
+                    SettingToggle {
+                        settingKey: "p2p.enabled"
+                        title: "Internet P2P"
+                        hint: "Direct WebRTC link with approvals"
+                    }
                 }
             }
 
             // -- about ---------------------------------------------------
-            SettingsCard {
+            LiquidGlassCard {
                 visible: page.detailKey === "about"
                 Layout.fillWidth: true
-                spacing: 0
+                strong: true
+                autoHeight: true
+                pad: 18
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 14
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 12
 
-                    Rectangle {
-                        Layout.preferredWidth: 44
-                        Layout.preferredHeight: 44
-                        radius: 14
-                        color: Theme.primary
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 14
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: "M"
-                            color: Theme.onPrimary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 20
-                            font.weight: Font.Bold
+                        NeonLogo {
+                            size: 46
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Maya AI · v" + bridge.version
+                                color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Local-first desktop app · QML interface"
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
                         }
                     }
 
-                    ColumnLayout {
+                    Rectangle {
                         Layout.fillWidth: true
-                        spacing: 3
+                        height: 1
+                        color: Theme.glassBorder
+                        opacity: 0.6
+                    }
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Maya AI Â· v" + bridge.version
-                            color: Theme.text
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Icon {
+                            name: "file"
+                            glyphSize: 14
+                            token: "textMuted"
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Local-first desktop app Â· QML interface Â· settings: " + bridge.settingsPath
+                            text: "Settings file: " + bridge.settingsPath
                             color: Theme.textMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
@@ -1666,7 +2042,7 @@ Item {
                 }
             }
 
-            Item { Layout.preferredHeight: 4 }
+            Item { Layout.preferredHeight: 8 }
         }
     }
 }
