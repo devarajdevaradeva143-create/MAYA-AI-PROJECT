@@ -1,6 +1,13 @@
 # Release builds use R8 + resource shrinking; debug stays unminified.
 -dontwarn org.bouncycastle.**
 
+# Retrofit reads suspend response types from the Continuation generic
+# signature. Without this R8 prunes unused response DTOs (e.g.
+# DeviceStatusResponse) and rewrites the signature to Object, so the call fails
+# with "Unable to create converter for class java.lang.Object" before it is
+# sent.
+-keep class com.devaraj.maya.data.remote.** { *; }
+
 # WebRTC (com.infobip:google-webrtc) exposes org.webrtc classes to native/JNI;
 # the AAR contains only org.webrtc classes (no com.infobip.* bytecode).
 -keep class org.webrtc.** { *; }

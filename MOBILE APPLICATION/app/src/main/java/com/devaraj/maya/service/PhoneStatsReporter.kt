@@ -18,9 +18,10 @@ import java.io.File
  * Reads the phone's own battery/storage/RAM/CPU and reports it to the paired laptop.
  *
  * The Monitor screen used to be the only sender, so the laptop card froze at
- * whatever value was last shown there. The accessibility service now calls
- * [send] on a timer, which keeps the laptop's "Paired Phones" card live while
- * the app is connected in the background.
+ * whatever value was last shown there. Now the app process heartbeat
+ * ([com.devaraj.maya.MayaApp]) also calls [send] every [INTERVAL_MS] while
+ * connected, so the laptop's "Paired Phones" card stays live without the
+ * Accessibility service. The Monitor page still reports every 2 s while open.
  */
 object PhoneStatsReporter {
     const val INTERVAL_MS = 30_000L

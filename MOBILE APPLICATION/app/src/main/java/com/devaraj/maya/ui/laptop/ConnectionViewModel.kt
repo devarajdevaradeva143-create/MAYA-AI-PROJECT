@@ -8,22 +8,28 @@ import com.devaraj.maya.data.remote.ConnectionRepository
 import com.devaraj.maya.data.remote.ConnectionState
 import com.devaraj.maya.data.remote.PairingRepository
 import com.devaraj.maya.domain.model.Device
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Laptop tab state + app-start auto-connect (plan §14.2). Auto-connect only
- * runs when the user enabled it on the saved device. The active connection
- * mode decides the host: USB always uses 127.0.0.1 (adb reverse).
+ * Laptop connection state + auto-connect. The saved device is reconnected on
+ * app start, on resume and after drops, so the phone keeps reporting monitor
+ * telemetry without the user re-pairing. The active connection mode decides
+ * the host: USB always uses 127.0.0.1 (adb reverse).
  */
 class ConnectionViewModel(
     private val connectionRepository: ConnectionRepository,
     private val pairingRepository: PairingRepository,
     private val settingsStore: SettingsStore,
 ) : ViewModel() {
+
+    private var reconnectJob: Job? = null
 
     val connection: StateFlow<ConnectionState> = connectionRepository.state
 
@@ -33,8 +39,16 @@ class ConnectionViewModel(
     init {
         viewModelScope.launch {
             val last = connectionRepository.lastDevice()
-            if (last?.autoConnect == true) {
+            if (last != null) {
                 connectionRepository.connectWithRetry(last, hostFor(last))
+            }
+        }
+        // Keep retrying quietly while the app is alive and the laptop comes
+        // back, so the monitor heartbeat never stays stuck offline.
+        viewModelScope.launch {
+            while (isActive) {
+                delay(RECONNECT_INTERVAL_MS)
+                reconnectIfNeeded()
             }
         }
     }
@@ -43,6 +57,18 @@ class ConnectionViewModel(
         viewModelScope.launch {
             val device = devices.value.firstOrNull() ?: connectionRepository.lastDevice() ?: return@launch
             connectionRepository.connect(device, hostFor(device))
+        }
+    }
+
+    /** Retry the saved device when the app resumes or the laptop was offline. */
+    fun reconnectIfNeeded() {
+        val state = connectionRepository.state.value
+        if (state is ConnectionState.Checking || state is ConnectionState.Connected) return
+        if (state is ConnectionState.NeedsPairing) return
+        if (reconnectJob?.isActive == true) return
+        reconnectJob = viewModelScope.launch {
+            val device = connectionRepository.lastDevice() ?: return@launch
+            connectionRepository.connectWithRetry(device, hostFor(device))
         }
     }
 
@@ -73,6 +99,10 @@ class ConnectionViewModel(
             val device = devices.value.firstOrNull() ?: connectionRepository.lastDevice() ?: return@launch
             connectionRepository.setAutoConnect(device.id, enabled)
         }
+    }
+
+    private companion object {
+        const val RECONNECT_INTERVAL_MS = 15_000L
     }
 
     class Factory(
