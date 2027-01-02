@@ -540,7 +540,7 @@ def test_qml_header_top_bar_sources() -> None:
     assert "visible: !headerArea.onChat" in standard_header
 
     # Chat mockup top bar (Screenshot 2027-01-01 032721.png): NeonLogo +
-    # MAYA AI wordmark, no avatar, no subtitle, no visible theme/gear.
+    # MAYA AI wordmark, no avatar, no subtitle, no theme toggle.
     assert "NeonLogo" in chat_header
     assert 'objectName: "chatHeaderLogo"' in chat_header
     assert "avatarSource" not in chat_header
@@ -551,8 +551,20 @@ def test_qml_header_top_bar_sources() -> None:
     assert chat_header.index('text: "MAYA"') < chat_header.index('text: "AI"')
     assert "cycleTheme" not in chat_header
     assert "themeArea" not in chat_header
-    assert "gearArea" not in chat_header
     assert 'bridge.navigate("settings")' not in chat_header
+
+    # Chat quick menu gear: personas, new chat and chat lock.
+    assert 'objectName: "chatSettingsButton"' in chat_header
+    assert 'name: "gear"' in chat_header
+    assert 'objectName: "chatMenuPopup"' in chat_header
+    assert 'text: "Maya"' in chat_header
+    assert 'text: "English Teacher"' in chat_header
+    assert 'text: "New Chat"' in chat_header
+    assert 'text: "Chat Lock"' in chat_header
+    assert 'bridge.setPersona("maya")' in chat_header
+    assert 'bridge.setPersona("teacher")' in chat_header
+    assert "bridge.newChat()" in chat_header
+    assert "bridge.lockNow()" in chat_header
 
     # Live status, Wi-Fi glyph, thin vertical divider and split date/time.
     assert "appWindow.statusLabel" in chat_header
@@ -623,6 +635,21 @@ def test_qml_header_top_bar_chat_only_live_and_controls(shell, qapp) -> None:
 
     def click_item(item: QQuickItem) -> None:
         center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        window_h = shell.window.height()
+        if 16 > center.y() or center.y() > window_h - 16:
+            node = item.parentItem()
+            while node is not None:
+                if (node.property("contentY") is not None
+                        and node.property("contentHeight") is not None):
+                    scroll_y = float(node.property("contentY"))
+                    node.setProperty(
+                        "contentY",
+                        max(0.0, scroll_y + center.y() - window_h / 2),
+                    )
+                    drain(qapp, 0.12)
+                    break
+                node = node.parentItem()
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
         QTest.mouseClick(
             shell.window,
             Qt.MouseButton.LeftButton,
@@ -836,9 +863,22 @@ def test_qml_settings_classic_format_sources() -> None:
         assert f'settingKey: "{key}"' in text, key
     assert "cloud.system_prompt" in text
     assert "saveCloudKey(" in text
+    assert 'objectName: "settingsPairingPin"' in text
+    assert 'objectName: "settingsPairingQr"' in text
+    assert 'objectName: "settingsPairingStatus"' in text
+    assert "bridge.ensurePairingReady()" in text
+    assert "bridge.pairingPin" in text
+    assert "bridge.pairingQrSource" in text
+    assert "bridge.generatePairingPin()" in text
+    assert "bridge.generatePairingQr()" in text
+    assert "bridge.startServer()" in text
+    assert "bridge.stopServer()" in text
     assert "Maya DP" in text
     assert "chooseAvatar(" in text
     assert "resetAvatar(" in text
+    assert "Your DP" in text
+    assert "chooseUserAvatar(" in text
+    assert "resetUserAvatar(" in text
     assert "Wallpaper" in text
     assert "chooseWallpaper(" in text
     assert "resetWallpaper(" in text
@@ -848,6 +888,11 @@ def test_qml_settings_classic_format_sources() -> None:
     crop_dialog = qml_dir() / "components" / "AvatarCropDialog.qml"
     assert crop_dialog.is_file()
     assert "AvatarCropDialog" in (qml_dir() / "main.qml").read_text(encoding="utf-8")
+    wallpaper_crop_dialog = qml_dir() / "components" / "WallpaperCropDialog.qml"
+    assert wallpaper_crop_dialog.is_file()
+    assert "WallpaperCropDialog" in (qml_dir() / "main.qml").read_text(encoding="utf-8")
+    assert "wallpaperOrderCrop" in text
+    assert "Image.PreserveAspectFit" in text
 
     # Mobile-style home rows: every row (and group header) carries a valid glyph.
     home_text = text.split("readonly property var homeGroups:", 1)[1].split(
@@ -858,7 +903,7 @@ def test_qml_settings_classic_format_sources() -> None:
     for icon in home_icons:
         assert icon in GLYPH_NAMES, icon
     row_objects = re.findall(r'\{[^{}]*"detail"\s*:[^{}]*\}', home_text)
-    assert len(row_objects) == 40
+    assert len(row_objects) == 41
     for row_object in row_objects:
         assert '"icon"' in row_object, row_object
 
@@ -932,6 +977,64 @@ def test_qml_settings_home_detail_and_arrow_back(shell, qapp) -> None:
     assert shell.errors == []
 
 
+def test_qml_settings_home_shows_four_top_rows_without_appearance_root(
+    shell, qapp
+) -> None:
+    from PySide6.QtQuick import QQuickItem
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def collect_nav_rows(root: QQuickItem) -> list[QQuickItem]:
+        rows: list[QQuickItem] = []
+        try:
+            is_nav_row = root.property("showDivider") is not None
+        except Exception:  # noqa: BLE001 - items without a showDivider property
+            is_nav_row = False
+        if is_nav_row:
+            rows.append(root)
+        for child in root.childItems():
+            rows.extend(collect_nav_rows(child))
+        return rows
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "settingsPage")
+    assert page is not None
+    home = find_item(page, "settingsHome")
+    assert home is not None
+
+    appearance_card = find_item(home, "settingsCard_appearance")
+    assert appearance_card is not None
+    appearance_rows = collect_nav_rows(appearance_card)
+    assert [row.objectName() for row in appearance_rows] == [
+        "settingsRow_appearance_0",
+        "settingsRow_user_avatar_1",
+        "settingsRow_avatar_2",
+        "settingsCard_wallpaper",
+    ]
+    assert [row.property("title") for row in appearance_rows] == [
+        "Theme",
+        "Your DP",
+        "Maya DP",
+        "Wallpaper",
+    ]
+    assert [row.property("showDivider") for row in appearance_rows] == [
+        True,
+        True,
+        True,
+        False,
+    ]
+    assert "Appearance" not in [row.property("title") for row in appearance_rows]
+    assert shell.errors == []
+
+
 def test_qml_settings_choice_cards_select_and_persist(shell, qapp) -> None:
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtQuick import QQuickItem
@@ -948,6 +1051,21 @@ def test_qml_settings_choice_cards_select_and_persist(shell, qapp) -> None:
 
     def click_item(item: QQuickItem) -> None:
         center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        window_h = shell.window.height()
+        if 16 > center.y() or center.y() > window_h - 16:
+            node = item.parentItem()
+            while node is not None:
+                if (node.property("contentY") is not None
+                        and node.property("contentHeight") is not None):
+                    scroll_y = float(node.property("contentY"))
+                    node.setProperty(
+                        "contentY",
+                        max(0.0, scroll_y + center.y() - window_h / 2),
+                    )
+                    drain(qapp, 0.12)
+                    break
+                node = node.parentItem()
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
         QTest.mouseClick(
             shell.window,
             Qt.MouseButton.LeftButton,
@@ -1338,7 +1456,7 @@ def test_qml_avatar_larger_custom_from_settings(
     page = find_item(shell.window.contentItem(), "settingsPage")
     assert page is not None
     home = find_item(page, "settingsHome")
-    row = find_item(home, "settingsRow_avatar_1")
+    row = find_item(home, "settingsRow_avatar_2")
     assert row is not None
     center = row.mapToScene(QPointF(row.width() / 2, row.height() / 2))
     QTest.mouseClick(
@@ -1384,6 +1502,21 @@ def test_qml_avatar_larger_custom_from_settings(
 
     def click_item(item: QQuickItem) -> None:
         center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        window_h = shell.window.height()
+        if 16 > center.y() or center.y() > window_h - 16:
+            node = item.parentItem()
+            while node is not None:
+                if (node.property("contentY") is not None
+                        and node.property("contentHeight") is not None):
+                    scroll_y = float(node.property("contentY"))
+                    node.setProperty(
+                        "contentY",
+                        max(0.0, scroll_y + center.y() - window_h / 2),
+                    )
+                    drain(qapp, 0.12)
+                    break
+                node = node.parentItem()
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
         QTest.mouseClick(
             shell.window,
             Qt.MouseButton.LeftButton,
@@ -1458,6 +1591,202 @@ def test_qml_avatar_larger_custom_from_settings(
     assert shell.repo.data["ui.avatar_path"] == ""
     assert not saved_path.exists()
     assert shell.bridge.avatarSource == default_url.toString()
+    assert shell.errors == []
+
+
+def test_qml_user_dp_select_crop_chat_and_reset(
+    shell, qapp, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QPointF, Qt, QUrl
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    from app import paths
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+
+    assert "ui.user_avatar_path" in set(writable_keys())
+    assert shell.bridge.userAvatarSource == ""
+    assert shell.bridge.userAvatarCustom is False
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def url_text(value: Any) -> str:
+        return value.toString() if hasattr(value, "toString") else str(value)
+
+    def click_item(item: QQuickItem) -> None:
+        center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        window_h = shell.window.height()
+        if 16 > center.y() or center.y() > window_h - 16:
+            node = item.parentItem()
+            while node is not None:
+                if (node.property("contentY") is not None
+                        and node.property("contentHeight") is not None):
+                    scroll_y = float(node.property("contentY"))
+                    node.setProperty(
+                        "contentY",
+                        max(0.0, scroll_y + center.y() - window_h / 2),
+                    )
+                    drain(qapp, 0.12)
+                    break
+                node = node.parentItem()
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(
+            shell.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            center.toPoint(),
+        )
+        drain(qapp, 0.12)
+
+    # A Maya custom DP already set must stay untouched by user DP changes.
+    maya_source = tmp_path / "maya.png"
+    maya_image = QImage(120, 120, QImage.Format.Format_ARGB32)
+    maya_image.fill(QColor("#22aa66"))
+    assert maya_image.save(str(maya_source))
+    assert shell.bridge.applyAvatarFile(str(maya_source)) is True
+    maya_saved = Path(QUrl(shell.bridge.avatarSource).toLocalFile())
+    assert shell.bridge.avatarCustom is True
+    assert maya_saved.is_file()
+
+    # Settings → Appearance exposes a "Your DP" detail with a default icon.
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    content = shell.window.contentItem()
+    page = find_item(content, "settingsPage")
+    assert page is not None
+    home = find_item(page, "settingsHome")
+    row = find_item(home, "settingsRow_user_avatar_1")
+    assert row is not None
+    click_item(row)
+    assert page.property("detailKey") == "user_avatar"
+    preview = find_item(page, "userAvatarPreview")
+    assert preview is not None
+    assert url_text(preview.property("source")) == ""
+    reset_btn = find_item(page, "userAvatarReset")
+    assert reset_btn is not None and bool(reset_btn.property("enabled")) is False
+
+    # Bad files are rejected and do not affect either photo.
+    bad = tmp_path / "not-an-image.png"
+    bad.write_bytes(b"hello")
+    assert shell.bridge.applyUserAvatarFile(str(bad)) is False
+    assert shell.bridge.userAvatarCustom is False
+    assert shell.bridge.avatarCustom is True
+
+    # Red/blue split photo so the saved centre pixel proves the crop.
+    source = tmp_path / "user-photo.png"
+    image = QImage(160, 100, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#2e9bff"))
+    painter = QPainter(image)
+    painter.fillRect(0, 0, 80, 100, QColor("#e53935"))
+    painter.end()
+    assert image.save(str(source))
+
+    def fake_dialog(*_args: Any, **_kwargs: Any) -> tuple[str, str]:
+        return str(source), "Images (*.png *.jpg)"
+
+    monkeypatch.setattr(
+        "PySide6.QtWidgets.QFileDialog.getOpenFileName",
+        staticmethod(fake_dialog),
+    )
+
+    shell.bridge.chooseUserAvatar()
+    drain(qapp, 0.12)
+    assert shell.bridge.avatarCropActive is True
+    assert shell.bridge.avatarCropTarget == "user"
+    assert shell.bridge.userAvatarCustom is False
+    assert shell.bridge.userAvatarSource == ""
+    dialog = find_item(content, "avatarCropDialog")
+    assert dialog is not None and bool(dialog.property("visible")) is True
+    title = find_item(dialog, "avatarCropTitle")
+    assert title is not None and title.property("text") == "Crop your DP"
+    crop_preview_path = Path(QUrl(shell.bridge.avatarCropSource).toLocalFile())
+    assert crop_preview_path.is_file()
+    assert crop_preview_path.parent == tmp_path / "avatar"
+
+    cancel_btn = find_item(dialog, "avatarCropCancel")
+    assert cancel_btn is not None
+    click_item(cancel_btn)
+    assert shell.bridge.avatarCropActive is False
+    assert dialog.property("visible") is False
+    assert not crop_preview_path.exists()
+    assert shell.bridge.userAvatarCustom is False
+    assert shell.bridge.avatarCropTarget == "maya"
+
+    # Choose again, crop the left red half and save.
+    shell.bridge.chooseUserAvatar()
+    drain(qapp, 0.12)
+    assert shell.bridge.avatarCropActive is True
+    dialog = find_item(content, "avatarCropDialog")
+    assert dialog is not None and bool(dialog.property("visible")) is True
+    dialog.setProperty("zoom", 2.0)
+    dialog.setProperty("centerX", 0.25)
+    dialog.setProperty("centerY", 0.5)
+    drain(qapp, 0.05)
+    save_btn = find_item(dialog, "avatarCropSave")
+    assert save_btn is not None
+    click_item(save_btn)
+    assert shell.bridge.avatarCropActive is False
+    assert dialog.property("visible") is False
+    assert shell.bridge.userAvatarCustom is True
+    user_url = QUrl(shell.bridge.userAvatarSource)
+    user_saved = Path(user_url.toLocalFile())
+    assert user_saved.is_file()
+    assert user_saved.parent == tmp_path / "avatar"
+    assert user_saved.name.startswith("user_avatar_")
+    assert shell.repo.data["ui.user_avatar_path"] == str(user_saved)
+    saved_image = QImage(str(user_saved))
+    assert saved_image.width() == 512 and saved_image.height() == 512
+    assert saved_image.hasAlphaChannel()
+    assert saved_image.pixelColor(0, 0).alpha() == 0
+    center_pixel = saved_image.pixelColor(256, 256)
+    assert center_pixel.alpha() > 200
+    assert center_pixel.red() > 180 and center_pixel.blue() < 120
+    assert not list((tmp_path / "avatar").glob("avatar_crop_preview_*.png"))
+    assert url_text(preview.property("source")) == user_url.toString()
+    assert bool(reset_btn.property("enabled")) is True
+
+    # Maya DP is completely separate from the user DP.
+    assert shell.repo.data["ui.avatar_path"] == str(maya_saved)
+    assert Path(QUrl(shell.bridge.avatarSource).toLocalFile()) == maya_saved
+    assert maya_saved.is_file()
+
+    # User messages in Chat show the user DP instead of the fallback glyph.
+    shell.bridge.navigate("chat")
+    drain(qapp, 0.10)
+    shell.bridge.sendMessage("Eppadi irukka?")
+    assert wait_until(
+        qapp,
+        lambda: not shell.bridge.chatBusy and len(shell.bridge.chatMessages) == 2,
+    )
+    drain(qapp, 0.12)
+    avatar_image = find_item(shell.window.contentItem(), "chatUserAvatarImage")
+    assert avatar_image is not None
+    assert url_text(avatar_image.property("source")) == user_url.toString()
+    assert wait_until(qapp, lambda: bool(avatar_image.property("visible")))
+    glyph = find_item(shell.window.contentItem(), "chatUserFallbackGlyph")
+    assert glyph is not None
+    assert bool(glyph.property("visible")) is False
+
+    # Reset restores the default glyph, removes only the user copy and
+    # leaves Maya's DP untouched.
+    shell.bridge.resetUserAvatar()
+    drain(qapp, 0.12)
+    assert shell.bridge.userAvatarCustom is False
+    assert shell.bridge.userAvatarSource == ""
+    assert shell.repo.data["ui.user_avatar_path"] == ""
+    assert not user_saved.exists()
+    assert maya_saved.is_file()
+    assert shell.bridge.avatarCustom is True
+    assert url_text(avatar_image.property("source")) == ""
+    assert wait_until(qapp, lambda: bool(glyph.property("visible")))
     assert shell.errors == []
 
 
@@ -1605,6 +1934,21 @@ def test_qml_wallpaper_settings_detail_backdrop_and_reset(
 
     def click_item(item: QQuickItem) -> None:
         center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        window_h = shell.window.height()
+        if 16 > center.y() or center.y() > window_h - 16:
+            node = item.parentItem()
+            while node is not None:
+                if (node.property("contentY") is not None
+                        and node.property("contentHeight") is not None):
+                    scroll_y = float(node.property("contentY"))
+                    node.setProperty(
+                        "contentY",
+                        max(0.0, scroll_y + center.y() - window_h / 2),
+                    )
+                    drain(qapp, 0.12)
+                    break
+                node = node.parentItem()
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
         QTest.mouseClick(
             shell.window,
             Qt.MouseButton.LeftButton,
@@ -1634,27 +1978,24 @@ def test_qml_wallpaper_settings_detail_backdrop_and_reset(
     assert find_item(page, "settingsRow_wallpaper_world_explorer_0") is None
     for index, target in enumerate(WALLPAPER_PAGE_KEYS):
         assert (
-            find_item(home, f"settingsRow_wallpaper_{target}_{index}") is not None
+            find_item(home, f"settingsRow_wallpaper_{target}_{index}") is None
         ), target
 
-    row = find_item(home, "settingsRow_wallpaper_chat_0")
+    row = find_item(home, "settingsCard_wallpaper")
     assert row is not None
     click_item(row)
-    assert page.property("detailKey") == "wallpaper_chat"
+    assert page.property("detailKey") == "wallpaper"
     assert bool(home.property("visible")) is False
     detail = find_item(page, "settingsDetail")
     assert detail is not None and bool(detail.property("visible")) is True
-    assert find_item(page, "settingsDetailIconGlyph").property("name") == "chat"
+    assert find_item(page, "settingsDetailIconGlyph").property("name") == "image"
 
-    preview = find_item(page, "wallpaperPreviewImage")
-    pill = find_item(page, "wallpaperStatusPill")
-    reset = find_item(page, "wallpaperReset")
-    choose = find_item(page, "wallpaperChoose")
-    assert preview is not None and pill is not None
-    assert reset is not None and choose is not None
+    preview = find_item(page, "wallpaperOrderPreviewImage")
+    pages_card = find_item(page, "wallpaperOrderPagesCard")
+    choose = find_item(page, "wallpaperOrderChoose")
+    assert preview is not None and pages_card is not None and choose is not None
     assert url_text(preview.property("source")) == ""
-    assert pill.property("text") == "Default backdrop"
-    assert bool(reset.property("enabled")) is False
+    assert bool(pages_card.property("visible")) is False
 
     calls: dict[str, Any] = {}
 
@@ -1668,8 +2009,20 @@ def test_qml_wallpaper_settings_detail_backdrop_and_reset(
         staticmethod(fake_dialog),
     )
     click_item(choose)
-    assert calls["title"] == "Choose Chat wallpaper"
+    assert calls["title"] == "Choose wallpaper image"
     assert calls["filter"] == "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
+    assert page.property("pendingWallpaperPath") == str(source)
+    assert url_text(preview.property("source")) == QUrl.fromLocalFile(str(source)).toString()
+    assert bool(pages_card.property("visible")) is True
+    crop_btn = find_item(page, "wallpaperOrderCrop")
+    assert crop_btn is not None and bool(crop_btn.property("visible")) is True
+
+    tile_chat = find_item(page, "wallpaperPageTile_chat")
+    assert tile_chat is not None
+    click_item(tile_chat)
+    apply = find_item(page, "wallpaperOrderApply")
+    assert apply is not None
+    click_item(apply)
     assert shell.bridge.wallpaperCustom["chat"] is True
     stored_url = QUrl(shell.bridge.wallpaperSources["chat"])
     stored = Path(stored_url.toLocalFile())
@@ -1678,10 +2031,8 @@ def test_qml_wallpaper_settings_detail_backdrop_and_reset(
     assert stored.read_bytes() == original
     assert source.is_file() and source.read_bytes() == original
     assert shell.repo.data["ui.wallpaper_chat"] == str(stored)
-    assert url_text(preview.property("source")) == stored_url.toString()
-    assert pill.property("text") == "Custom wallpaper"
-    assert bool(reset.property("enabled")) is True
     assert ("Chat wallpaper updated", "ok") in toasts
+    assert page.property("pendingWallpaperPath") == ""
     drain(qapp, 0.12)
 
     # Chat gets the wallpaper behind its content immediately.
@@ -1733,12 +2084,15 @@ def test_qml_wallpaper_settings_detail_backdrop_and_reset(
     assert back is not None
     click_item(back)
     assert page.property("detailKey") == ""
-    row = find_item(page, "settingsRow_wallpaper_chat_0")
-    assert row is not None
-    click_item(row)
+    assert find_item(page, "settingsCard_wallpaper") is not None
+
+    # Per-page detail remains available internally; verify its reset control.
+    page.setProperty("detailKey", "wallpaper_chat")
+    drain(qapp, 0.12)
     assert page.property("detailKey") == "wallpaper_chat"
     pill = find_item(page, "wallpaperStatusPill")
     reset = find_item(page, "wallpaperReset")
+    assert pill is not None and reset is not None
     assert pill.property("text") == "Custom wallpaper"
     assert bool(reset.property("enabled")) is True
     click_item(reset)
@@ -2047,6 +2401,57 @@ def test_qml_phone_remote_pairing_gate_and_classic_features(
     assert shell.errors == []
 
 
+def test_qml_settings_phone_server_pairing_ui(shell, qapp) -> None:
+    def find_item(root, name):
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    bridge = shell.bridge
+    bridge.navigate("settings")
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "settingsPage")
+    assert page is not None
+    page.setProperty("detailKey", "server")
+    drain(qapp, 0.08)
+
+    status = find_item(page, "settingsPairingStatus")
+    start = find_item(page, "settingsPairingStart")
+    stop = find_item(page, "settingsPairingStop")
+    pin = find_item(page, "settingsPairingPin")
+    qr = find_item(page, "settingsPairingQr")
+    assert all(item is not None for item in (status, start, stop, pin, qr))
+    assert status.property("text") == "Stopped"
+    assert start.property("visible") is True
+    assert stop.property("visible") is False
+    assert pin.isVisible() is False
+    assert qr.isVisible() is False
+
+    bridge._server_running = True
+    bridge._server_address = "http://192.168.1.5:8420"
+    bridge._server_status_text = "Running · http://192.168.1.5:8420"
+    bridge._pairing_pin = "654321"
+    bridge._pairing_pin_seconds = 45
+    bridge._pairing_qr_active = True
+    bridge._pairing_qr_source = ""
+    bridge._pairing_qr_seconds = 30
+    bridge.serverChanged.emit()
+    bridge.pairingChanged.emit()
+    drain(qapp, 0.12)
+
+    assert status.property("text") == "Online"
+    assert start.property("visible") is False
+    assert stop.property("visible") is True
+    assert pin.isVisible() is True
+    assert pin.property("text") == "654321"
+    assert qr.isVisible() is True
+    assert shell.errors == []
+
+
 def test_bridge_ensure_pairing_ready_generates_pin_and_qr(shell, monkeypatch) -> None:
     bridge = shell.bridge
     calls: list[str] = []
@@ -2212,3 +2617,337 @@ def test_qml_dir_env_override(monkeypatch, tmp_path) -> None:
     assert qml_dir() == override
     monkeypatch.delenv("MAYA_QML_DIR", raising=False)
     assert (qml_dir() / "main.qml").is_file()
+
+
+def test_qml_settings_security_row_opens_security_page(shell, qapp) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "settingsPage")
+    assert page is not None
+    home = find_item(page, "settingsHome")
+    row = find_item(home, "settingsCard_security")
+    assert row is not None
+    center = row.mapToScene(QPointF(row.width() / 2, row.height() / 2))
+    QTest.mouseClick(
+        shell.window,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        center.toPoint(),
+    )
+    drain(qapp, 0.15)
+    assert shell.bridge.page == "security"
+    assert shell.errors == []
+
+
+def test_qml_wallpaper_choose_image_then_multi_select_pages(
+    shell, qapp, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QPointF, Qt, QUrl
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    from app import paths
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def click_item(item: QQuickItem) -> None:
+        center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        window_h = shell.window.height()
+        if 16 > center.y() or center.y() > window_h - 16:
+            node = item.parentItem()
+            while node is not None:
+                if (node.property("contentY") is not None
+                        and node.property("contentHeight") is not None):
+                    scroll_y = float(node.property("contentY"))
+                    node.setProperty(
+                        "contentY",
+                        max(0.0, scroll_y + center.y() - window_h / 2),
+                    )
+                    drain(qapp, 0.12)
+                    break
+                node = node.parentItem()
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(
+            shell.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            center.toPoint(),
+        )
+        drain(qapp, 0.12)
+
+    def url_text(value: Any) -> str:
+        return value.toString() if hasattr(value, "toString") else str(value)
+
+    source = tmp_path / "shared-wallpaper.png"
+    image = QImage(320, 180, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#2e9bff"))
+    painter = QPainter(image)
+    painter.fillRect(0, 0, 160, 180, QColor("#e53935"))
+    painter.end()
+    assert image.save(str(source))
+    original = source.read_bytes()
+
+    toasts: list[tuple[str, str]] = []
+    shell.bridge.toast.connect(lambda message, kind: toasts.append((message, kind)))
+
+    calls: dict[str, Any] = {}
+
+    def fake_dialog(*args: Any, **_kwargs: Any) -> tuple[str, str]:
+        calls["title"] = args[1]
+        calls["filter"] = args[3]
+        return str(source), ""
+
+    monkeypatch.setattr(
+        "PySide6.QtWidgets.QFileDialog.getOpenFileName",
+        staticmethod(fake_dialog),
+    )
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "settingsPage")
+    assert page is not None
+    home = find_item(page, "settingsHome")
+    wallpaper_row = find_item(home, "settingsCard_wallpaper")
+    assert wallpaper_row is not None
+    click_item(wallpaper_row)
+    assert page.property("detailKey") == "wallpaper"
+    assert find_item(page, "settingsDetailIconGlyph").property("name") == "image"
+
+    pages_card = find_item(page, "wallpaperOrderPagesCard")
+    assert pages_card is not None
+    assert bool(pages_card.property("visible")) is False
+    preview = find_item(page, "wallpaperOrderPreviewImage")
+    assert preview is not None
+    assert url_text(preview.property("source")) == ""
+
+    choose = find_item(page, "wallpaperOrderChoose")
+    assert choose is not None
+    click_item(choose)
+    assert calls["title"] == "Choose wallpaper image"
+    assert calls["filter"] == "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"
+    assert page.property("pendingWallpaperPath") == str(source)
+    assert bool(pages_card.property("visible")) is True
+    expected_url = QUrl.fromLocalFile(str(source)).toString()
+    assert url_text(preview.property("source")) == expected_url
+
+    tile_chat = find_item(page, "wallpaperPageTile_chat")
+    tile_security = find_item(page, "wallpaperPageTile_security")
+    tile_voice = find_item(page, "wallpaperPageTile_voice")
+    assert tile_chat is not None and tile_security is not None and tile_voice is not None
+    assert bool(tile_chat.property("selected")) is False
+    assert bool(tile_security.property("selected")) is False
+
+    click_item(tile_chat)
+    click_item(tile_security)
+    assert bool(tile_chat.property("selected")) is True
+    assert bool(tile_security.property("selected")) is True
+    assert bool(tile_voice.property("selected")) is False
+
+    apply = find_item(page, "wallpaperOrderApply")
+    assert apply is not None
+    assert bool(apply.property("enabled")) is True
+    click_item(apply)
+
+    assert shell.bridge.wallpaperCustom["chat"] is True
+    assert shell.bridge.wallpaperCustom["security"] is True
+    assert shell.bridge.wallpaperCustom["voice"] is False
+    chat_stored = Path(QUrl(shell.bridge.wallpaperSources["chat"]).toLocalFile())
+    security_stored = Path(
+        QUrl(shell.bridge.wallpaperSources["security"]).toLocalFile()
+    )
+    assert chat_stored.is_file() and chat_stored.read_bytes() == original
+    assert security_stored.is_file() and security_stored.read_bytes() == original
+    assert chat_stored != security_stored
+    assert str(chat_stored) == shell.repo.data["ui.wallpaper_chat"]
+    assert str(security_stored) == shell.repo.data["ui.wallpaper_security"]
+    assert not shell.repo.data.get("ui.wallpaper_voice")
+    assert source.is_file() and source.read_bytes() == original
+    assert page.property("pendingWallpaperPath") == ""
+    assert bool(pages_card.property("visible")) is False
+    assert ("Wallpaper applied to 2 pages", "ok") in toasts
+    assert shell.errors == []
+
+
+def test_qml_wallpaper_full_preview_optional_crop(
+    shell, qapp, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QPointF, Qt, QUrl
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
+
+    from app import paths
+
+    monkeypatch.setattr(paths, "data_root", lambda: tmp_path)
+
+    def find_item(root: QQuickItem, name: str) -> QQuickItem | None:
+        if root.objectName() == name:
+            return root
+        for child in root.childItems():
+            found = find_item(child, name)
+            if found is not None:
+                return found
+        return None
+
+    def click_item(item: QQuickItem) -> None:
+        center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        window_h = shell.window.height()
+        if 16 > center.y() or center.y() > window_h - 16:
+            node = item.parentItem()
+            while node is not None:
+                if (node.property("contentY") is not None
+                        and node.property("contentHeight") is not None):
+                    scroll_y = float(node.property("contentY"))
+                    node.setProperty(
+                        "contentY",
+                        max(0.0, scroll_y + center.y() - window_h / 2),
+                    )
+                    drain(qapp, 0.12)
+                    break
+                node = node.parentItem()
+            center = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        QTest.mouseClick(
+            shell.window,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            center.toPoint(),
+        )
+        drain(qapp, 0.12)
+
+    def url_text(value: Any) -> str:
+        return value.toString() if hasattr(value, "toString") else str(value)
+
+    source = tmp_path / "landscape.png"
+    image = QImage(600, 400, QImage.Format.Format_ARGB32)
+    image.fill(QColor("#2e9bff"))
+    painter = QPainter(image)
+    painter.fillRect(0, 0, 300, 400, QColor("#e53935"))
+    painter.end()
+    assert image.save(str(source))
+    original = source.read_bytes()
+
+    toasts: list[tuple[str, str]] = []
+    shell.bridge.toast.connect(lambda message, kind: toasts.append((message, kind)))
+    saved_crops: list[str] = []
+    shell.bridge.wallpaperCropSaved.connect(saved_crops.append)
+
+    def fake_dialog(*args: Any, **_kwargs: Any) -> tuple[str, str]:
+        return str(source), ""
+
+    monkeypatch.setattr(
+        "PySide6.QtWidgets.QFileDialog.getOpenFileName",
+        staticmethod(fake_dialog),
+    )
+
+    shell.bridge.navigate("settings")
+    drain(qapp, 0.12)
+    page = find_item(shell.window.contentItem(), "settingsPage")
+    assert page is not None
+    home = find_item(page, "settingsHome")
+    wallpaper_row = find_item(home, "settingsCard_wallpaper")
+    assert wallpaper_row is not None
+    click_item(wallpaper_row)
+    assert page.property("detailKey") == "wallpaper"
+
+    click_item(find_item(page, "wallpaperOrderChoose"))
+    preview = find_item(page, "wallpaperOrderPreviewImage")
+    assert preview is not None
+    assert url_text(preview.property("source")) == QUrl.fromLocalFile(str(source)).toString()
+    # Full image is shown with PreserveAspectFit (no crop on selection);
+    # the static source test verifies the fill mode.
+    assert page.property("pendingWallpaperCropped") is False
+
+    crop_btn = find_item(page, "wallpaperOrderCrop")
+    assert crop_btn is not None
+    assert bool(crop_btn.property("visible")) is True
+    assert crop_btn.property("text") == "Edit / Crop"
+
+    # Open the crop dialog, then cancel: original preview stays untouched.
+    click_item(crop_btn)
+    assert shell.bridge.wallpaperCropActive is True
+    content = shell.window.contentItem()
+    dialog = find_item(content, "wallpaperCropDialog")
+    assert dialog is not None and bool(dialog.property("visible")) is True
+    assert find_item(dialog, "wallpaperCropTitle").property("text") == "Crop wallpaper"
+    crop_image = find_item(dialog, "wallpaperCropImage")
+    assert crop_image is not None
+    assert url_text(crop_image.property("source")) == shell.bridge.wallpaperCropSource
+    crop_preview_path = Path(QUrl(shell.bridge.wallpaperCropSource).toLocalFile())
+    assert crop_preview_path.is_file()
+    click_item(find_item(dialog, "wallpaperCropCancel"))
+    assert shell.bridge.wallpaperCropActive is False
+    assert not crop_preview_path.exists()
+    assert page.property("pendingWallpaperPath") == str(source)
+    assert page.property("pendingWallpaperCropped") is False
+    assert url_text(preview.property("source")) == QUrl.fromLocalFile(str(source)).toString()
+    assert crop_btn.property("text") == "Edit / Crop"
+
+    # Crop again and save: 16:9 cropped PNG becomes the draft image.
+    click_item(crop_btn)
+    assert shell.bridge.wallpaperCropActive is True
+    click_item(find_item(dialog, "wallpaperCropSave"))
+    assert shell.bridge.wallpaperCropActive is False
+    assert len(saved_crops) == 1
+    cropped_path = Path(saved_crops[0])
+    assert cropped_path.is_file()
+    cropped_image = QImage(str(cropped_path))
+    assert not cropped_image.isNull()
+    assert (cropped_image.width(), cropped_image.height()) == (1920, 1080)
+    assert page.property("pendingWallpaperPath") == str(cropped_path)
+    assert page.property("pendingWallpaperCropped") is True
+    assert url_text(preview.property("source")) == QUrl.fromLocalFile(str(cropped_path)).toString()
+    assert crop_btn.property("text") == "Edit crop"
+    assert source.read_bytes() == original
+
+    # Reopening crop and cancelling keeps the earlier saved crop.
+    click_item(crop_btn)
+    assert shell.bridge.wallpaperCropActive is True
+    click_item(find_item(dialog, "wallpaperCropCancel"))
+    assert shell.bridge.wallpaperCropActive is False
+    assert page.property("pendingWallpaperPath") == str(cropped_path)
+    assert page.property("pendingWallpaperCropped") is True
+    assert cropped_path.is_file()
+
+    # Apply the cropped image to two pages only.
+    cropped_bytes = cropped_path.read_bytes()
+    click_item(find_item(page, "wallpaperPageTile_chat"))
+    click_item(find_item(page, "wallpaperPageTile_voice"))
+    click_item(find_item(page, "wallpaperOrderApply"))
+    assert shell.bridge.wallpaperCustom["chat"] is True
+    assert shell.bridge.wallpaperCustom["voice"] is True
+    assert shell.bridge.wallpaperCustom["security"] is False
+    chat_stored = Path(QUrl(shell.bridge.wallpaperSources["chat"]).toLocalFile())
+    voice_stored = Path(QUrl(shell.bridge.wallpaperSources["voice"]).toLocalFile())
+    assert chat_stored != voice_stored
+    assert chat_stored.read_bytes() == cropped_bytes
+    assert voice_stored.read_bytes() == cropped_bytes
+    assert page.property("pendingWallpaperPath") == ""
+    assert not cropped_path.exists()
+    assert ("Wallpaper applied to 2 pages", "ok") in toasts
+    assert shell.errors == []
+
+    # Bridge validation for bad crop input.
+    assert shell.bridge.prepareWallpaperCrop(str(tmp_path / "missing.png")) is False
+    assert shell.bridge.applyWallpaperCrop(0.5, 0.5, 1.0) is False
+    assert shell.errors == []

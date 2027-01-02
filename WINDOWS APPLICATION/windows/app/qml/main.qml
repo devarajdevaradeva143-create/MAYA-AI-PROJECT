@@ -688,6 +688,122 @@ ApplicationWindow {
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
                             }
+
+                            // Chat quick menu: personas, new chat and chat lock.
+                            Rectangle {
+                                id: chatMenuButton
+                                objectName: "chatSettingsButton"
+                                width: 32
+                                height: 32
+                                radius: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: chatMenuArea.containsMouse || chatMenuPopup.opened
+                                       ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.22)
+                                       : "transparent"
+                                border.width: 1
+                                border.color: chatMenuArea.containsMouse || chatMenuPopup.opened
+                                              ? Theme.cyan : "transparent"
+                                Behavior on color { ColorAnimation { duration: 110 } }
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "gear"
+                                    glyphSize: 18
+                                    token: chatMenuArea.containsMouse || chatMenuPopup.opened
+                                           ? "cyan" : "text"
+                                }
+                                MouseArea {
+                                    id: chatMenuArea
+                                    objectName: "chatSettingsButtonArea"
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    Accessible.name: "Chat menu"
+                                    onClicked: {
+                                        if (chatMenuPopup.opened) {
+                                            chatMenuPopup.close()
+                                        } else {
+                                            chatMenuPopup.open()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Popup {
+                            id: chatMenuPopup
+                            objectName: "chatMenuPopup"
+                            width: 232
+                            padding: 6
+                            modal: false
+                            focus: true
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                            x: Math.max(0, chatHeaderBar.width - width - 4)
+                            y: chatHeaderBar.height + 6
+
+                            background: Rectangle {
+                                radius: 16
+                                color: Theme.surfaceHigh
+                                border.width: 1
+                                border.color: Theme.glassBorderStrong
+                            }
+
+                            contentItem: Column {
+                                spacing: 2
+
+                                MButton {
+                                    objectName: "chatMenuMaya"
+                                    width: chatMenuPopup.width - 12
+                                    small: true
+                                    subtle: true
+                                    text: "Maya"
+                                    checked: bridge.chatPersona === "maya"
+                                    enabled: !bridge.chatBusy
+                                    onClicked: {
+                                        bridge.setPersona("maya")
+                                        chatMenuPopup.close()
+                                    }
+                                }
+                                MButton {
+                                    objectName: "chatMenuTeacher"
+                                    width: chatMenuPopup.width - 12
+                                    small: true
+                                    subtle: true
+                                    iconName: "book"
+                                    text: "English Teacher"
+                                    checked: bridge.chatPersona === "teacher"
+                                    enabled: !bridge.chatBusy
+                                    onClicked: {
+                                        bridge.setPersona("teacher")
+                                        chatMenuPopup.close()
+                                    }
+                                }
+                                MButton {
+                                    objectName: "chatMenuNewChat"
+                                    width: chatMenuPopup.width - 12
+                                    small: true
+                                    subtle: true
+                                    iconName: "chat"
+                                    text: "New Chat"
+                                    enabled: !bridge.chatBusy
+                                    onClicked: {
+                                        bridge.newChat()
+                                        chatMenuPopup.close()
+                                    }
+                                }
+                                MButton {
+                                    objectName: "chatMenuLock"
+                                    width: chatMenuPopup.width - 12
+                                    small: true
+                                    subtle: true
+                                    iconName: "lock"
+                                    text: "Chat Lock"
+                                    onClicked: {
+                                        bridge.lockNow()
+                                        chatMenuPopup.close()
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1040,6 +1156,12 @@ ApplicationWindow {
     AvatarCropDialog {
         anchors.fill: parent
         z: 180
+    }
+
+    // -- wallpapers 16:9 crop dialog -----------------------------------
+    WallpaperCropDialog {
+        anchors.fill: parent
+        z: 185
     }
 
     // -- lock overlay --------------------------------------------------

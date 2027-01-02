@@ -84,6 +84,26 @@ def test_wallpaper_keys_round_trip_and_validate(
     assert repo.backups() == backups_before
 
 
+def test_user_avatar_setting_round_trip_and_validate(
+    repo: SettingsRepository,
+) -> None:
+    assert "ui.user_avatar_path" in writable_keys()
+    value = r"C:\Maya AI\avatar\user_avatar_1.png"
+    repo.update({"ui.user_avatar_path": value})
+    assert repo.get("ui.user_avatar_path") == value
+
+    reopened = SettingsRepository(repo.path, repo.backup_dir)
+    assert reopened.get("ui.user_avatar_path") == value
+
+    repo.update({"ui.user_avatar_path": "   "})
+    assert repo.get("ui.user_avatar_path") == ""
+
+    before = repo.path.read_bytes()
+    with pytest.raises(SettingsError, match="ui.user_avatar_path"):
+        repo.update({"ui.user_avatar_path": "x" * 501})
+    assert repo.path.read_bytes() == before
+
+
 def test_get_returns_plain_values(repo: SettingsRepository) -> None:
     assert repo.get("ui.theme") == "system"
     assert repo.get("server.port") == 8420

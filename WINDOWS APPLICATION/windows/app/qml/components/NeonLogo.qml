@@ -53,25 +53,32 @@ Item {
         border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.48)
     }
 
-    // Stylised "M" monogram + spark.
+    // Avatar photo inside the glass disc (same photo as the sidebar profile).
+    // Falls back to the "M" monogram while the image loads or is missing.
+    Image {
+        id: logoAvatar
+        objectName: "neonLogoAvatarImage"
+        anchors.centerIn: parent
+        width: root.size * 0.80
+        height: width
+        source: (typeof bridge !== "undefined" && bridge.avatarSource.length > 0)
+                ? bridge.avatarSource
+                : "../../ui/assets/maya_avatar.png"
+        sourceSize: Qt.size(Math.ceil(root.size * 2), Math.ceil(root.size * 2))
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+        cache: true
+        visible: status === Image.Ready
+    }
+
     Text {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: root.size * 0.02
+        visible: logoAvatar.status !== Image.Ready
         text: "M"
         color: Theme.white
         font.family: Theme.fontFamily
         font.pixelSize: Math.round(root.size * 0.46)
         font.weight: Font.Black
-    }
-
-    Rectangle {
-        width: Math.max(4, root.size * 0.105)
-        height: width
-        radius: width / 2
-        color: Theme.cyan
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: root.size * 0.24
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: -root.size * 0.31
     }
 }

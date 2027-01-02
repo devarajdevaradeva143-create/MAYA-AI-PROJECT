@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import io
+import logging
 import os
 import threading
 import time
@@ -28,10 +29,15 @@ from urllib.parse import urlparse
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
-from app import paths
+from app import paths, secret_store
+
+logger = logging.getLogger("maya.settings")
 
 THEMES = ("dark", "light", "system")
 PERMISSION_LEVELS = ("allow", "ask", "deny")
+
+# Dotted keys written to settings.yaml as encrypted tokens (never plaintext).
+_SECRET_KEYS: tuple[str, ...] = ("cloud.system_prompt",)
 
 
 class SettingsError(ValueError):
@@ -233,6 +239,7 @@ _SCHEMA: dict[str, Callable[[Any], Any]] = {
     "server.max_devices": _as_int(1, 32),
     "ui.theme": _as_choice(*THEMES),
     "ui.avatar_path": _as_optional_text(500),
+    "ui.user_avatar_path": _as_optional_text(500),
     "ui.wallpaper_chat": _as_optional_text(500),
     "ui.wallpaper_voice": _as_optional_text(500),
     "ui.wallpaper_monitor": _as_optional_text(500),
@@ -329,6 +336,7 @@ class SettingsRepository:
                 return CommentedMap()
             if not isinstance(data, CommentedMap):
                 raise SettingsError("settings.yaml must contain a mapping at the top level")
+            self._decrypt_secrets(data)
             return data
 
     def plain(self) -> dict[str, Any]:
@@ -385,6 +393,7 @@ class SettingsRepository:
                 raise SettingsError(f"Backup is not valid YAML: {exc}") from exc
             if not isinstance(restored, CommentedMap):
                 raise SettingsError("Backup must contain a mapping at the top level")
+            self._decrypt_secrets(restored)
 
             keep = self._backup() if self._path.is_file() else None
             self._write(restored)
@@ -433,6 +442,34 @@ class SettingsRepository:
             node = child
         node[parts[-1]] = value
 
+    def _decrypt_secrets(self, data: CommentedMap) -> None:
+        """Replace encrypted secret tokens with plaintext in memory."""
+        for key in _SECRET_KEYS:
+            raw = self._get_in(data, key)
+            if not secret_store.is_encrypted(raw):
+                continue
+            try:
+                plain = secret_store.decrypt(str(raw))
+            except secret_store.SecretError:
+                # Wrong Windows user/machine: keep the UI usable, do not crash.
+                logger.warning("Stored secret %s could not be decrypted", key)
+                plain = ""
+            self._set_in(data, key, plain)
+
+    def _encrypt_secrets(self, data: CommentedMap) -> None:
+        """Encrypt plaintext secret values before they are dumped to disk."""
+        for key in _SECRET_KEYS:
+            raw = self._get_in(data, key)
+            if not isinstance(raw, str) or not raw:
+                continue
+            if secret_store.is_encrypted(raw):
+                continue
+            try:
+                token = secret_store.encrypt(raw)
+            except secret_store.SecretError as exc:
+                raise SettingsError(f"{key}: could not be stored securely") from exc
+            self._set_in(data, key, token)
+
     def _backup(self) -> Path | None:
         if not self._path.is_file():
             return None
@@ -447,6 +484,7 @@ class SettingsRepository:
         return target
 
     def _write(self, data: CommentedMap) -> None:
+        self._encrypt_secrets(data)
         stream = io.StringIO()
         self._yaml.dump(data, stream)
         text = stream.getvalue()

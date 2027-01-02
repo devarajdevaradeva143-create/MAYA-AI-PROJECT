@@ -9,6 +9,10 @@ Item {
 
     property string detailKey: ""
     property bool showPromptAdvanced: false
+    property string pendingWallpaperPath: ""
+    property string pendingWallpaperOriginalPath: ""
+    property bool pendingWallpaperCropped: false
+    property var wallpaperSelectedPages: ({})
 
     // Pages that support a custom wallpaper behind their content.
     // World Explorer is intentionally not listed.
@@ -99,7 +103,7 @@ Item {
     readonly property var homeGroups: [
         {
             "title": "Appearance",
-            "description": "Theme and Maya profile photo",
+            "description": "Theme, Maya DP and your DP",
             "icon": "palette",
             "iconToken": "cyan",
             "rows": [
@@ -109,6 +113,13 @@ Item {
                     "icon": "auto",
                     "iconToken": "cyan",
                     "detail": "appearance"
+                },
+                {
+                    "title": "Your DP",
+                    "description": "Crop and set your chat profile photo",
+                    "icon": "image",
+                    "iconToken": "blue",
+                    "detail": "user_avatar"
                 },
                 {
                     "title": "Maya DP",
@@ -488,6 +499,13 @@ Item {
                 "icon": "image",
                 "iconToken": "violet"
             }
+        case "user_avatar":
+            return {
+                "title": "Your DP",
+                "description": "Crop and choose a photo for your chat messages",
+                "icon": "image",
+                "iconToken": "blue"
+            }
         case "startup":
             return {
                 "title": "Startup & tray",
@@ -537,6 +555,13 @@ Item {
                 "icon": "link",
                 "iconToken": "blue"
             }
+        case "wallpaper":
+            return {
+                "title": "Wallpaper",
+                "description": "Choose an image, then select the pages",
+                "icon": "image",
+                "iconToken": "blue"
+            }
         case "about":
             return {
                 "title": "About",
@@ -568,7 +593,16 @@ Item {
     readonly property var activeDetail: detailMeta(detailKey)
 
     function openDetail(key) {
+        if (key === "wallpaper") {
+            page.clearWallpaperDraft()
+        }
         page.detailKey = key
+        if (key === "server") {
+            bridge.refreshServerState()
+            if (bridge.serverRunning) {
+                bridge.ensurePairingReady()
+            }
+        }
         Qt.callLater(function() {
             if (detailScroll.contentItem) {
                 detailScroll.contentItem.contentY = 0
@@ -578,6 +612,110 @@ Item {
 
     function showHome() {
         page.detailKey = ""
+    }
+
+    function clearWallpaperDraft() {
+        page.pendingWallpaperPath = ""
+        page.pendingWallpaperOriginalPath = ""
+        page.pendingWallpaperCropped = false
+        page.wallpaperSelectedPages = ({})
+        bridge.discardWallpaperCrop()
+    }
+
+    function localFileUrl(path) {
+        var value = String(path || "").replace(/\\/g, "/")
+        if (value.length === 0) {
+            return ""
+        }
+        if (value.indexOf("file://") === 0) {
+            return value
+        }
+        return "file:///" + value
+    }
+
+    function chooseWallpaperImage() {
+        var path = bridge.pickWallpaperImage()
+        if (path.length > 0) {
+            bridge.discardWallpaperCrop()
+            page.pendingWallpaperPath = path
+            page.pendingWallpaperOriginalPath = path
+            page.pendingWallpaperCropped = false
+            page.wallpaperSelectedPages = ({})
+        }
+    }
+
+    function editWallpaperCrop() {
+        if (page.pendingWallpaperOriginalPath.length === 0) {
+            return
+        }
+        bridge.prepareWallpaperCrop(page.pendingWallpaperOriginalPath)
+    }
+
+    function wallpaperPageSelected(key) {
+        var selected = page.wallpaperSelectedPages || ({})
+        return Boolean(selected[key])
+    }
+
+    function toggleWallpaperPage(key) {
+        var next = {}
+        var current = page.wallpaperSelectedPages || ({})
+        for (var existing in current) {
+            if (current[existing]) {
+                next[existing] = true
+            }
+        }
+        if (next[key]) {
+            delete next[key]
+        } else {
+            next[key] = true
+        }
+        page.wallpaperSelectedPages = next
+    }
+
+    function selectAllWallpaperPages() {
+        var next = {}
+        var rows = page.homeGroups[1].rows
+        for (var i = 0; i < rows.length; i++) {
+            next[rows[i].detail.slice(10)] = true
+        }
+        page.wallpaperSelectedPages = next
+    }
+
+    function clearWallpaperPageSelection() {
+        page.wallpaperSelectedPages = ({})
+    }
+
+    function selectedWallpaperTargets() {
+        var targets = []
+        var selected = page.wallpaperSelectedPages || ({})
+        var rows = page.homeGroups[1].rows
+        for (var i = 0; i < rows.length; i++) {
+            var key = rows[i].detail.slice(10)
+            if (selected[key]) {
+                targets.push(key)
+            }
+        }
+        return targets
+    }
+
+    function selectedWallpaperCount() {
+        return page.selectedWallpaperTargets().length
+    }
+
+    function applyWallpaperToSelected() {
+        if (page.pendingWallpaperPath.length === 0) {
+            bridge.toast("Choose an image first.", "warn")
+            return
+        }
+        var targets = page.selectedWallpaperTargets()
+        if (targets.length === 0) {
+            bridge.toast("Select at least one page.", "warn")
+            return
+        }
+        var applied = bridge.applyWallpaperToPages(targets, page.pendingWallpaperPath)
+        if (applied > 0) {
+            page.clearWallpaperDraft()
+        }
     }
 
     function saveCloudPrompt() {
@@ -608,8 +746,7 @@ Item {
         contentWidth: availableWidth
 
         ColumnLayout {
-            width: Math.min(homeScroll.availableWidth, 820)
-            x: Math.max(0, (homeScroll.availableWidth - width) / 2)
+            width: homeScroll.availableWidth
             spacing: 12
 
             ColumnLayout {
@@ -640,6 +777,7 @@ Item {
 
             // -- appearance ------------------------------------------
             LiquidGlassCard {
+                objectName: "settingsCard_appearance"
                 Layout.fillWidth: true
                 strong: true
                 autoHeight: true
@@ -650,16 +788,6 @@ Item {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     spacing: 0
-
-                    SettingsNavRow {
-                        Layout.fillWidth: true
-                        title: page.homeGroups[0].title
-                        description: page.homeGroups[0].description
-                        icon: page.homeGroups[0].icon
-                        iconToken: page.homeGroups[0].iconToken
-                        showDivider: true
-                        onClicked: page.openDetail("appearance")
-                    }
 
                     Repeater {
                         model: page.homeGroups[0].rows
@@ -672,9 +800,20 @@ Item {
                             description: modelData.description
                             icon: modelData.icon
                             iconToken: modelData.iconToken
-                            showDivider: index < page.homeGroups[0].rows.length - 1
+                            showDivider: true
                             onClicked: page.openDetail(modelData.detail)
                         }
+                    }
+
+                    SettingsNavRow {
+                        Layout.fillWidth: true
+                        objectName: "settingsCard_wallpaper"
+                        title: page.homeGroups[1].title
+                        description: page.homeGroups[1].description
+                        icon: page.homeGroups[1].icon
+                        iconToken: page.homeGroups[1].iconToken
+                        showDivider: false
+                        onClicked: page.openDetail("wallpaper")
                     }
                 }
             }
@@ -719,49 +858,18 @@ Item {
                         description: page.homeGroups[6].description
                         icon: page.homeGroups[6].icon
                         iconToken: page.homeGroups[6].iconToken
-                        showDivider: false
+                        showDivider: true
                         onClicked: page.openDetail("permissions")
                     }
-                }
-            }
-
-            // -- wallpaper -------------------------------------------
-            LiquidGlassCard {
-                Layout.fillWidth: true
-                strong: true
-                autoHeight: true
-                pad: 10
-
-                ColumnLayout {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    spacing: 0
-
                     SettingsNavRow {
                         Layout.fillWidth: true
-                        title: page.homeGroups[1].title
-                        description: page.homeGroups[1].description
-                        icon: page.homeGroups[1].icon
-                        iconToken: page.homeGroups[1].iconToken
-                        showDivider: true
-                        onClicked: page.openDetail("wallpaper_chat")
-                    }
-
-                    Repeater {
-                        model: page.homeGroups[1].rows
-                        delegate: SettingsNavRow {
-                            required property var modelData
-                            required property int index
-                            Layout.fillWidth: true
-                            objectName: "settingsRow_" + modelData.detail + "_" + index
-                            title: modelData.title
-                            description: modelData.description
-                            icon: modelData.icon
-                            iconToken: modelData.iconToken
-                            showDivider: index < page.homeGroups[1].rows.length - 1
-                            onClicked: page.openDetail(modelData.detail)
-                        }
+                        objectName: "settingsCard_security"
+                        title: "Security"
+                        description: "PIN lock, Windows Hello and voiceprint"
+                        icon: "shield"
+                        iconToken: "violet"
+                        showDivider: false
+                        onClicked: bridge.navigate("security")
                     }
                 }
             }
@@ -887,8 +995,7 @@ Item {
         contentWidth: availableWidth
 
         ColumnLayout {
-            width: Math.min(detailScroll.availableWidth, 860)
-            x: Math.max(0, (detailScroll.availableWidth - width) / 2)
+            width: detailScroll.availableWidth
             spacing: 14
 
             RowLayout {
@@ -1109,6 +1216,481 @@ Item {
                             onClicked: bridge.resetAvatar()
                         }
                         Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+
+            // -- user dp -------------------------------------------------
+            LiquidGlassCard {
+                visible: page.detailKey === "user_avatar"
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 14
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 18
+
+                        Rectangle {
+                            Layout.preferredWidth: 112
+                            Layout.preferredHeight: 112
+                            radius: 56
+                            color: Theme.backgroundDeep
+                            border.width: 2
+                            border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.85)
+
+                            Image {
+                                id: userAvatarPreview
+                                objectName: "userAvatarPreview"
+                                anchors.fill: parent
+                                anchors.margins: 5
+                                source: bridge.userAvatarSource
+                                sourceSize: Qt.size(224, 224)
+                                fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                cache: true
+                                visible: status === Image.Ready
+                            }
+
+                            Item {
+                                width: 44
+                                height: 42
+                                anchors.centerIn: parent
+                                visible: userAvatarPreview.status !== Image.Ready
+                                clip: true
+
+                                Rectangle {
+                                    width: 18
+                                    height: 18
+                                    radius: 9
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: 2
+                                    color: Theme.dark ? "#DDEBFF" : Theme.primary
+                                }
+                                Rectangle {
+                                    width: 38
+                                    height: 24
+                                    radius: 12
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: 24
+                                    color: Theme.dark ? "#DDEBFF" : Theme.primary
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    text: "Your profile photo"
+                                    color: Theme.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                }
+                                Pill {
+                                    text: bridge.userAvatarCustom ? "Custom photo" : "Default icon"
+                                    state: bridge.userAvatarCustom ? "ok" : "neutral"
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "PNG, JPG or WebP. Shown on your messages in Chat."
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        MButton {
+                            objectName: "userAvatarChoose"
+                            text: "Choose photo"
+                            iconName: "image"
+                            primary: true
+                            onClicked: bridge.chooseUserAvatar()
+                        }
+                        MButton {
+                            objectName: "userAvatarReset"
+                            text: "Reset to default"
+                            subtle: true
+                            enabled: bridge.userAvatarCustom
+                            onClicked: bridge.resetUserAvatar()
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+            }
+
+            // -- apply wallpaper: choose image then pages ----------------
+            LiquidGlassCard {
+                visible: page.detailKey === "wallpaper"
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 12
+
+                    Rectangle {
+                        id: pendingWallpaperPreview
+                        objectName: "wallpaperOrderPreview"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: {
+                            if (page.pendingWallpaperPath.length === 0
+                                    || pendingWallpaperImage.status !== Image.Ready) {
+                                return 240
+                            }
+                            var natural = pendingWallpaperImage.implicitHeight
+                                          / Math.max(1, pendingWallpaperImage.implicitWidth)
+                            return Math.max(220, Math.min(520,
+                                Math.round(pendingWallpaperPreview.width * natural)))
+                        }
+                        radius: 16
+                        clip: true
+                        color: Theme.backgroundDeep
+                        border.width: 1
+                        border.color: page.pendingWallpaperPath.length > 0
+                                      ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.55)
+                                      : Theme.glassBorder
+
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: page.pendingWallpaperPath.length === 0
+                            gradient: Gradient {
+                                GradientStop {
+                                    position: 0.0
+                                    color: Theme.dark ? "#071B4C" : "#E8F2FF"
+                                }
+                                GradientStop { position: 0.55; color: Theme.background }
+                                GradientStop { position: 1.0; color: Theme.backgroundDeep }
+                            }
+                        }
+
+                        Image {
+                            id: pendingWallpaperImage
+                            objectName: "wallpaperOrderPreviewImage"
+                            anchors.fill: parent
+                            source: page.localFileUrl(page.pendingWallpaperPath)
+                            sourceSize: Qt.size(1600, 1200)
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            cache: true
+                            visible: page.pendingWallpaperPath.length > 0
+                                     && status === Image.Ready
+                        }
+
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            visible: page.pendingWallpaperPath.length === 0
+                            spacing: 4
+
+                            Icon {
+                                Layout.alignment: Qt.AlignHCenter
+                                name: "image"
+                                glyphSize: 28
+                                token: "textMuted"
+                            }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: "No image selected yet"
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                            }
+                        }
+
+                        Pill {
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            text: page.pendingWallpaperPath.length === 0
+                                  ? "Step 1"
+                                  : (page.pendingWallpaperCropped
+                                     ? "Cropped image"
+                                     : "Full image preview")
+                            state: page.pendingWallpaperPath.length > 0 ? "ok" : "neutral"
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Choose an image first"
+                                color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "PNG, JPG or WebP. Full image preview — crop is optional, then pick the pages below and apply."
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        MButton {
+                            objectName: "wallpaperOrderChoose"
+                            text: page.pendingWallpaperPath.length > 0 ? "Change image" : "Choose image"
+                            iconName: "image"
+                            primary: true
+                            onClicked: page.chooseWallpaperImage()
+                        }
+                        MButton {
+                            objectName: "wallpaperOrderCrop"
+                            visible: page.pendingWallpaperPath.length > 0
+                            text: page.pendingWallpaperCropped ? "Edit crop" : "Edit / Crop"
+                            iconName: "sliders"
+                            subtle: true
+                            onClicked: page.editWallpaperCrop()
+                        }
+                        MButton {
+                            objectName: "wallpaperOrderClear"
+                            visible: page.pendingWallpaperPath.length > 0
+                            text: "Clear"
+                            subtle: true
+                            onClicked: page.clearWallpaperDraft()
+                        }
+                    }
+                }
+            }
+
+            LiquidGlassCard {
+                id: wallpaperPagesCard
+                objectName: "wallpaperOrderPagesCard"
+                visible: page.detailKey === "wallpaper"
+                         && page.pendingWallpaperPath.length > 0
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Step 2 · Select pages"
+                                color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Pick one or more pages. The image applies only to the pages you select."
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        MButton {
+                            objectName: "wallpaperOrderSelectAll"
+                            small: true
+                            subtle: true
+                            text: "Select all"
+                            onClicked: page.selectAllWallpaperPages()
+                        }
+                        MButton {
+                            objectName: "wallpaperOrderClearPages"
+                            visible: page.selectedWallpaperCount() > 0
+                            small: true
+                            subtle: true
+                            text: "Clear selection"
+                            onClicked: page.clearWallpaperPageSelection()
+                        }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: Math.max(2, Math.min(4,
+                            Math.floor(detailScroll.availableWidth / 220)))
+                        columnSpacing: 10
+                        rowSpacing: 10
+
+                        Repeater {
+                            model: page.homeGroups[1].rows
+                            delegate: Rectangle {
+                                id: wallpaperPageTile
+                                required property var modelData
+                                required property int index
+                                readonly property string pageKey: String(modelData.detail || "").slice(10)
+                                readonly property bool selected: page.wallpaperPageSelected(wallpaperPageTile.pageKey)
+                                readonly property bool customNow: Boolean(
+                                    (bridge.wallpaperCustom || ({}))[wallpaperPageTile.pageKey])
+                                readonly property bool hovered: wallpaperPageMouse.containsMouse
+
+                                objectName: "wallpaperPageTile_" + pageKey
+                                Layout.fillWidth: true
+                                implicitHeight: 66
+                                radius: 14
+                                color: selected
+                                       ? (Theme.dark
+                                          ? Qt.rgba(0.16, 0.52, 1.0, 0.24)
+                                          : Qt.rgba(0.10, 0.46, 0.92, 0.14))
+                                       : (hovered
+                                          ? (Theme.dark
+                                             ? Qt.rgba(0.16, 0.42, 0.82, 0.22)
+                                             : Qt.rgba(0.30, 0.56, 0.94, 0.10))
+                                          : (Theme.dark
+                                             ? Qt.rgba(0.02, 0.07, 0.17, 0.28)
+                                             : Qt.rgba(1.0, 1.0, 1.0, 0.52)))
+                                border.width: selected ? 2 : 1
+                                border.color: selected
+                                              ? Theme.cyan
+                                              : (hovered
+                                                 ? Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.55)
+                                                 : Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.18))
+                                Behavior on color { ColorAnimation { duration: 100 } }
+                                Behavior on border.color { ColorAnimation { duration: 100 } }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 10
+
+                                    SettingsIconTile {
+                                        Layout.preferredWidth: 38
+                                        Layout.preferredHeight: 38
+                                        Layout.alignment: Qt.AlignVCenter
+                                        size: 38
+                                        icon: wallpaperPageTile.modelData.icon || "image"
+                                        token: wallpaperPageTile.modelData.iconToken || "cyan"
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.alignment: Qt.AlignVCenter
+                                        spacing: 1
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: wallpaperPageTile.modelData.title
+                                            color: Theme.text
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: wallpaperPageTile.customNow
+                                                  ? "Custom wallpaper"
+                                                  : "Default backdrop"
+                                            color: wallpaperPageTile.customNow
+                                                   ? Theme.cyan
+                                                   : Theme.textMuted
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 10
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 22
+                                        Layout.preferredHeight: 22
+                                        Layout.alignment: Qt.AlignVCenter
+                                        radius: 11
+                                        color: wallpaperPageTile.selected
+                                               ? Theme.cyan
+                                               : "transparent"
+                                        border.width: wallpaperPageTile.selected ? 0 : 1.5
+                                        border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g,
+                                                              Theme.cyan.b, 0.55)
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: wallpaperPageTile.selected
+                                            text: "✓"
+                                            color: Theme.onPrimary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 13
+                                            font.weight: Font.Bold
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: wallpaperPageMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: page.toggleWallpaperPage(wallpaperPageTile.pageKey)
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: page.selectedWallpaperCount() > 0
+                                  ? page.selectedWallpaperCount() + " page"
+                                    + (page.selectedWallpaperCount() === 1 ? "" : "s")
+                                    + " selected"
+                                  : "Select at least one page"
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                        }
+
+                        MButton {
+                            objectName: "wallpaperOrderApply"
+                            text: "Apply to selected pages ("
+                                  + page.selectedWallpaperCount() + ")"
+                            primary: true
+                            enabled: page.selectedWallpaperCount() > 0
+                            onClicked: page.applyWallpaperToSelected()
+                        }
                     }
                 }
             }
@@ -1683,6 +2265,15 @@ Item {
                                 onClicked: page.saveCloudPrompt()
                             }
                         }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Saved encrypted on this laptop, never as plain text in settings.yaml."
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
                     }
                 }
             }
@@ -1884,6 +2475,247 @@ Item {
                 visible: page.detailKey === "server"
                 Layout.leftMargin: 6
                 Layout.topMargin: 2
+                text: "PAIR PHONE"
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: 10
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.3
+            }
+
+            LiquidGlassCard {
+                visible: page.detailKey === "server"
+                Layout.fillWidth: true
+                strong: true
+                autoHeight: true
+                pad: 16
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Icon {
+                            name: "phone"
+                            glyphSize: 18
+                            token: "cyan"
+                        }
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                text: "Maya phone pairing"
+                                color: Theme.text
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                width: parent.width
+                                text: bridge.serverRunning
+                                      ? (bridge.serverAddress.length > 0
+                                         ? "Running · " + bridge.serverAddress
+                                         : bridge.serverStatusText)
+                                      : bridge.serverStatusText
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Pill {
+                            objectName: "settingsPairingStatus"
+                            text: bridge.serverRunning ? "Online" : "Stopped"
+                            state: bridge.serverRunning ? "ok" : "neutral"
+                        }
+                        MButton {
+                            objectName: "settingsPairingStart"
+                            visible: !bridge.serverRunning || bridge.serverBusy
+                            small: true
+                            primary: true
+                            text: "Start server"
+                            iconName: "power"
+                            busy: bridge.serverBusy && !bridge.serverRunning
+                            enabled: !bridge.serverBusy
+                            onClicked: bridge.startServer()
+                        }
+                        MButton {
+                            objectName: "settingsPairingStop"
+                            visible: bridge.serverRunning
+                            small: true
+                            danger: true
+                            text: "Stop"
+                            enabled: !bridge.serverBusy
+                            onClicked: bridge.stopServer()
+                        }
+                    }
+
+                    Text {
+                        visible: !bridge.serverRunning
+                        Layout.fillWidth: true
+                        text: "Start the phone server on the same Wi-Fi to show the pairing QR code and PIN. Then open Maya on your phone → Pair laptop."
+                        color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        visible: bridge.serverRunning
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 190
+                        spacing: 12
+
+                        // PIN panel
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: 14
+                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04)
+                            border.width: 1
+                            border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                spacing: 6
+
+                                Text {
+                                    text: "PAIRING PIN"
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 10
+                                    font.weight: Font.DemiBold
+                                    font.letterSpacing: 1.3
+                                }
+                                Text {
+                                    objectName: "settingsPairingPin"
+                                    Layout.fillWidth: true
+                                    text: bridge.pairingPin.length > 0
+                                          ? bridge.pairingPin
+                                          : "— — — — — —"
+                                    color: Theme.text
+                                    font.family: "Cascadia Mono"
+                                    font.pixelSize: 28
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: bridge.pairingPin.length > 0 ? 6 : 4
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: bridge.pairingPin.length > 0
+                                          ? "Expires in " + bridge.pairingPinSeconds
+                                            + "s · single use"
+                                          : "Generate a 6-digit PIN for the Maya phone app."
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
+                                }
+                                Item { Layout.fillHeight: true }
+                                MButton {
+                                    objectName: "settingsPairingNewPin"
+                                    text: "New PIN"
+                                    iconName: "key"
+                                    small: true
+                                    onClicked: bridge.generatePairingPin()
+                                }
+                            }
+                        }
+
+                        // QR panel
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: 14
+                            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04)
+                            border.width: 1
+                            border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10)
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                spacing: 14
+
+                                Rectangle {
+                                    Layout.preferredWidth: 150
+                                    Layout.preferredHeight: 150
+                                    Layout.alignment: Qt.AlignVCenter
+                                    radius: 12
+                                    color: "#FFFFFF"
+                                    border.width: 1
+                                    border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.16)
+
+                                    Image {
+                                        objectName: "settingsPairingQr"
+                                        anchors.fill: parent
+                                        anchors.margins: 8
+                                        visible: bridge.pairingQrActive
+                                        source: bridge.pairingQrActive
+                                                ? bridge.pairingQrSource : ""
+                                        sourceSize: Qt.size(320, 320)
+                                        fillMode: Image.PreserveAspectFit
+                                        cache: false
+                                        smooth: true
+                                    }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: !bridge.pairingQrActive
+                                        text: "QR code"
+                                        color: "#777777"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    spacing: 6
+
+                                    Text {
+                                        text: "SCAN TO PAIR"
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                        font.letterSpacing: 1.3
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: bridge.pairingQrActive
+                                              ? "Open Maya on your phone → Pairing → Scan QR. Expires in "
+                                                + bridge.pairingQrSeconds + "s."
+                                              : "Create a one-time QR code for the phone app on the same Wi-Fi."
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Item { Layout.fillHeight: true }
+                                    MButton {
+                                        objectName: "settingsPairingNewQr"
+                                        text: "New QR code"
+                                        iconName: "link"
+                                        small: true
+                                        onClicked: bridge.generatePairingQr()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                visible: page.detailKey === "server"
+                Layout.leftMargin: 6
+                Layout.topMargin: 2
                 text: "PAIRING & EXPIRY"
                 color: Theme.textMuted
                 font.family: Theme.fontFamily
@@ -2043,6 +2875,31 @@ Item {
             }
 
             Item { Layout.preferredHeight: 8 }
+        }
+    }
+
+    Timer {
+        interval: 1500
+        repeat: true
+        running: page.visible && page.detailKey === "server" && bridge.serverRunning
+        onTriggered: bridge.ensurePairingReady()
+    }
+
+    Connections {
+        target: bridge
+        function onWallpaperCropSaved(path) {
+            if (page.detailKey === "wallpaper"
+                    && page.pendingWallpaperOriginalPath.length > 0) {
+                page.pendingWallpaperPath = path
+                page.pendingWallpaperCropped = true
+            } else {
+                bridge.discardWallpaperCrop()
+            }
+        }
+        function onServerChanged() {
+            if (page.visible && page.detailKey === "server" && bridge.serverRunning) {
+                bridge.ensurePairingReady()
+            }
         }
     }
 }

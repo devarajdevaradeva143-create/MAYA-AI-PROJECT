@@ -3,13 +3,14 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "."
 
-// Full-window interactive crop step for Maya's profile photo (DP).
+// Full-window interactive crop step for Maya's or the user's profile photo (DP).
 // Drag the photo to reposition and zoom until the circle shows the desired
 // area; bridge.applyAvatarCrop() renders the final 512x512 circle.
 Item {
     id: root
 
     objectName: "avatarCropDialog"
+    readonly property bool forUser: bridge.avatarCropTarget === "user"
     anchors.fill: parent
     visible: bridge.avatarCropActive
     z: 180
@@ -114,7 +115,8 @@ Item {
                 spacing: 10
 
                 Text {
-                    text: "Crop Maya DP"
+                    objectName: "avatarCropTitle"
+                    text: root.forUser ? "Crop your DP" : "Crop Maya DP"
                     color: Theme.text
                     font.family: Theme.fontFamily
                     font.pixelSize: 20
@@ -248,7 +250,9 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Move and zoom the photo until the circle shows the part you want. Maya saves a crisp 512 × 512 circle for the sidebar and chat."
+                        text: root.forUser
+                              ? "Move and zoom the photo until the circle shows the part you want. Your photo is saved as a crisp 512 × 512 circle for Chat."
+                              : "Move and zoom the photo until the circle shows the part you want. Maya saves a crisp 512 × 512 circle for the sidebar and chat."
                         color: Theme.textMuted
                         font.family: Theme.fontFamily
                         font.pixelSize: 11

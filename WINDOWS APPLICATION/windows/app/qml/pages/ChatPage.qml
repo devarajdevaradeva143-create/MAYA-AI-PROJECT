@@ -83,61 +83,6 @@ Item {
         anchors.fill: parent
         spacing: 10
 
-        // -- toolbar ---------------------------------------------------
-        LiquidGlassCard {
-            Layout.fillWidth: true
-            pad: 8
-            implicitHeight: 52
-            strong: true
-
-            RowLayout {
-                anchors.fill: parent
-                spacing: 8
-
-                Text {
-                    text: "PERSONA"
-                    color: Theme.textMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.3
-                    Layout.leftMargin: 6
-                }
-                Repeater {
-                    model: bridge.personalities
-                    delegate: MButton {
-                        required property var modelData
-                        small: true
-                        text: modelData.label
-                        checked: bridge.chatPersona === modelData.key
-                        enabled: !bridge.chatBusy
-                        onClicked: bridge.setPersona(modelData.key)
-                    }
-                }
-                Item { Layout.fillWidth: true }
-                Pill {
-                    visible: bridge.chatModel.length > 0
-                    text: bridge.chatModel
-                }
-                MButton {
-                    visible: bridge.cloudAvailable
-                    small: true
-                    text: "Cloud"
-                    iconName: "cloud"
-                    checked: bridge.chatCloud
-                    onClicked: bridge.setChatCloud(!bridge.chatCloud)
-                }
-                MButton {
-                    small: true
-                    text: "New chat"
-                    iconName: "chat"
-                    subtle: true
-                    enabled: !bridge.chatBusy
-                    onClicked: bridge.newChat()
-                }
-            }
-        }
-
         // -- offline / error banner -----------------------------------
         Rectangle {
             id: banner
@@ -300,7 +245,7 @@ Item {
                                 }
                             }
 
-                            // User avatar — glass circle with a person glyph.
+                            // User avatar — custom DP when set, else a person glyph.
                             Item {
                                 visible: msgRow.mine
                                 width: 40
@@ -328,11 +273,27 @@ Item {
                                     border.width: 1.2
                                     border.color: Qt.rgba(Theme.cyan.r, Theme.cyan.g, Theme.cyan.b, 0.75)
                                 }
+                                Image {
+                                    id: chatUserAvatarImage
+                                    objectName: "chatUserAvatarImage"
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    source: bridge.userAvatarSource.length > 0
+                                            ? bridge.userAvatarSource
+                                            : ""
+                                    sourceSize: Qt.size(80, 80)
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                    cache: true
+                                    visible: status === Image.Ready
+                                }
                                 Item {
+                                    objectName: "chatUserFallbackGlyph"
                                     width: 22
                                     height: 21
                                     anchors.centerIn: parent
                                     clip: true
+                                    visible: chatUserAvatarImage.status !== Image.Ready
 
                                     Rectangle {
                                         width: 9
